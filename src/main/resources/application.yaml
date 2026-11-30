@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: kanban-board
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/kanban_db
+    username: ${KANBAN_DB_USERNAME:kanban_user}
+    password: ${KANBAN_DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  flyway:
+    enabled: true
+
+  thymeleaf:
+    cache: false
