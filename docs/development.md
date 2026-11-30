@@ -1,0 +1,120 @@
+# Development Guide
+
+## Prerequisites
+
+| Tool | Version | Notes |
+| --- | --- | --- |
+| JDK | 25 LTS | Corretto 25 is installed; Gradle toolchain targets 25 |
+| Gradle | 9.9.2 | Use `./gradlew`; no local install needed |
+| PostgreSQL | 18.x | Local server on `localhost:5432` |
+| Docker | optional | Only for `./gradlew integrationTest`; not installed here |
+
+## Environment variables
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `KANBAN_DB_USERNAME` | no | `kanban_user` | Application DB user |
+| `KANBAN_DB_PASSWORD` | **yes** | — | Application DB password; no default in YAML |
+| `KANBAN_DB_NAME` | no | `kanban_db` | Main database |
+| `KANBAN_TEST_DB_NAME` | no | `kanban_test` | Test database |
+| `PGSUPERUSER` / `PGPASSWORD` | only for `dev-db.sh` | — | Admin credentials used to create role/databases (`PGSUPERPASSWORD` also accepted) |
+
+```bash
+export KANBAN_DB_USERNAME=kanban_user
+export KANBAN_DB_PASSWORD='change-me-locally'
+```
+
+Never commit `.env` or real credentials. `.gitignore` should ignore `.env` (planned in Phase 1).
+
+## Database
+
+The current machine already has `kanban_db`, the `kanban_user` role, and a Flyway history table. To make the
+setup reproducible (including `kanban_test`):
+
+```bash
+./scripts/dev-db.sh
+```
+
+The script is idempotent and uses a superuser connection. On a stock Ubuntu install, either:
+
+```bash
+PGSUPERUSER=postgres PGPASSWORD='<postgres-password>' ./scripts/dev-db.sh
+```
+
+or run the equivalent SQL manually:
+
+```bash
+sudo -u postgres psql -c "CREATE ROLE kanban_user LOGIN PASSWORD '...';"
+sudo -u postgres createdb -O kanban_user kanban_db
+sudo -u postgres createdb -O kanban_user kanban_test
+```
+
+Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`.
+
+## Run
+
+```bash
+./gradlew bootRun
+```
+
+- Board: <http://localhost:8080/board> (returns 404 until the web adapter exists).
+- Config: `src/main/resources/application.yaml`.
+- Hikari can connect to `kanban_db`; Flyway currently reports "No migrations found" until Phase 1 adds V1.
+
+## Test
+
+```bash
+./gradlew test              # unit + local integration tests (no Docker)
+./gradlew check             # test + static checks
+./scripts/verify-architecture.sh
+./gradlew integrationTest   # Testcontainers; requires Docker
+```
+
+Test levels and conventions: `.opencode/skills/testing/SKILL.md`.
+Persistence tests use `kanban_test` through `src/test/resources/application-test.yaml` (Phase 1).
+
+## Build
+
+```bash
+./gradlew clean build
+```
+
+Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
+
+## Layout
+
+```
+src/main/java/com/example/kanban
+src/main/resources
+├── application.yaml
+├── db/migration                   # Flyway (V1 pending)
+├── static                       # css, js, vendored Bootstrap
+└── templates                    # board.html, fragments, error
+src/test/java/com/example/kanban
+src/test/resources                # application-test.yaml (pending)
+```
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+| --- | --- | --- |
+| `password authentication failed for user "kanban_user"` | Env vars not exported or role password differs | `export KANBAN_DB_PASSWORD=...`, re-run `dev-db.sh` |
+| `Connection refused` on 5432 | PostgreSQL not running | `pg_isready`; start the service |
+| `No migrations found` | V1 not added yet | Expected until Phase 1 |
+| `Schema-validation: missing table "tasks"` | Entity added before V1 | Add/apply the Flyway migration |
+| Flyway checksum mismatch | An applied migration was edited | Revert it; add `V2__...` instead |
+| Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
+| `integrationTest` cannot find Docker | Docker/Podman absent | Keep using the local profile; run integration tests in CI |
+| IntelliJ uses wrong JDK | IDE JDK not set | Set project SDK/toolchain to 25 |
+
+## IDE
+
+- Import as a Gradle project; let IntelliJ use the Gradle wrapper.
+- Set the project SDK to Java 25 and the Gradle JVM to 25.
+- Enable annotation processing is **not** needed (no Lombok, no MapStruct).
+- Run configuration: Spring Boot → `KanbanBoardApplication`.
+
+## Rules
+
+The binding rules are in `AGENTS.md`; the architecture detail is in `docs/architecture/README.md`. When in
+doubt, load the relevant skill or ask the `architect` subagent before writing code.
