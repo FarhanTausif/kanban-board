@@ -19,6 +19,9 @@ spring:
   flyway:
     enabled: true
 
+  thymeleaf:
+    cache: false
+
   mvc:
     problemdetails:
       enabled: true
