@@ -10,12 +10,12 @@ Last refined: 2026-12-01.
 | Phase | State | Notes |
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
-| 1 — Foundation | 🟡 in progress | Build, datasource, package `com.example.kanban`, git, and harness done; schema, test profile, and env example remain |
+| 1 — Foundation | 🟡 in progress | Build, datasource, package `com.example.kanban`, git, harness, and REST-only dependencies done; schema, test profile, and env example remain |
 | 2 — Domain | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState`, invariants |
-| 3 — Application | ⬜ not started | 10 use cases, two ports, commands, views, errors |
+| 3 — Application | ⬜ not started | 12 use cases, two ports, commands, views, errors |
 | 4 — Persistence | ⬜ not started | JPA entities, adapters, mappers, JPQL, migrations |
-| 5 — Web | ⬜ not started | Projects page, board, scoped task routes, error handling |
-| 6 — UI | ⬜ not started | Project cards, board, modals, priority badges |
+| 5 — REST API | ⬜ not started | JSON controllers, request/response DTOs, mapper, `@RestControllerAdvice` |
+| 6 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 7 — Quality | ⬜ not started | Full test pyramid, ArchUnit, ADRs, DoD |
 
 ### Phase 1 remaining
@@ -24,6 +24,7 @@ Last refined: 2026-12-01.
 - [x] Initialize git and commit the project and harness.
 - [x] Ignore `.env` and `.env.local`.
 - [x] Create the OpenCode harness.
+- [x] Remove the Thymeleaf starter and configuration; the MVP is a JSON REST API.
 - [ ] Create the layer package skeleton under `com.example.kanban`.
 - [ ] Add `V1__create_projects_and_tasks.sql` (see schema below).
 - [ ] Add `src/test/resources/application-test.yaml` targeting `kanban_test`.
@@ -36,16 +37,17 @@ Last refined: 2026-12-01.
 ## 1. Product scope
 
 ```
-GET /projects                     all projects, one card per project
-  └── project card → GET /projects/{projectId}/board
+GET /api/projects                          all projects, task counts
+  └── GET /api/projects/{projectId}/board  four columns for one project
         BACKLOG | IN PROGRESS | REVIEW | DONE
-          └── task card: title, description, priority badge, updated date
+          └── task: title, description, priority, position, updatedAt
 ```
 
 - Single-user MVP. No authentication or authorization.
 - One project owns exactly one board. A board is a projection of that project's tasks; there is no board table.
-- Every project uses the same four workflow states and the same layout.
-- Tasks carry a priority, are created in `BACKLOG`, and move between states through an explicit control.
+- Every project uses the same four workflow states.
+- Tasks carry a priority, are created in `BACKLOG`, and move between states through an explicit state resource.
+- The MVP exposes a JSON REST API only. There is no server-rendered UI.
 - Drag-and-drop, per-board custom states, and priority filters are post-MVP.
 
 ## 2. Domain model
@@ -94,25 +96,28 @@ Invariants:
 
 ## 3. Use cases
 
-Ten use cases. Each has one inbound port; input and output types are plain Java.
+Twelve use cases. Each has one inbound port; input and output types are plain Java.
 
 | Use case | Input | Result | Depends on |
 | --- | --- | --- | --- |
 | `CreateProject` | name, description | `UUID` | `ProjectRepository`, `Clock` |
-| `UpdateProject` | projectId, name, description | void | `ProjectRepository`, `Clock` |
+| `GetProject` | projectId | `ProjectView` | `ProjectRepository` |
+| `UpdateProject` | projectId, name, description | `ProjectView` | `ProjectRepository`, `Clock` |
 | `DeleteProject` | projectId | void | `ProjectRepository`, `TaskRepository` |
 | `ListProjects` | — | `List<ProjectSummary>` | `ProjectRepository`, `TaskRepository` |
 | `CreateTask` | projectId, title, description, priority | `UUID` | `ProjectRepository`, `TaskRepository`, `Clock` |
-| `UpdateTask` | projectId, taskId, title, description, priority | void | `TaskRepository`, `Clock` |
-| `DeleteTask` | projectId, taskId | void | `TaskRepository` |
-| `MoveTask` | projectId, taskId, targetState | void | `TaskRepository`, `Clock` |
 | `GetTask` | projectId, taskId | `TaskView` | `TaskRepository` |
+| `ListTasks` | projectId | `List<TaskView>` | `TaskRepository` |
+| `UpdateTask` | projectId, taskId, title, description, priority | `TaskView` | `TaskRepository`, `Clock` |
+| `DeleteTask` | projectId, taskId | void | `TaskRepository` |
+| `MoveTask` | projectId, taskId, targetState | `TaskView` | `TaskRepository`, `Clock` |
 | `GetBoard` | projectId | `BoardView` | `ProjectRepository`, `TaskRepository` |
 
 Views:
 
 ```java
 public record ProjectSummary(UUID id, String name, String description, long taskCount, Instant updatedAt) {}
+public record ProjectView(UUID id, String name, String description, Instant createdAt, Instant updatedAt) {}
 public record TaskView(UUID id, String title, String description,
                        WorkflowState state, Priority priority, int position, Instant updatedAt) {}
 public record BoardView(UUID projectId, String projectName,
@@ -150,11 +155,13 @@ query order within columns.
 - `CreateTask` verifies the project exists (else `ProjectNotFoundException`), then appends at
   `nextPosition(projectId, BACKLOG)`.
 - `MoveTask` verifies project + task, no-ops on the same state, otherwise sets the destination state and
-  `nextPosition(projectId, targetState)`.
+  `nextPosition(projectId, targetState)`, then returns the updated view.
 - `UpdateTask` changes title, description, and priority only. State and position move through `MoveTask`.
-- `DeleteProject` deletes the project's tasks first, then the project, in one transaction. The UI confirms with
-  the task count.
+- `UpdateProject` and `UpdateTask` return the updated view so the REST adapter can answer `200` with a body.
+- `DeleteProject` deletes the project's tasks first, then the project, in one transaction. The API exposes the
+  task count on the project list; client-side confirmation is the caller's responsibility.
 - `ListProjects` loads projects ordered by name and joins task counts from `countByProject()`.
+- `ListTasks` returns the project's tasks ordered by `position`, without grouping.
 
 ## 4. Database schema (V1)
 
@@ -205,27 +212,85 @@ Notes:
 - `TaskJpaEntity` stores `projectId` as a `UUID` column, not a `@ManyToOne`; the MVP does not need a JPA
   association and avoids lazy-loading leaks.
 
-## 5. Web routes
+## 5. REST API
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| GET | `/` | Redirect to `/projects` |
-| GET | `/projects` | All projects, ordered by name |
-| POST | `/projects` | Create project |
-| POST | `/projects/{projectId}/update` | Update project |
-| POST | `/projects/{projectId}/delete` | Delete project + its tasks |
-| GET | `/projects/{projectId}/board` | Project board |
-| GET | `/projects/{projectId}/tasks/{taskId}` | Task detail |
-| POST | `/projects/{projectId}/tasks` | Create task in `BACKLOG` |
-| POST | `/projects/{projectId}/tasks/{taskId}/update` | Update title/description/priority |
-| POST | `/projects/{projectId}/tasks/{taskId}/move` | Move to another state |
-| POST | `/projects/{projectId}/tasks/{taskId}/delete` | Delete task |
+Base path `/api`. Resources are plural nouns; state changes use a sub-resource, never a verb in the path.
 
-- POST-redirect-GET for success; validation errors re-render the page/modal with field errors.
-- Missing project or task, and cross-project task access, return 404.
-- The projects page shows name, description, total task count, last updated, and open/edit/delete actions.
-- The board header shows the project name and a link back to `/projects`.
-- Priority is rendered as a badge: `LOW` secondary, `MEDIUM` info, `HIGH` warning, `URGENT` danger.
+| Method | Path | Use case | Success | Body |
+| --- | --- | --- | --- | --- |
+| GET | `/api/projects` | `ListProjects` | 200 | `ProjectSummaryResponse[]` |
+| POST | `/api/projects` | `CreateProject` | 201 + `Location` | `CreatedResponse` |
+| GET | `/api/projects/{projectId}` | `GetProject` | 200 | `ProjectResponse` |
+| PUT | `/api/projects/{projectId}` | `UpdateProject` | 200 | `ProjectResponse` |
+| DELETE | `/api/projects/{projectId}` | `DeleteProject` | 204 | — |
+| GET | `/api/projects/{projectId}/board` | `GetBoard` | 200 | `BoardResponse` |
+| GET | `/api/projects/{projectId}/tasks` | `ListTasks` | 200 | `TaskResponse[]` |
+| POST | `/api/projects/{projectId}/tasks` | `CreateTask` | 201 + `Location` | `CreatedResponse` |
+| GET | `/api/projects/{projectId}/tasks/{taskId}` | `GetTask` | 200 | `TaskResponse` |
+| PUT | `/api/projects/{projectId}/tasks/{taskId}` | `UpdateTask` | 200 | `TaskResponse` |
+| PUT | `/api/projects/{projectId}/tasks/{taskId}/state` | `MoveTask` | 200 | `TaskResponse` |
+| DELETE | `/api/projects/{projectId}/tasks/{taskId}` | `DeleteTask` | 204 | — |
+
+Conventions:
+
+- JSON only. Requests and responses use `application/json`; errors use `application/problem+json`.
+- `POST` returns `201 Created` with a `Location` header pointing at the new resource and a
+  `{ "id": "<uuid>" }` body.
+- `PUT` is idempotent and returns the updated representation with `200`.
+- `DELETE` returns `204 No Content`; the resource is gone after the call.
+- `GET` collections return `200` with an array; single resources return `200` with an object.
+- Validation failures and malformed bodies return `400`; unknown project/task and cross-project task access
+  return `404`; an unsupported media type returns `415`.
+- No redirects, no HTML, no cookies, no CSRF in the MVP.
+- Enums are serialized by name (`IN_PROGRESS`, `URGENT`). Timestamps are ISO-8601 UTC `Instant` values.
+- Lists are ordered: projects by `LOWER(name), name`; tasks by `position`.
+- No pagination in the MVP. No API version prefix; `/api` is the contract for now.
+- CORS is not configured until a browser client exists.
+
+### Request DTOs (`adapter/in/rest/request`)
+
+```java
+public record CreateProjectRequest(@NotBlank @Size(max = 120) String name, String description) {}
+public record UpdateProjectRequest(@NotBlank @Size(max = 120) String name, String description) {}
+public record CreateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
+                                Priority priority) {}                    // null -> MEDIUM
+public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
+                                @NotNull Priority priority) {}
+public record MoveTaskRequest(@NotNull WorkflowState state) {}
+```
+
+### Response DTOs (`adapter/in/rest/response`)
+
+```java
+public record CreatedResponse(UUID id) {}
+public record ProjectSummaryResponse(UUID id, String name, String description,
+                                     long taskCount, Instant updatedAt) {}
+public record ProjectResponse(UUID id, String name, String description,
+                              Instant createdAt, Instant updatedAt) {}
+public record TaskResponse(UUID id, UUID projectId, String title, String description,
+                           WorkflowState state, Priority priority, int position, Instant updatedAt) {}
+public record BoardResponse(UUID projectId, String projectName,
+                            Map<WorkflowState, List<TaskResponse>> columns) {}
+```
+
+The REST adapter maps application views to these DTOs; application and domain never import Jackson.
+
+### Error format (RFC 9457)
+
+`@RestControllerAdvice` returns `ProblemDetail`:
+
+```json
+{
+  "type": "https://kanban.example/errors/not-found",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "Task 6f1c... was not found in project 2b9e...",
+  "instance": "/api/projects/2b9e.../tasks/6f1c..."
+}
+```
+
+Validation errors add an `errors` array of `{ "field": "...", "message": "..." }` and use
+`type: https://kanban.example/errors/validation`. Exception messages never include stack traces or SQL.
 
 ## 6. JPQL query inventory
 
@@ -284,10 +349,10 @@ One phase per change set. A phase is done only when the deliverable and gate pas
 | Phase | Deliverable | Gate |
 | --- | --- | --- |
 | 2 — Domain | `Project`, `Task`, `Priority`, `WorkflowState`, invariants, domain exceptions | Domain unit tests without Spring |
-| 3 — Application | 10 ports/services/commands/views/errors, transaction-free | Mockito tests for every use case |
+| 3 — Application | 12 ports/services/commands/views/errors, transaction-free | Mockito tests for every use case |
 | 4 — Persistence | `ProjectJpaEntity`, `TaskJpaEntity`, Spring Data repos, adapters, mappers, JPQL | `kanban_test` or Testcontainers integration tests |
-| 5 — Web | `ProjectController`, `BoardController`, `TaskController`, request DTOs, mapper, `@ControllerAdvice` | MockMvc tests for routes, redirects, 404/400 |
-| 6 — UI | Projects page, board, fragments, modals, priority badges, empty states | Manual walkthrough + rendering tests |
+| 5 — REST API | `ProjectController`, `TaskController`, `BoardController`, request/response DTOs, mapper, `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
+| 6 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented routes |
 | 7 — Quality | Complete test pyramid, ArchUnit, ADRs, docs | `./gradlew check`, arch guard, DoD |
 
 Use `/phase <n>`. Run `/verify` before claiming a gate passed.
@@ -305,10 +370,9 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Timestamps | Injected `Clock`; `Instant` passed into domain |
 | Board ordering | `EnumMap` columns; cards by `position` |
 | Boundary enforcement | ArchUnit + `scripts/verify-architecture.sh` |
-| Bootstrap | Vendored static assets, no CDN |
 | Reordering | Append-to-end only in MVP |
 
-### Multi-project refinement
+### Multi-project and REST refinement
 
 | Topic | Decision |
 | --- | --- |
@@ -321,25 +385,30 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Priority | `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, string + check constraint, no ordering/filtering |
 | Project fields | Name + optional description + timestamps; duplicate names allowed |
 | Project ordering | `LOWER(name), name` |
-| Project deletion | Explicit cascade: delete tasks then project in one transaction; FK `RESTRICT`; UI shows task count |
+| Project deletion | Explicit cascade: delete tasks then project in one transaction; FK `RESTRICT`; API exposes task count |
 | Project list counts | One grouped JPQL count query, not N+1 |
+| Inbound adapter | JSON REST controllers in `adapter/in/rest`; no Thymeleaf, templates, or redirects |
+| API style | Resource-oriented `/api` paths, standard verbs, `Location` on create, RFC 9457 errors |
+| API versioning | Deferred; `/api` is the MVP contract |
 
 ### Deltas from `kanban-plan.pdf`
 
 - Multiple boards: future extension in the PDF, now MVP (one board per project).
 - Task priority: future extension in the PDF, now MVP.
-- Routes: single `/board` becomes `/projects` + `/projects/{id}/board`.
+- Interface: server-rendered pages become a JSON REST API under `/api`.
+- Routes: single `/board` becomes `/api/projects` + `/api/projects/{id}/board`.
 - Schema: `tasks` alone becomes `projects` + `tasks` with `project_id` and `priority`.
-- Use cases: six task use cases plus four project use cases; 10 total.
-- Tests: add project isolation and cascade-deletion coverage.
+- Use cases: seven task use cases plus five project use cases; 12 total.
+- Tests: add project isolation, cascade-deletion, and REST status/error coverage.
 
 ## 9. Testing summary
 
 1. **Domain** — project/task factories, blank name/title, priority required, negative position, move semantics.
 2. **Application** — every use case with mocked ports; cross-project lookup returns not found; cascade order;
-   count aggregation; same-state no-op.
+   count aggregation; same-state no-op; updated views returned by update/move.
 3. **Persistence** — both tables, FK, checks, enum strings, per-project positions, JPQL ordering/counts.
-4. **Web** — projects page, board rendering, create/update/move/delete redirects, validation errors, 404s.
+4. **REST** — status codes, `Location`, JSON bodies, enum names, validation 400, missing/cross-project 404,
+   `ProblemDetail` media type, no HTML/redirects.
 
 Full conventions: `.opencode/skills/testing/SKILL.md`.
 
@@ -347,15 +416,16 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
 
 - App starts on Java 25 and connects to PostgreSQL.
 - Flyway creates `projects` and `tasks`; Hibernate validates.
-- `/projects` lists every project with its task count and last update.
-- Every project opens its own board with the four columns.
-- Projects can be created, edited, and deleted with confirmation; deleting removes its tasks.
-- Tasks can be created, edited, deleted, and moved between all four states.
-- Tasks have a priority that is required, editable, and visible.
+- `GET /api/projects` lists every project with its task count and last update.
+- Every project opens its own board through `GET /api/projects/{id}/board`.
+- Projects can be created, read, updated, and deleted; deleting removes their tasks in one transaction.
+- Tasks can be created, read, listed, updated, deleted, and moved between all four states.
+- Tasks have a priority that is required, defaulted to `MEDIUM`, editable, and returned in JSON.
 - Positions are isolated per project and state.
 - Cross-project task access returns 404.
+- Create returns `201` with `Location`; delete returns `204`; errors are RFC 9457 `ProblemDetail`.
 - Domain and application tests run without Spring.
-- Persistence and web integration tests pass.
+- Persistence and REST integration tests pass.
 - No framework dependency leaks into `domain` or `application`.
 - `./gradlew check` and `./scripts/verify-architecture.sh` are green.
 
@@ -363,9 +433,9 @@ Detailed checklist: `docs/definition-of-done.md`.
 
 ## 11. Out of scope
 
-Authentication/users, multiple boards per project, per-board workflow states, drag-and-drop, priority
-ordering/filtering, due dates, labels, comments, activity history, notifications, REST API, project name
-uniqueness, archiving, soft delete. Design so they remain addable.
+Authentication/users, server-rendered UI/templates, multiple boards per project, per-board workflow states,
+drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history, notifications,
+API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so they remain addable.
 
 ## 12. Working agreement
 

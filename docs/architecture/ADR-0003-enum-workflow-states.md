@@ -19,7 +19,7 @@ We will model workflow states as a Java enum in the domain, persisted as a strin
 
 | Alternative | Why rejected |
 | --- | --- |
-| Database-backed `workflow_states` table | Needed only for runtime-configurable states; adds joins, ordering, and admin UI now |
+| Database-backed `workflow_states` table | Needed only for runtime-configurable states; adds joins, ordering, and an admin surface now |
 | String constants in the domain | No exhaustiveness, easy typos, weaker type safety |
 | Persist ordinal values | Reordering enum constants would corrupt existing rows |
 
@@ -33,7 +33,7 @@ We will model workflow states as a Java enum in the domain, persisted as a strin
 
 **Negative / costs**
 
-- Adding a state requires code change, new migration to replace `chk_task_state`, UI column, and redeploy.
+- Adding a state requires code change, new migration to replace `chk_task_state`, a client column, and redeploy.
 - The state list is duplicated in Java and SQL; they can drift.
 - Runtime customization is impossible without the future table.
 

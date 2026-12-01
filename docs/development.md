@@ -24,7 +24,7 @@ export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='change-me-locally'
 ```
 
-Never commit `.env` or real credentials. `.gitignore` should ignore `.env` (planned in Phase 1).
+Never commit `.env` or real credentials. `.env` is ignored by git.
 
 ## Database
 
@@ -57,22 +57,67 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 ./gradlew bootRun
 ```
 
-- Projects page: <http://localhost:8080/projects> (returns 404 until the web adapter exists).
-- Project board: `http://localhost:8080/projects/{projectId}/board`.
+- API base: <http://localhost:8080/api/projects> (returns 404 until the REST adapter exists).
+- Project board: `http://localhost:8080/api/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
 - Hikari can connect to `kanban_db`; Flyway currently reports "No migrations found" until Phase 1 adds V1.
 
 ## Manual smoke test
 
-After Phase 5/6:
+After Phase 5/6, with the app running:
 
-1. Open `/projects`, create a project with a name and optional description.
-2. Open its board; create tasks with different priorities.
-3. Move a task through all four states and confirm it appends to the target column.
-4. Open a second project and confirm its board is independent.
-5. Edit and delete a task.
-6. Delete the first project; confirm the task count in the dialog and that `/projects` no longer lists it.
-7. Try a task URL with the wrong project id; expect 404.
+```bash
+BASE=http://localhost:8080/api
+
+# 1. Empty project list -> 200 []
+curl -i "$BASE/projects"
+
+# 2. Create a project -> 201 + Location
+curl -i -X POST "$BASE/projects" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Demo","description":"First board"}'
+
+PROJECT_ID=<id from the response>
+
+# 3. Create tasks with different priorities -> 201 + Location
+curl -i -X POST "$BASE/projects/$PROJECT_ID/tasks" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Write the API","priority":"HIGH"}'
+
+TASK_ID=<id from the response>
+
+# 4. Read the board and the task list -> 200
+curl -s "$BASE/projects/$PROJECT_ID/board"
+curl -s "$BASE/projects/$PROJECT_ID/tasks"
+
+# 5. Move the task -> 200 with the updated task
+curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID/state" \
+  -H 'Content-Type: application/json' \
+  -d '{"state":"IN_PROGRESS"}'
+
+# 6. Update title/description/priority -> 200
+curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID" \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"Write the REST API","description":"Done","priority":"URGENT"}'
+
+# 7. Second project: its board and task list are independent
+curl -i -X POST "$BASE/projects" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Second"}'
+
+# 8. Cross-project task id -> 404
+curl -i "$BASE/projects/<other-project-id>/tasks/$TASK_ID"
+
+# 9. Invalid body -> 400 application/problem+json
+curl -i -X POST "$BASE/projects" \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"   "}'
+
+# 10. Delete the task, then the project -> 204, then GET -> 404
+curl -i -X DELETE "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID"
+curl -i -X DELETE "$BASE/projects/$PROJECT_ID"
+curl -i "$BASE/projects/$PROJECT_ID"
+```
 
 ## Test
 
@@ -100,9 +145,7 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 src/main/java/com/example/kanban
 src/main/resources
 ├── application.yaml
-├── db/migration                   # Flyway (V1 pending: projects + tasks)
-├── static                       # css, js, vendored Bootstrap
-└── templates                    # board.html, fragments, error
+└── db/migration                   # Flyway (V1 pending: projects + tasks)
 src/test/java/com/example/kanban
 src/test/resources                # application-test.yaml (pending)
 ```
@@ -118,7 +161,12 @@ src/test/resources                # application-test.yaml (pending)
 | Flyway checksum mismatch | An applied migration was edited | Revert it; add `V2__...` instead |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
 | Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the use case | Use `DeleteProjectUseCase`; never delete projects directly in SQL |
-| Tasks appear on another project's board | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the port and JPQL |
+| Tasks leak into another project | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the port and JPQL |
+| `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
+| `400` on `state` or `priority` | Value is not an enum name | Use `BACKLOG/IN_PROGRESS/REVIEW/DONE` or `LOW/MEDIUM/HIGH/URGENT` |
+| Response is HTML or a redirect | Controller returns a view name or is `@Controller` | Use `@RestController` and return DTOs/`ResponseEntity` |
+| Errors are not `application/problem+json` | Exception is not mapped by `RestExceptionHandler` | Add a handler; keep one `@RestControllerAdvice` |
+| Cross-project task URL returns 404 | Expected scoping behavior | Do not "fix"; the task is invisible outside its project |
 | `integrationTest` cannot find Docker | Docker/Podman absent | Keep using the local profile; run integration tests in CI |
 | IntelliJ uses wrong JDK | IDE JDK not set | Set project SDK/toolchain to 25 |
 

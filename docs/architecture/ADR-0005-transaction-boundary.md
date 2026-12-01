@@ -22,7 +22,7 @@ are created as beans in `UseCaseConfig`. Read use cases use a read-only `Transac
 | Alternative | Why rejected |
 | --- | --- |
 | `@Transactional` on services | Framework leak; requires proxying; breaks when services are constructed manually |
-| Transaction management in controllers | Transaction scope tied to HTTP; leaks policy into the web adapter |
+| Transaction management in controllers | Transaction scope tied to HTTP; leaks policy into the inbound adapter |
 | Adapter-level transactions | A use case may touch multiple port calls; the boundary belongs to the use case |
 | `TransactionTemplate` inside each service | Still imports Spring into the application layer |
 

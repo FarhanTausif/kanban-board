@@ -1,19 +1,20 @@
 # Architecture Overview
 
-A server-rendered multi-project Kanban board built as a Clean Architecture / Ports & Adapters application.
-The core rule: **source dependencies point inward.** Framework, database, and UI are details around a
-plain-Java core.
+A multi-project Kanban board exposed as a JSON REST API, built as a Clean Architecture / Ports & Adapters
+application. The core rule: **source dependencies point inward.** Framework, database, and HTTP are details
+around a plain-Java core.
 
 ## Layers
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │ Frameworks & drivers                                         │
-│  Spring Boot 4 · Thymeleaf · Hibernate/JPA · PostgreSQL      │
+│  Spring Boot 4 · Spring MVC (REST/JSON) · Jackson            │
+│  Hibernate/JPA · PostgreSQL · RFC 9457 ProblemDetail         │
 │  infrastructure/config  (composition root)                   │
 │  ┌────────────────────────────────────────────────────────┐  │
 │  │ Interface adapters                                     │  │
-│  │  adapter/in/web        adapter/out/persistence         │  │
+│  │  adapter/in/rest       adapter/out/persistence         │  │
 │  │  ┌──────────────────────────────────────────────────┐  │  │
 │  │  │ Application                                      │  │  │
 │  │  │  port/in · port/out · service · command · result  │  │  │
@@ -31,8 +32,8 @@ plain-Java core.
 | Layer | Question it answers | Key types |
 | --- | --- | --- |
 | Domain | What is a project, what is a task, what is always true? | `Project`, `Task`, `Priority`, `WorkflowState`, domain exceptions |
-| Application | What operations does the system offer? | 10 use-case ports, `ProjectRepository`, `TaskRepository`, services, commands, views |
-| Adapters | How do HTTP/JPA talk to the core? | three controllers, request DTOs, web mapper, two JPA entities, adapters/mappers |
+| Application | What operations does the system offer? | 12 use-case ports, `ProjectRepository`, `TaskRepository`, services, commands, views |
+| Adapters | How do HTTP/JPA talk to the core? | three REST controllers, request/response DTOs, mapper, `RestExceptionHandler`, two JPA entities, adapters/mappers |
 | Infrastructure | How is everything assembled? | `UseCaseConfig`, transaction decorators, `Clock`, config properties |
 
 ## Dependency matrix
@@ -56,19 +57,20 @@ com.example.kanban
 │   ├── model            Project, Task, Priority, WorkflowState
 │   └── exception        InvalidProjectException, InvalidTaskException
 ├── application
-│   ├── port/in          CreateProjectUseCase, UpdateProjectUseCase, DeleteProjectUseCase,
-│   │                    ListProjectsUseCase,
-│   │                    CreateTaskUseCase, UpdateTaskUseCase, DeleteTaskUseCase,
-│   │                    MoveTaskUseCase, GetTaskUseCase, GetBoardUseCase
+│   ├── port/in          CreateProjectUseCase, GetProjectUseCase, UpdateProjectUseCase,
+│   │                    DeleteProjectUseCase, ListProjectsUseCase,
+│   │                    CreateTaskUseCase, GetTaskUseCase, ListTasksUseCase,
+│   │                    UpdateTaskUseCase, DeleteTaskUseCase, MoveTaskUseCase,
+│   │                    GetBoardUseCase
 │   ├── port/out         ProjectRepository, TaskRepository
 │   ├── command          CreateProjectCommand, UpdateProjectCommand,
 │   │                    CreateTaskCommand, UpdateTaskCommand
-│   ├── result           ProjectSummary, TaskView, BoardView
+│   ├── result           ProjectSummary, ProjectView, TaskView, BoardView
 │   ├── service          *Service
 │   └── exception        ProjectNotFoundException, TaskNotFoundException
 ├── adapter
-│   ├── in/web           ProjectController, BoardController, TaskController,
-│   │                    request/, response/, mapper/
+│   ├── in/rest          ProjectController, TaskController, BoardController,
+│   │                    request/, response/, RestMapper, RestExceptionHandler
 │   └── out/persistence  ProjectJpaEntity, TaskJpaEntity,
 │                        SpringDataProjectRepository, SpringDataTaskRepository,
 │                        JpaProjectRepositoryAdapter, JpaTaskRepositoryAdapter,
@@ -82,50 +84,50 @@ com.example.kanban
 **List projects**
 
 ```
-GET /projects
+GET /api/projects
   → ProjectController
   → ListProjectsUseCase (read-only transaction)
   → ProjectRepository.findAllOrderedByName()
-  → TaskRepository.countByProject()          (one grouped JPQL query)
-  → List<ProjectSummary> → projects.html
+  → TaskRepository.countByProject()             (one grouped JPQL query)
+  → List<ProjectSummary> → ProjectSummaryResponse[] → 200
 ```
 
 **Create task**
 
 ```
-POST /projects/{p}/tasks
-  → TaskController (validates request DTO)
+POST /api/projects/{p}/tasks
+  → TaskController (@Valid CreateTaskRequest)
   → CreateTaskUseCase (write transaction)
-  → ProjectRepository.existsById(p)          (else 404)
-  → TaskRepository.nextPosition(p, BACKLOG)  (else 404)
+  → ProjectRepository.existsById(p)             (else 404)
+  → TaskRepository.nextPosition(p, BACKLOG)
   → Task.create(p, title, description, BACKLOG, priority, position, now)
   → TaskRepository.save(task)
-  ← redirect:/projects/{p}/board
+  ← 201 Created, Location: /api/projects/{p}/tasks/{t}, CreatedResponse
 ```
 
 **Move task**
 
 ```
-POST /projects/{p}/tasks/{t}/move
-  → TaskController
+PUT /api/projects/{p}/tasks/{t}/state
+  → TaskController (@Valid MoveTaskRequest)
   → MoveTaskUseCase (write transaction)
   → TaskRepository.findByProjectIdAndId(p, t)   (else 404)
   → no-op if state unchanged
   → nextPosition(p, targetState) + task.moveTo(targetState, position, now)
   → save
-  ← redirect:/projects/{p}/board
+  ← 200, TaskResponse
 ```
 
 **Delete project**
 
 ```
-POST /projects/{p}/delete
+DELETE /api/projects/{p}
   → ProjectController
   → DeleteProjectUseCase (single write transaction)
-  → ProjectRepository.findById(p)            (else 404)
+  → ProjectRepository.findById(p)               (else 404)
   → TaskRepository.deleteByProjectId(p)
   → ProjectRepository.deleteById(p)
-  ← redirect:/projects
+  ← 204 No Content
 ```
 
 ## Invariants and rules
@@ -149,6 +151,13 @@ Application-enforced:
 12. Board columns are ordered by enum; cards by `position`.
 13. Priority never affects ordering.
 
+REST adapter-enforced:
+
+14. Resource-oriented paths under `/api`; no verbs in URLs.
+15. Create returns `201` + `Location`; delete returns `204`; updates return `200`.
+16. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`.
+17. JSON only; no HTML, templates, redirects, or cookies.
+
 ## Cross-cutting concerns
 
 | Concern | Mechanism | ADR |
@@ -161,7 +170,8 @@ Application-enforced:
 | Task scoping | Project-scoped ports and routes; 404 on mismatch | 0007 |
 | Priority | String-persisted enum; display only | 0008 |
 | Project deletion | Explicit cascade in one transaction; FK `RESTRICT` | 0009 |
-| Errors | `@ControllerAdvice` → 400/404 templates | — |
+| REST contract | `@RestController`, `/api`, status codes, `Location` | 0010 |
+| Errors | `@RestControllerAdvice` → RFC 9457 `ProblemDetail` | 0010 |
 | Boundary enforcement | ArchUnit + `scripts/verify-architecture.sh` | 0002 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
 
@@ -178,11 +188,12 @@ Application-enforced:
 | [0007](ADR-0007-project-owns-board.md) | Project owns an implicit board |
 | [0008](ADR-0008-priority-enum.md) | Priority enum persisted as a string |
 | [0009](ADR-0009-project-deletion.md) | Explicit application-level project deletion |
+| [0010](ADR-0010-rest-api.md) | JSON REST API replaces the server-rendered UI |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
-Multiple boards per project, per-board workflow states, REST adapter, auth/users, drag-and-drop, priority
-filters, due dates, labels, comments, activity history, notifications, archiving. Each needs an ADR and must not
-bend the dependency rule.
+Server-rendered or SPA clients over the same API, API versioning, pagination, CORS, auth/users, multiple boards
+per project, per-board workflow states, drag-and-drop, priority filters, due dates, labels, comments, activity
+history, notifications, archiving. Each needs an ADR and must not bend the dependency rule.

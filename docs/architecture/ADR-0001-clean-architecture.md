@@ -8,7 +8,7 @@
 
 The project is a learning vehicle for Robert C. Martin's Clean Architecture as much as a working Kanban board.
 The business rules (task invariants, workflow states, state transitions) must remain testable without Spring
-Boot, PostgreSQL, JPA, or Thymeleaf, and the UI/database must be replaceable.
+Boot, PostgreSQL, JPA, or the HTTP delivery framework, and the delivery/database must be replaceable.
 
 The source plan (`kanban-plan.pdf`) proposes four conceptual layers: domain, application, interface adapters,
 and frameworks/drivers, with a single Gradle module and package-by-layer organization.
@@ -24,7 +24,7 @@ transactions, clocks, and configuration.
 
 | Alternative | Why rejected |
 | --- | --- |
-| Single-layer Spring MVC app with services and repositories | Fastest, but the core would depend on Spring Data and Thymeleaf; contradicts the project goal |
+| Single-layer Spring MVC app with services and repositories | Fastest, but the core would depend on Spring Data and a delivery framework; contradicts the project goal |
 | Multi-module Gradle build with enforced module boundaries | Strong guarantee, but premature for one small app; package rules plus ArchUnit are enough (ADR-0002) |
 | Hexagonal only, without naming Clean Architecture layers | Largely the same shape; the plan and book vocabulary are the learning target |
 
@@ -33,8 +33,8 @@ transactions, clocks, and configuration.
 **Positive**
 
 - Domain and application tests run as plain JUnit, quickly and deterministically.
-- Persistence and UI can change without touching business rules.
-- A REST adapter can be added beside the Thymeleaf adapter without rewriting use cases.
+- Persistence and delivery can change without touching business rules.
+- A different delivery adapter can replace the REST adapter without rewriting use cases.
 
 **Negative / costs**
 

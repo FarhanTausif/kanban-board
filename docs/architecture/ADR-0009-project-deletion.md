@@ -15,7 +15,7 @@ testable behavior.
 We will delete projects through `DeleteProjectUseCase` in one transaction: it loads the project (404 if
 missing), deletes the project's tasks via `TaskRepository.deleteByProjectId`, then deletes the project via
 `ProjectRepository.deleteById`. The foreign key is `ON DELETE RESTRICT`, so direct SQL cannot silently cascade.
-The UI shows the task count in a confirmation dialog before posting the delete.
+The API exposes the task count so clients can confirm before issuing the delete.
 
 ## Alternatives considered
 
@@ -39,7 +39,7 @@ The UI shows the task count in a confirmation dialog before posting the delete.
 
 - No undo, recycle bin, or archive.
 - Bulk task deletion bypasses entity lifecycle callbacks (none are used).
-- The UI confirmation is advisory; the backend always deletes when asked.
+- Client-side confirmation is advisory; the backend always deletes when asked.
 - Deleting a large board loads nothing but still issues a bulk delete, which can lock many rows.
 
 **Neutral / follow-up**

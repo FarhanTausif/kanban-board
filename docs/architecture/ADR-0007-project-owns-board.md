@@ -39,7 +39,7 @@ is always accessed through project-scoped ports and routes. Workflow states rema
 - A board cannot have its own name, description, or custom states.
 - Task/board queries must always carry `projectId`; an unscoped lookup is a bug.
 - Adding boards per project later requires a migration and a scoping redesign.
-- Counting tasks for the projects page needs an explicit grouped query.
+- Counting tasks for the project list endpoint needs an explicit grouped query.
 
 **Neutral / follow-up**
 
@@ -50,5 +50,5 @@ is always accessed through project-scoped ports and routes. Workflow states rema
 
 - V1 has `projects` and `tasks` only; no `boards` table.
 - `TaskRepository` exposes only project-scoped task lookups.
-- Routes nest tasks under `/projects/{projectId}`.
+- Routes nest tasks under `/api/projects/{projectId}`.
 - Tests cover two projects with identical positions and cross-project 404s.
