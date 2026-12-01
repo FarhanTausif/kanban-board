@@ -1,0 +1,19 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/${KANBAN_TEST_DB_NAME:kanban_test}
+    username: ${KANBAN_DB_USERNAME:kanban_user}
+    password: ${KANBAN_DB_PASSWORD}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+
+  thymeleaf:
+    cache: false

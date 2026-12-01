@@ -51,5 +51,15 @@ dependencies {
 }
 
 tasks.named('test') {
-    useJUnitPlatform()
+    // Testcontainers tests need Docker; they are opt-in via ./gradlew integrationTest.
+    useJUnitPlatform { excludeTags 'testcontainers' }
+}
+
+tasks.register('integrationTest', Test) {
+    description = 'Runs Testcontainers-backed tests (requires Docker)'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'testcontainers' }
+    shouldRunAfter tasks.named('test')
 }
