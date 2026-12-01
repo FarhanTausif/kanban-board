@@ -28,8 +28,8 @@ Never commit `.env` or real credentials. `.env` is ignored by git.
 
 ## Database
 
-The current machine already has `kanban_db`, the `kanban_user` role, and a Flyway history table. To make the
-setup reproducible (including `kanban_test`):
+The current machine already has `kanban_db`, `kanban_test`, the `kanban_user` role, and a Flyway history table
+with `V1` applied. To make the setup reproducible on a new machine:
 
 ```bash
 ./scripts/dev-db.sh
@@ -62,7 +62,7 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 - API base: <http://localhost:8080/api/projects> (404 until the REST adapter exists).
 - Board JSON: `http://localhost:8080/api/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
-- Hikari can connect to `kanban_db`; Flyway currently reports "No migrations found" until Phase 1 adds V1.
+- Hikari connects to `kanban_db`; Flyway applies `V1` (`projects` + `tasks`) on startup.
 
 ## Manual smoke test
 
@@ -144,7 +144,7 @@ curl -i "$BASE/projects/$PROJECT_ID"
 ```
 
 Test levels and conventions: `.opencode/skills/testing/SKILL.md`.
-Persistence tests use `kanban_test` through `src/test/resources/application-test.yaml` (Phase 1).
+Persistence tests use `kanban_test` through `src/test/resources/application-test.yaml`.
 
 ## Build
 
@@ -160,11 +160,11 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 src/main/java/com/example/kanban
 src/main/resources
 ├── application.yaml
-├── db/migration                   # Flyway (V1 pending: projects + tasks)
+├── db/migration                   # Flyway (V1: projects + tasks)
 ├── static                       # css, js, vendored Bootstrap
 └── templates                    # projects.html, board.html, fragments, error
 src/test/java/com/example/kanban
-src/test/resources                # application-test.yaml (pending)
+src/test/resources                # application-test.yaml (kanban_test)
 ```
 
 ## Troubleshooting
@@ -173,8 +173,9 @@ src/test/resources                # application-test.yaml (pending)
 | --- | --- | --- |
 | `password authentication failed for user "kanban_user"` | Env vars not exported or role password differs | `export KANBAN_DB_PASSWORD=...`, re-run `dev-db.sh` |
 | `Connection refused` on 5432 | PostgreSQL not running | `pg_isready`; start the service |
-| `No migrations found` | V1 not added yet | Expected until Phase 1 |
-| `Schema-validation: missing table "tasks"` | Entity added before V1 | Add/apply the Flyway migration |
+| `password authentication failed for user "postgres"` in `dev-db.sh` | The superuser uses peer auth, not a password | `sudo -u postgres psql -c "CREATE DATABASE kanban_test OWNER kanban_user;"` |
+| Tests fail connecting to `kanban_test` | Test database missing | `sudo -u postgres createdb -O kanban_user kanban_test` |
+| `Schema-validation: missing table "tasks"` | Entity added before V1, or the migration never ran | Check `flyway_schema_history`; do not add entities before the migration |
 | Flyway checksum mismatch | An applied migration was edited | Revert it; add `V2__...` instead |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
 | Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the use case | Use `DeleteProjectUseCase`; never delete projects directly in SQL |

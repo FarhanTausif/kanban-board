@@ -10,8 +10,8 @@ Mockito · Testcontainers (optional, Docker required).
 
 ## Status
 
-Phase 0 (environment) is verified. Phase 1 (foundation) is in progress. Read `PLAN.md` before starting any
-implementation work, then the skill for the area you are touching.
+Phases 0 (environment) and 1 (foundation) are verified. Phase 2 (domain) is next. Read `PLAN.md` before starting
+any implementation work, then the skill for the area you are touching.
 
 ## Commands
 

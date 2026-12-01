@@ -10,7 +10,7 @@ Last refined: 2026-12-01.
 | Phase | State | Notes |
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
-| 1 — Foundation | 🟡 in progress | Build, datasource, package `com.example.kanban`, git, harness, and Thymeleaf + REST dependencies done; schema, test profile, and env example remain |
+| 1 — Foundation | ✅ done | Build, datasource, package skeleton, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, and `.env.example` verified |
 | 2 — Domain | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState`, invariants |
 | 3 — Application | ⬜ not started | 12 use cases, two ports, commands, views, errors |
 | 4 — Persistence | ⬜ not started | JPA entities, adapters, mappers, JPQL, migrations |
@@ -19,21 +19,24 @@ Last refined: 2026-12-01.
 | 7 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 8 — Quality | ⬜ not started | Full test pyramid, ArchUnit, ADRs, DoD |
 
-### Phase 1 remaining
+### Phase 1 — complete
 
 - [x] Rename the base package to `com.example.kanban`.
 - [x] Initialize git and commit the project and harness.
 - [x] Ignore `.env` and `.env.local`.
 - [x] Create the OpenCode harness.
 - [x] Keep the Thymeleaf starter and template configuration for the page adapter.
-- [ ] Create the layer package skeleton under `com.example.kanban`.
-- [ ] Add `V1__create_projects_and_tasks.sql` (see schema below).
-- [ ] Add `src/test/resources/application-test.yaml` targeting `kanban_test`.
-- [ ] Add the `testcontainers` tag split in `build.gradle`.
-- [ ] Add `.env.example`.
-- [ ] Gate: `./gradlew check` and `./scripts/verify-architecture.sh` green.
+- [x] Create the layer package skeleton under `com.example.kanban` (`package-info.java` in every target package).
+- [x] Add `V1__create_projects_and_tasks.sql` (see schema below).
+- [x] Add `src/test/resources/application-test.yaml` targeting `kanban_test`.
+- [x] Add the `testcontainers` tag split in `build.gradle`.
+- [x] Add `.env.example`.
+- [x] Gate: `./gradlew check` and `./scripts/verify-architecture.sh` green.
 
-**Do not add JPA entities before V1 exists.** `ddl-auto: validate` fails startup otherwise.
+Local environment: `kanban_test` exists and is owned by `kanban_user`; V1 is applied to both databases.
+`contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
+
+**JPA entities may now be added: V1 already exists, so `ddl-auto: validate` has tables to check against.**
 
 ## 1. Product scope
 
