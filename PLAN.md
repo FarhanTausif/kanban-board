@@ -11,7 +11,7 @@ Last refined: 2026-12-01.
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation | ✅ done | Build, datasource, package skeleton, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, and `.env.example` verified |
-| 2 — Domain | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState`, invariants |
+| 2 — Domain | ✅ done | `Project`, `Task`, `Priority`, `WorkflowState`, invariants, domain exceptions; 44 framework-free tests |
 | 3 — Application | ⬜ not started | 12 use cases, two ports, commands, views, errors |
 | 4 — Persistence | ⬜ not started | JPA entities, adapters, mappers, JPQL, migrations |
 | 5 — Web UI | ⬜ not started | Page controllers, forms, templates, fragments, `@ControllerAdvice` |
