@@ -1,6 +1,6 @@
 ---
 name: Thymeleaf UI
-description: Board layout, template fragments, form binding, validation errors, routes, and Bootstrap conventions for the server-rendered Kanban UI.
+description: All-projects page, per-project board, fragments, project and task forms, priority badges, validation errors, and route conventions for the server-rendered UI.
 ---
 
 # Thymeleaf UI
@@ -9,87 +9,121 @@ description: Board layout, template fragments, form binding, validation errors, 
 
 ```
 templates/
-├── board.html
+├── projects.html                  # all projects
+├── board.html                     # one project board
 ├── fragments/
-│   ├── header.html
-│   ├── task-card.html
-│   └── task-modal.html
+│   ├── header.html                # nav: All projects
+│   ├── project-card.html          # name, description, count, updated, actions
+│   ├── project-modal.html         # create/edit project
+│   ├── task-card.html             # title, description, priority badge, actions
+│   └── task-modal.html            # create/edit task
 └── error/
     ├── 404.html
     └── 400.html
 ```
 
-- `board.html` owns the four columns and iterates the application `BoardView`.
-- `task-card.html` renders one card: title, short description, updated date, edit, delete, move control.
-- `task-modal.html` is shared by create and edit; it is opened by `board.js` or by a model flag on validation
-  errors.
-- Column order comes from `EnumMap<WorkflowState, List<TaskView>>`; never sort in the template.
-- Do not put business rules in templates. Empty title, invalid transitions, etc. are rejected before the view.
+- `projects.html` iterates `ProjectSummary` items and shows an empty state when none exist.
+- `board.html` renders four columns from `BoardView.columns`, an `EnumMap` in enum order.
+- `task-card.html` shows title, short description, priority badge, updated date, edit/move/delete controls.
+- `task-modal.html` is shared by create and edit; opened by `board.js` or by a model flag after validation
+  failure.
+- Do not sort in templates. Column order comes from the `EnumMap`; card order comes from `position`.
+- No business rules in templates.
 
 ## Routes
 
-| Method | Path | Purpose |
+| Method | Route | Purpose |
 | --- | --- | --- |
-| GET | `/board` | Render the board |
-| GET | `/tasks/{id}` | Task detail view |
-| POST | `/tasks` | Create |
-| POST | `/tasks/{id}/update` | Update |
-| POST | `/tasks/{id}/move` | Move to another state |
-| POST | `/tasks/{id}/delete` | Delete |
+| GET | `/` | Redirect to `/projects` |
+| GET | `/projects` | All projects |
+| POST | `/projects` | Create project |
+| POST | `/projects/{p}/update` | Update project |
+| POST | `/projects/{p}/delete` | Delete project + tasks |
+| GET | `/projects/{p}/board` | Project board |
+| GET | `/projects/{p}/tasks/{t}` | Task detail |
+| POST | `/projects/{p}/tasks` | Create task |
+| POST | `/projects/{p}/tasks/{t}/update` | Update title/description/priority |
+| POST | `/projects/{p}/tasks/{t}/move` | Move state |
+| POST | `/projects/{p}/tasks/{t}/delete` | Delete task |
 
-- POST-redirect-GET on success.
-- On validation failure, return `board` with the model and open the modal for the offending form.
-- Thymeleaf is a detail of the web adapter; use cases never return template names.
+Every task action includes the project id. Never build a task-only URL.
+
+## Projects page
+
+Each card shows:
+
+- name and description;
+- total task count and `updatedAt` (`<time datetime=...>`);
+- **Open board**, **Edit**, **Delete**.
+
+Create/edit use a modal with `name` (required, max 120) and `description`. Delete uses a confirmation dialog
+that states how many tasks will be deleted, then posts to `/projects/{p}/delete`.
+
+## Board page
+
+- Header: project name, "All projects" link, "New task" button.
+- Four columns, each with a heading, task count, and cards.
+- Empty columns show an explicit empty state.
+- Move control: a `<select>` with the four states inside a small POST form. Same-state selection is harmless
+  (the service no-ops).
+- Priority badges: `LOW` secondary, `MEDIUM` info, `HIGH` warning, `URGENT` danger.
 
 ## Forms
 
+Project form:
+
 ```html
-<form th:action="@{/tasks}" th:object="${createTaskForm}" method="post">
-  <label for="title">Title</label>
-  <input id="title" type="text" th:field="*{title}"
-         th:classappend="${#fields.hasErrors('title')} ? 'is-invalid'">
-  <div class="invalid-feedback" th:if="${#fields.hasErrors('title')}"
-       th:errors="*{title}">Invalid title</div>
-  <button type="submit">Create</button>
+<form th:action="@{/projects}" th:object="${createProjectForm}" method="post">
+  <label for="project-name">Name</label>
+  <input id="project-name" type="text" th:field="*{name}" maxlength="120"
+         th:classappend="${#fields.hasErrors('name')} ? 'is-invalid'">
+  <div class="invalid-feedback" th:if="${#fields.hasErrors('name')}"
+       th:errors="*{name}">Invalid name</div>
+  <button type="submit">Create project</button>
 </form>
 ```
 
-- Request DTOs are records/classes in `adapter/in/web/request` with Jakarta validation annotations.
-  Validation in the DTO is for shape; domain invariants remain the source of truth.
+Task form:
+
+- `title` (required, max 150), `description`, `priority` select.
+- Create form action: `/projects/{p}/tasks`.
+- Edit form action: `/projects/{p}/tasks/{t}/update`.
+- Move is a separate form; state is not part of update.
 - Use `th:field` so values survive a failed submit.
-- Move control: a `<select>` inside a small POST form (no JavaScript requirement).
-- Delete: POST form with `onsubmit="return confirm('Delete this task?')"`; never a GET link.
-- Escape output with `th:text`; `th:utext` is forbidden for user content.
+- Escape user content with `th:text`; `th:utext` is forbidden.
 
 ## Model contract
 
-`BoardView` (application layer) contains `EnumMap<WorkflowState, List<TaskView>>` (or an ordered list of
-columns) and no Thymeleaf/Spring types. `TaskView` is a record with primitives, UUID, `Instant`, and the enum.
-The web mapper converts it to presentation objects only if display formatting is needed.
+- `List<ProjectSummary>` for the projects page.
+- `BoardView` for the board: `projectId`, `projectName`, `EnumMap<WorkflowState, List<TaskView>>`.
+- `TaskView` contains `id`, `title`, `description`, `state`, `priority`, `position`, `updatedAt`.
+- No JPA entities, no Spring types, no Thymeleaf types in the application views.
 
 ## Static assets
 
-- Vendor Bootstrap 5 CSS/JS under `src/main/static/vendor/bootstrap/`; reference with `@{/vendor/...}`.
-  No CDN, so the app works offline.
-- Custom styles in `static/css/style.css`; board-specific behavior in `static/js/board.js`.
-- Allowed JavaScript in the MVP: opening/closing modals, delete confirmation, preserving scroll/drag
-  affordances. Mutations stay as normal form POSTs.
-- Drag-and-drop is out of scope; when added, it posts to a reorder route backed by a use case.
+- Vendor Bootstrap 5 under `src/main/static/vendor/bootstrap/`; reference via `@{/vendor/...}`. No CDN.
+- `static/css/style.css` for board layout and badges.
+- `static/js/board.js` only for opening/closing modals and delete confirmation. Mutations stay as form POSTs.
+- Drag-and-drop is out of scope.
 
 ## Accessibility and UX
 
 - Every input has a `<label for>`; icon-only buttons have `aria-label`.
-- Columns are labelled headings; cards are focusable and reachable by keyboard.
-- Show the state name and updated date in a machine-readable format (`<time datetime=...>`).
-- Empty columns show an explicit empty state, not a blank area.
-- Responsive: horizontal scroll for columns on narrow screens rather than stacking into a confusing list.
+- Columns are labelled headings; cards are keyboard reachable.
+- Task updated date uses `<time datetime=...>`.
+- Empty states for no projects, empty columns, and no tasks.
+- Narrow screens: horizontal scroll for columns rather than stacking them confusingly.
+- Delete actions always use POST + confirmation, never a GET link.
+- Priority is conveyed by text, not colour alone.
 
 ## Review checklist
 
-- [ ] No business logic in templates.
-- [ ] POST for every mutation; redirect after success.
+- [ ] No business logic in templates; no sorting by priority.
+- [ ] Every task URL includes the project id.
+- [ ] POST for mutations; redirect after success.
 - [ ] Validation errors re-render with field messages and preserved input.
 - [ ] `th:text` only for user content.
 - [ ] No CDN dependencies.
-- [ ] Column order deterministic from the model.
-- [ ] Delete uses confirmation and a POST.
+- [ ] Project delete confirmation mentions the task count.
+- [ ] Priority badge mapping is consistent.
+- [ ] Empty states exist.

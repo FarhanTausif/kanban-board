@@ -1,48 +1,73 @@
 ---
 name: Persistence and Flyway
-description: PostgreSQL schema, Flyway migrations, JPA entity vs domain mapping, JPQL queries, enum and position rules, and adapter design for this project.
+description: PostgreSQL schema for projects and tasks, Flyway migrations, JPA entities, project-scoped JPQL, priority and position rules, and adapter design.
 ---
 
 # Persistence and Flyway
 
 ## Schema (V1)
 
-Table `tasks`:
+`V1__create_projects_and_tasks.sql` is the first migration. There is no earlier version.
 
-| Column | Type | Constraint |
-| --- | --- | --- |
-| `id` | `UUID` | primary key |
-| `title` | `VARCHAR(150)` | not null |
-| `description` | `TEXT` | null |
-| `state` | `VARCHAR(30)` | not null, `chk_task_state` |
-| `position` | `INTEGER` | not null default 0, `>= 0` |
-| `created_at` | `TIMESTAMPTZ` | not null |
-| `updated_at` | `TIMESTAMPTZ` | not null |
+```sql
+CREATE TABLE projects (
+    id UUID PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    description TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT chk_project_name_not_blank CHECK (btrim(name) <> '')
+);
 
-Index: `idx_tasks_state_position (state, position)`.
+CREATE TABLE tasks (
+    id UUID PRIMARY KEY,
+    project_id UUID NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    description TEXT,
+    state VARCHAR(30) NOT NULL,
+    priority VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT fk_tasks_project
+        FOREIGN KEY (project_id) REFERENCES projects (id) ON DELETE RESTRICT,
+    CONSTRAINT chk_task_title_not_blank CHECK (btrim(title) <> ''),
+    CONSTRAINT chk_task_state
+        CHECK (state IN ('BACKLOG', 'IN_PROGRESS', 'REVIEW', 'DONE')),
+    CONSTRAINT chk_task_priority
+        CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH', 'URGENT')),
+    CONSTRAINT chk_task_position CHECK (position >= 0)
+);
 
-Do not add a `UNIQUE (state, position)` constraint: append-to-end plus reordering would need immediate
-reindexing. Gaps are allowed; order by `position`.
+CREATE INDEX idx_tasks_project_state_position
+    ON tasks (project_id, state, position);
+```
+
+- `ON DELETE RESTRICT` is intentional. The application deletes tasks before the project.
+- No `UNIQUE (project_id, state, position)`; append-to-end plus future reorder allows gaps.
+- Positions are per `(project_id, state)`, never global.
+- Store enums as strings. Ordinals are forbidden.
+- Keep `position NOT NULL DEFAULT 0`; the application always supplies a real position.
 
 ## Migration rules
 
 - Location: `src/main/resources/db/migration`.
-- Naming: `V<n>__<snake_case_description>.sql` (e.g. `V1__create_tasks_table.sql`).
-- Never edit an applied migration. Add `V2__...` instead.
+- Naming: `V<n>__<snake_case_description>.sql`.
+- Never edit an applied migration; add `V2__...`.
 - No Hibernate schema generation. `ddl-auto: validate` only.
-- Add the migration **before** or **with** the entity; otherwise startup fails validation.
-- Flyway already ran once against `kanban_db` and created `flyway_schema_history` with zero migrations, so V1
-  will be applied normally on the next start.
-- Destructive resets are local-only: drop the schema and re-run. Never script this against shared databases.
+- Add or update the migration before the entity mapping; otherwise startup validation fails.
+- `kanban_db` already has an empty `flyway_schema_history`, so V1 applies normally on the next start.
+- Destructive resets are local-only. Never script them against shared databases.
 
 ## Domain ↔ persistence
 
-- Domain `Task` is a plain class; no annotations.
-- `TaskJpaEntity` lives in `adapter/out/persistence`; it may use `@Entity`, `@Id`, `@Column`,
-  `@Enumerated(EnumType.STRING)`.
-- Mapping happens only in `TaskPersistenceMapper`.
-- The adapter implements `TaskRepository`; Spring Data lives behind `SpringDataTaskRepository`.
-- Do not expose the JPA entity outside the adapter. Do not return it from a use case.
+- `Project` and `Task` are plain domain classes; no annotations.
+- Persistence models:
+  - `ProjectJpaEntity` (`@Entity`, `@Table(name = "projects")`, `@Id UUID`);
+  - `TaskJpaEntity` (`@Entity`, `@Table(name = "tasks")`, `@Id UUID`).
+- `TaskJpaEntity` stores `project_id` as a `UUID` field, **not** `@ManyToOne`. No association in the MVP.
+- Mapping happens only in `ProjectPersistenceMapper` / `TaskPersistenceMapper`.
+- Adapters implement the application ports; Spring Data lives behind adapter-local interfaces.
 
 ```java
 @Repository
@@ -51,87 +76,120 @@ public class JpaTaskRepositoryAdapter implements TaskRepository {
     private final TaskPersistenceMapper mapper;
 
     @Override
-    public Task save(Task task) {
-        TaskJpaEntity saved = springData.save(mapper.toEntity(task));
-        return mapper.toDomain(saved);
+    public Optional<Task> findByProjectIdAndId(UUID projectId, UUID taskId) {
+        return springData.findByProjectIdAndId(projectId, taskId).map(mapper::toDomain);
     }
 }
 ```
 
-## Enum rules
+Do not expose JPA entities or Spring Data types outside `adapter/out/persistence`.
 
-- Persist `WorkflowState` as a string: `@Enumerated(EnumType.STRING)` + `VARCHAR(30)`.
-- The DB `CHECK` constraint mirrors the enum. Both must change together, plus a test that compares them:
+## Enum and priority rules
 
-```java
-@Test
-void db_constraint_matches_enum() {
-    // SELECT pg_get_constraintdef(...) and assert every enum name appears, and nothing else
-}
-```
-
-- Adding `TESTING` later requires: enum constant, new migration dropping/recreating `chk_task_state`, UI column,
-  and the consistency test. Record it in an ADR first.
+- `@Enumerated(EnumType.STRING)` on `state` and `priority`; `VARCHAR(30)` / `VARCHAR(20)`.
+- Both DB check constraints mirror Java enums. Changing either requires:
+  enum constant + new migration replacing the check + consistency test + UI.
+- Priority is required. `Task.create` defaults null to `MEDIUM` or rejects null; pick one behavior and test it.
+  Recommendation: the web/command layer defaults it, and the domain rejects null.
+- Persistence tests assert:
+  - every enum name is accepted;
+  - an unknown state/priority is rejected by the constraint;
+  - the constraint definition matches the enum (no extra/missing values).
 
 ## IDs and time
 
-- UUID generated in the domain (`UUID.randomUUID()`), never `@GeneratedValue`.
-- `Instant` maps to `TIMESTAMPTZ` with Hibernate 6/7 defaults. Set
-  `spring.jpa.properties.hibernate.jdbc.time_zone: UTC` once persistence tests exist.
-- Do not use `LocalDateTime` on the domain or the entity.
+- UUIDs generated by the domain (`UUID.randomUUID()`), never `@GeneratedValue`.
+- `Instant` maps to `TIMESTAMPTZ`; set `spring.jpa.properties.hibernate.jdbc.time_zone: UTC` once persistence
+  tests exist.
+- Never use `LocalDateTime`.
 
-## Position semantics
+## Positions and JPQL
 
-- 0-based, per state.
-- Create: `position = nextPosition(state)`, implemented as `coalesce(max(position), -1) + 1`.
-- Move: append to the end of the destination state (same formula); no arbitrary insert in the MVP.
-- Delete: leave a gap. Do not reindex.
-- Reorder use case: deferred. When added, define dense vs sparse positions and locking in an ADR.
-- Port addition:
-
-```java
-int nextPosition(WorkflowState state);
-```
-
-with JPQL:
+Positions are per project and state. The application asks the adapter:
 
 ```java
 @Query("""
         SELECT COALESCE(MAX(t.position), -1) + 1
         FROM TaskJpaEntity t
-        WHERE t.state = :state
+        WHERE t.projectId = :projectId AND t.state = :state
         """)
-int nextPosition(@Param("state") WorkflowState state);
+int nextPosition(@Param("projectId") UUID projectId,
+                 @Param("state") WorkflowState state);
 ```
 
-## JPQL
+- Create: `nextPosition(projectId, BACKLOG)`.
+- Move to another state: `nextPosition(projectId, targetState)`.
+- Move to the same state: no-op; do not consume a position.
+- Delete: leave a gap; do not reindex.
+- Reorder: deferred; define dense vs sparse and locking in an ADR when added.
 
-- Prefer JPQL over native SQL. Native SQL only for PostgreSQL-specific behavior, with a comment explaining why.
-- Query entities, not projections, unless a read model genuinely needs one.
-- Sorting/grouping for the board is done in the application layer with an `EnumMap`, not with SQL `CASE`.
-- Name queries after intent: `findAllByStateOrderByPositionAsc`, `nextPosition`.
+## Query inventory
+
+```java
+// ProjectJpaRepository
+@Query("SELECT p FROM ProjectJpaEntity p ORDER BY LOWER(p.name), p.name")
+List<ProjectJpaEntity> findAllOrdered();
+
+// TaskJpaRepository
+@Query("""
+       SELECT t FROM TaskJpaEntity t
+       WHERE t.projectId = :projectId
+       ORDER BY t.position ASC
+       """)
+List<TaskJpaEntity> findAllForProject(@Param("projectId") UUID projectId);
+
+@Query("""
+       SELECT t.projectId AS projectId, COUNT(t) AS total
+       FROM TaskJpaEntity t
+       GROUP BY t.projectId
+       """)
+List<ProjectTaskCount> countByProject();
+
+@Modifying
+@Query("DELETE FROM TaskJpaEntity t WHERE t.projectId = :projectId")
+void deleteByProjectId(@Param("projectId") UUID projectId);
+```
+
+```java
+// adapter-local projection
+interface ProjectTaskCount {
+    UUID getProjectId();
+    long getTotal();
+}
+```
+
+Derived queries are fine for equality: `findByProjectIdAndId`, `deleteById`, `existsById`. Use explicit JPQL
+for ordering, aggregation, and max position. No native SQL without a documented PostgreSQL-specific reason. No
+queries in domain/application.
 
 ## Transactions and concurrency
 
 - The adapter participates in the use case transaction; do not open nested transactions.
-- Optimistic locking is deferred. If added, `version` must be part of the domain model (or the adapter must
-  mutate a managed entity inside one transaction) — a `version` only on the detached JPA entity does not
-  protect the map-to-domain flow.
-- Assume last-write-wins in the MVP; state it in the ADR/comments where it matters.
+- Project deletion: `deleteByProjectId(projectId)` then `deleteById(projectId)` in one transaction. The bulk
+  delete does not load task entities; the FK still protects direct SQL.
+- Because deletion happens in the same transaction after the project is loaded, a rollback restores both.
+- Optimistic locking is deferred. If added, the version must flow through the domain or the adapter must mutate
+  a managed entity inside one transaction. A `version` only on a detached entity does not protect the
+  map-to-domain flow.
+- MVP is last-write-wins; document it where it matters.
 
 ## Testing
 
-- Testcontainers (tagged) is the clean-slate option; see the `testing` skill.
-- With the local profile, use a dedicated `kanban_test` database. Do not point tests at `kanban_db`.
-- Assert: save/load round trip, enum string persistence, ordering by position, `nextPosition`, constraint
-  rejection for a negative position and an unknown state.
+- Testcontainers (tagged) is the clean-slate option; the local `kanban_test` profile is the default.
+- Assert: project save/load, task save/load, FK rejection for an unknown project, cascade delete behavior,
+  enum/priority persistence, per-project position ordering, `nextPosition` isolation, counts, constraint
+  rejection for a negative position.
+- Never point tests at `kanban_db`.
 
 ## Review checklist
 
-- [ ] New/changed schema is a Flyway migration, not entity annotations alone.
+- [ ] Schema change is a Flyway migration.
 - [ ] `ddl-auto` remains `validate`.
-- [ ] Entity is inside the persistence adapter and never leaks.
-- [ ] Enum is stored as a string; constraint and enum agree (with a test).
-- [ ] Positions follow append-to-end and are non-negative.
+- [ ] Entities live in the persistence adapter and never leak.
+- [ ] `TaskJpaEntity` uses a UUID project id, not a JPA association.
+- [ ] Enums are strings; both check constraints match their enums (tests).
+- [ ] Positions are scoped by project and state; `nextPosition` takes both.
+- [ ] Counts use one grouped query.
+- [ ] Project deletion deletes tasks first, then the project.
 - [ ] JPQL reads naturally; no native SQL without a reason.
-- [ ] Maps `Instant`, not `LocalDateTime`.
+- [ ] `Instant`/`TIMESTAMPTZ` only.

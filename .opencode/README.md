@@ -13,16 +13,16 @@ OpenCode reads these automatically; no restart is needed after edits.
 
 | ID | Use when |
 | --- | --- |
-| `plan` | Starting/ending any roadmap phase, checking status or scope |
 | `clean-architecture` | Adding a class, reviewing boundaries, writing ArchUnit rules |
+| `project-board` | Changing projects, boards, task scoping, priority, or project deletion |
 | `spring-boot` | Wiring beans, transactions, configuration, error handling |
 | `persistence` | JPA entities, adapters, JPQL, Flyway migrations |
 | `thymeleaf` | Board templates, fragments, forms, validation errors |
 | `testing` | Choosing a test level, Testcontainers tags, local test DB |
 | `adr` | Recording an architectural decision |
 
-Load one explicitly with `@plan` or ask the agent for it. `description` frontmatter controls discovery; keep
-IDs lowercase kebab-case and aligned with directory names.
+Load one explicitly with `@project-board` or ask the agent for it. `description` frontmatter controls discovery;
+keep IDs lowercase kebab-case and aligned with directory names.
 
 ## Commands
 
@@ -39,6 +39,7 @@ Ask for them explicitly, e.g. "Use the reviewer subagent on the current diff."
 
 ## Rules of the road
 
+- `PLAN.md` at the repository root is the roadmap, status, and decision log; it is loaded as an instruction.
 - `AGENTS.md` is the short, binding rulebook; docs hold the detail.
 - Skills are instructions, not plans to reinvent. Follow their checklists.
-- Update `skills/plan/SKILL.md` status only after a phase gate passes.
+- Update `PLAN.md` status only after a phase gate passes.

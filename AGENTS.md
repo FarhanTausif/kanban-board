@@ -1,16 +1,15 @@
 # Kanban Board — Agent Guide
 
-Server-rendered Kanban board with four workflow states (Backlog, In Progress, Review, Done), built as a
-Clean Architecture / Ports & Adapters exercise.
+Server-rendered multi-project Kanban board: every project has its own board with four workflow states (Backlog,
+In Progress, Review, Done). Built as a Clean Architecture / Ports & Adapters exercise.
 
 **Stack:** Java 25 LTS · Spring Boot 4.0.10 · Gradle 9.9.2 · PostgreSQL 18 · Spring Data JPA / Hibernate 7 ·
 JPQL · Flyway · Thymeleaf · Bootstrap 5 · JUnit 5 · Mockito · Testcontainers (optional, Docker required).
 
 ## Status
 
-Phase 0 (environment) is verified. Phase 1 (project foundation) is in progress. Read
-`.opencode/skills/plan/SKILL.md` before starting any implementation work, then the skill for the layer you are
-touching.
+Phase 0 (environment) is verified. Phase 1 (foundation) is in progress. Read `PLAN.md` before starting any
+implementation work, then the skill for the area you are touching.
 
 ## Commands
 
@@ -45,6 +44,9 @@ infrastructure/config ─────────┘  (wiring only)
 6. Every business operation has a named use case with an input port.
 7. All database access goes through application-defined output ports.
 8. Source dependencies must point inward; `scripts/verify-architecture.sh` enforces the mechanical part.
+9. Every task belongs to exactly one project; task access is project-scoped, never global.
+10. A task from another project is reported as missing (404), never fetched or modified.
+11. Positions are scoped to `(project, state)`; priority never participates in ordering.
 
 Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs/architecture/ADR-*.md`.
 
@@ -63,28 +65,37 @@ Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs
 - **Time:** inject `java.time.Clock` into application services and pass `Instant` into domain methods.
 - **States:** persisted as enum names (`EnumType.STRING`), never ordinals. The DB `CHECK` constraint and the
   enum must change together.
-- **Positions:** 0-based within a column, append-to-end on create/move, gaps tolerated. Reordering is post-MVP.
+- **Projects own boards.** One implicit board per project; there is no board table or board entity.
+- **Scoping:** every task operation takes a `projectId`; scoped ports/routes only. Cross-project access is 404.
+- **Priority:** required enum `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, persisted as a string. Never use it
+  for ordering or filtering in the MVP.
+- **Project deletion:** explicit application-level cascade (tasks first, then project) in one transaction;
+  the FK is `ON DELETE RESTRICT`; the UI confirms with the task count.
+- **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. Reordering is
+  post-MVP.
 - **Web:** POST-redirect-GET, server-rendered forms, one `@ControllerAdvice` for domain/application errors.
 - **Secrets:** credentials come from `KANBAN_DB_USERNAME` / `KANBAN_DB_PASSWORD`. Never commit `.env`.
 
 ## Working agreement
 
-1. Load the plan skill; confirm the current phase.
-2. Load the skill(s) for the layer; follow their checklists.
+1. Read `PLAN.md`; confirm the current phase.
+2. Read the skill(s) for the area; follow their checklists.
 3. Write tests for the layer before or with the implementation.
 4. Run the phase gate: `./gradlew check`, `scripts/verify-architecture.sh`, and any phase-specific check.
-5. Update the status table in the plan skill only after the gate passes.
+5. Update the status table in `PLAN.md` only after the gate passes.
 6. Do not start the next phase in the same change set.
 
 ## Out of scope for the MVP
 
-REST API, authentication/multi-user, multiple boards, drag-and-drop, runtime-configurable workflow states,
-notifications, activity history. Design so they can be added, but do not build them.
+REST API, authentication/multi-user, multiple boards per project, drag-and-drop, runtime-configurable workflow
+states, priority ordering/filtering, due dates, labels, activity history, notifications, archiving, soft delete.
+Design so they can be added, but do not build them.
 
 ## Harness
 
-- Skills: `.opencode/skills/<id>/SKILL.md` (plan, clean-architecture, spring-boot, persistence, thymeleaf,
-  testing, adr).
+- Plan: `PLAN.md` at the repository root (roadmap, status, decisions, DoD).
+- Skills: `.opencode/skills/<id>/SKILL.md` (clean-architecture, project-board, spring-boot, persistence,
+  thymeleaf, testing, adr).
 - Commands: `/phase`, `/verify`, `/adr`.
 - Read-only subagents: `architect`, `reviewer`.
 - Layout notes: `.opencode/README.md`.

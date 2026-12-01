@@ -1,6 +1,6 @@
 ---
 name: Testing Strategy
-description: Four test levels, framework-free domain/application tests, local PostgreSQL test profile, tagged Testcontainers tests, Mockito, and MockMvc conventions.
+description: Four test levels for projects and tasks, framework-free domain/application tests, project isolation, priority coverage, local PostgreSQL test profile, and tagged Testcontainers tests.
 ---
 
 # Testing Strategy
@@ -9,58 +9,77 @@ description: Four test levels, framework-free domain/application tests, local Po
 
 | Level | Scope | Spring? | Tooling |
 | --- | --- | --- | --- |
-| 1. Domain | `Task`, `WorkflowState`, invariants | No | JUnit 5 + AssertJ |
-| 2. Application | services + ports | No | JUnit 5 + Mockito |
-| 3. Persistence | adapter, JPA mapping, JPQL, constraints | Yes, minimal | `@DataJpaTest`-style or dedicated `@SpringBootTest` + real PostgreSQL |
-| 4. Web | controllers, forms, redirects, errors | Yes | `@WebMvcTest` + MockMvc, plus one full-path test |
+| 1. Domain | `Project`, `Task`, `Priority`, `WorkflowState`, invariants | No | JUnit 5 + AssertJ |
+| 2. Application | 10 use cases + ports, project scoping, cascade | No | JUnit 5 + Mockito |
+| 3. Persistence | entities, adapters, JPQL, constraints, per-project positions | Yes, minimal | `kanban_test` profile or tagged Testcontainers |
+| 4. Web | projects page, board, scoped routes, forms, errors | Yes | `@WebMvcTest` + MockMvc, plus one full-path test |
 
-The key rule: levels 1–2 must run without a Spring context. If a domain test imports `org.springframework`,
-the design has leaked.
+Levels 1–2 must run without a Spring context. A Spring import in a domain test means the design leaked.
 
 ## Level 1 — domain
 
-Test behavior, not getters:
+Project:
 
-- create with blank/whitespace title → `InvalidTaskException`
-- create normalizes/trims title and rejects null state
-- negative position → `InvalidTaskException`
-- `moveTo` changes state and updates `updatedAt` from the supplied `Instant`
-- moving to the same state is either a no-op or updates the timestamp — pick one and test it
-- description is optional and preserved
+- blank/whitespace name rejected; name trimmed; max length enforced
+- optional description preserved
+- update changes name/description and `updatedAt` from the supplied `Instant`
+- ids are UUIDs; no database involvement
 
-Use a fixed `Instant` passed into the factory/method. Never assert against wall-clock time.
+Task:
+
+- blank title rejected; title trimmed
+- null priority rejected; defaulting is a command-level concern
+- negative position rejected
+- `projectId` is set at creation and cannot change
+- `moveTo` changes state/position and updates `updatedAt` from the supplied `Instant`
+- same-state move is a no-op: state, position, and `updatedAt` unchanged
+- description optional
+
+Use fixed `Instant` values. Never assert against wall-clock time.
 
 ## Level 2 — application
 
-Mock only the outbound port. No Spring, no database.
+Mock only outbound ports. No Spring, no database.
 
-- create: builds a task with `nextPosition`, saves it, returns the id
-- update: loads, applies changes, saves; missing id → `TaskNotFoundException`
-- move: loads, moves, appends to destination position, saves
-- delete: delegates to the port; missing id behavior is explicit
-- get task/board: groups by state in enum order
+Project use cases:
+
+- create saves and returns the id
+- update loads, mutates, saves; missing project → `ProjectNotFoundException`
+- delete verifies existence, deletes tasks **before** the project
+- list joins projects with counts from `countByProject()` and keeps name order
+
+Task use cases:
+
+- create checks `existsById(projectId)` before saving; missing project → `ProjectNotFoundException`
+- create uses `nextPosition(projectId, BACKLOG)`
+- update loads through `findByProjectIdAndId`; never an unscoped lookup
+- update changes title/description/priority, not state/position
+- move loads scoped, no-ops on same state, uses `nextPosition(projectId, targetState)`
+- delete loads scoped, then deletes
+- cross-project id → `TaskNotFoundException`, and `save`/`delete` are never called
+- get board groups by state, keeps enum column order, and orders cards by position
 
 ```java
 @ExtendWith(MockitoExtension.class)
 class MoveTaskServiceTest {
-    @Mock TaskRepository repository;
+    @Mock TaskRepository tasks;
     @InjectMocks MoveTaskService service;
 
     @Test
-    void should_throw_when_task_missing() {
-        when(repository.findById(id)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.execute(id, REVIEW))
+    void should_not_save_when_task_belongs_to_another_project() {
+        when(tasks.findByProjectIdAndId(projectId, taskId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.execute(projectId, taskId, REVIEW))
                 .isInstanceOf(TaskNotFoundException.class);
-        verify(repository, never()).save(any());
+        verify(tasks, never()).save(any());
     }
 }
 ```
 
-Use `Clock.fixed(...)` for the service clock. Prefer `assertThat` (AssertJ) over bare JUnit assertions.
+Use `Clock.fixed(...)`.
 
 ## Level 3 — persistence
 
-Docker is **not installed** here. Two modes, both documented:
+Docker is **not installed** here. Two modes:
 
 ### Default: local `kanban_test`
 
@@ -85,49 +104,61 @@ spring:
 
 - Annotate with `@ActiveProfiles("test")`.
 - Never point tests at `kanban_db`.
-- Tests share the database: clean up with `@Sql`/repository deletes, not `flyway clean`.
-- `scripts/dev-db.sh` creates both databases.
+- Clean up with repository deletes/`@Sql`; never `flyway clean`.
+- Run the same state+position assertions for two projects to prove isolation.
 
 ### Optional: Testcontainers
 
-- Tag those classes `@Tag("testcontainers")` and use `@Testcontainers` + `PostgreSQLContainer`.
-- They are excluded from the default test task so `./gradlew test` works without Docker.
+- Tag classes `@Tag("testcontainers")`; use `@Testcontainers` + `PostgreSQLContainer`.
+- Excluded from `./gradlew test`; run with `./gradlew integrationTest` when Docker exists.
 
-`build.gradle` split (add in Phase 1):
+`build.gradle` split (Phase 1):
 
 ```groovy
 tasks.named('test') {
-    useJUnitPlatform {
-        excludeTags 'testcontainers'
-    }
+    useJUnitPlatform { excludeTags 'testcontainers' }
 }
 
 tasks.register('integrationTest', Test) {
     description = 'Runs Testcontainers-backed tests (requires Docker)'
     group = 'verification'
-    useJUnitPlatform {
-        includeTags 'testcontainers'
-    }
+    useJUnitPlatform { includeTags 'testcontainers' }
     shouldRunAfter tasks.named('test')
 }
 ```
 
 Do not make `check` depend on `integrationTest` until CI has Docker.
 
+Persistence assertions:
+
+- project and task round trips, mappers preserve every field
+- `projectId` persisted as a UUID; unknown project FK rejected
+- state and priority constraints accept every enum value and reject unknown strings
+- `nextPosition` returns 0 for a new project+state, then `max + 1`
+- two projects can both have `position = 0` in `BACKLOG`
+- board query orders by position; project list orders by lower(name)
+- grouped counts match per-project task counts
+- project delete removes tasks (application path), while raw project delete is blocked by RESTRICT
+- negative position rejected by the check constraint
+
 ## Level 4 — web
 
-- `@WebMvcTest(BoardController.class)` + `@MockitoBean` for inbound ports: rendering, model contents,
-  redirect on create, validation errors re-render with status 200, unknown task → 404.
-- One `@SpringBootTest` + `MockMvc` (and the test profile) proves the full wiring.
-- `@WebMvcTest` does not start JPA; do not expect persistence there.
-- Boot 4 replaced `@MockBean` with `@MockitoBean`; use the new annotation.
+- `/projects` renders cards with counts and empty state.
+- `POST /projects` redirects to `/projects`; invalid name re-renders with errors.
+- `POST /projects/{p}/delete` redirects; unknown project → 404.
+- `/projects/{p}/board` renders the four columns and priority badges; unknown project → 404.
+- Task create/update/move/delete redirect to the project board.
+- Cross-project task id → 404, even when the task exists elsewhere.
+- Invalid task form (blank title, missing priority) re-renders with errors.
+- One `@SpringBootTest` + `MockMvc` with the test profile proves full wiring.
+
+Boot 4: use `@MockitoBean`, not `@MockBean`.
 
 ## Conventions
 
-- Test names: `should_<expected_behavior>_when_<condition>` or `should<Behavior>`; be specific.
-- One behavioral assertion group per test; avoid asserting five unrelated things.
-- No `Thread.sleep`, no wall-clock assertions, no network calls.
-- Builders/object mothers for sample tasks, kept in test scope.
+- Names: `should_<expected>_when_<condition>` or `should<Behavior>`.
+- One behavior per test; no `Thread.sleep`, no wall-clock assertions.
+- Object mothers for sample projects/tasks; test scope only.
 - Coverage is not a gate; behavior and boundary tests are.
 
 ## Gate
@@ -140,4 +171,4 @@ Do not make `check` depend on `integrationTest` until CI has Docker.
 ./gradlew integrationTest
 ```
 
-When a test level cannot run in the current environment, say so explicitly instead of silently skipping it.
+If a level cannot run in this environment, say so explicitly instead of silently skipping it.

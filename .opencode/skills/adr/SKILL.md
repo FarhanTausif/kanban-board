@@ -10,8 +10,8 @@ description: When and how to write ADRs for this project, numbering, status, tem
 Write an ADR when a decision is:
 
 - architectural (boundaries, dependency direction, transaction model, persistence strategy),
-- hard to reverse (schema shape, enum vs table, API/protocol),
-- a deviation from `kanban-plan.pdf`, or
+- hard to reverse (schema shape, enum vs table, project/board ownership),
+- a deviation from `PLAN.md` or `kanban-plan.pdf`, or
 - something a future reader will ask "why is it like this?" about.
 
 Do **not** write one for naming, formatting, or a single class's internals.
@@ -43,6 +43,9 @@ Do **not** write one for naming, formatting, or a single class's internals.
 | 0004 | Separate JPA entity and domain model |
 | 0005 | Transaction boundary via `TransactionTemplate` decorators |
 | 0006 | Local PostgreSQL test profile + tagged Testcontainers |
+| 0007 | Project owns an implicit board; tasks are project-scoped |
+| 0008 | Priority enum persisted as a string |
+| 0009 | Explicit application-level project deletion |
 
 ## Checklist
 
@@ -52,3 +55,4 @@ Do **not** write one for naming, formatting, or a single class's internals.
 - [ ] Consequences list both benefits and costs.
 - [ ] Status is set.
 - [ ] README index updated.
+- [ ] `PLAN.md` reflects the decision.
