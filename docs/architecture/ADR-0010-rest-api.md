@@ -1,6 +1,6 @@
 # ADR-0010: JSON REST API replaces the server-rendered UI
 
-- **Status:** accepted
+- **Status:** superseded by [ADR-0011](ADR-0011-hybrid-delivery.md)
 - **Date:** 2026-12-01
 - **Deciders:** project author
 
