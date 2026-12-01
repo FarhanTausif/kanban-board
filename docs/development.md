@@ -57,14 +57,29 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 ./gradlew bootRun
 ```
 
-- API base: <http://localhost:8080/api/projects> (returns 404 until the REST adapter exists).
-- Project board: `http://localhost:8080/api/projects/{projectId}/board`.
+- UI: <http://localhost:8080/projects> (404 until the web adapter exists).
+- Project board: `http://localhost:8080/projects/{projectId}/board`.
+- API base: <http://localhost:8080/api/projects> (404 until the REST adapter exists).
+- Board JSON: `http://localhost:8080/api/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
 - Hikari can connect to `kanban_db`; Flyway currently reports "No migrations found" until Phase 1 adds V1.
 
 ## Manual smoke test
 
-After Phase 5/6, with the app running:
+After Phase 5/6, with the app running.
+
+### Pages
+
+1. Open `/projects`, create a project with a name and optional description.
+2. Open its board; create tasks with different priorities.
+3. Move a task through all four states and confirm it appends to the target column.
+4. Submit an empty task title; confirm the form re-renders with the field error and the values preserved.
+5. Open a second project and confirm its board is independent.
+6. Edit and delete a task.
+7. Delete the first project; confirm the task count in the dialog and that `/projects` no longer lists it.
+8. Open a task URL with the wrong project id; expect the 404 page.
+
+### API
 
 ```bash
 BASE=http://localhost:8080/api
@@ -145,7 +160,9 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 src/main/java/com/example/kanban
 src/main/resources
 ├── application.yaml
-└── db/migration                   # Flyway (V1 pending: projects + tasks)
+├── db/migration                   # Flyway (V1 pending: projects + tasks)
+├── static                       # css, js, vendored Bootstrap
+└── templates                    # projects.html, board.html, fragments, error
 src/test/java/com/example/kanban
 src/test/resources                # application-test.yaml (pending)
 ```
@@ -164,8 +181,13 @@ src/test/resources                # application-test.yaml (pending)
 | Tasks leak into another project | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the port and JPQL |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
 | `400` on `state` or `priority` | Value is not an enum name | Use `BACKLOG/IN_PROGRESS/REVIEW/DONE` or `LOW/MEDIUM/HIGH/URGENT` |
-| Response is HTML or a redirect | Controller returns a view name or is `@Controller` | Use `@RestController` and return DTOs/`ResponseEntity` |
-| Errors are not `application/problem+json` | Exception is not mapped by `RestExceptionHandler` | Add a handler; keep one `@RestControllerAdvice` |
+| Response is HTML or a redirect on `/api` | A page controller is mapped under `/api`, or a view name is returned | Keep `adapter/in/rest` `@RestController` classes only; no `ModelAndView` |
+| API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Keep `@RestControllerAdvice(basePackages = "...adapter.in.rest")` and map every application exception |
+| Browser shows a JSON error for a page | `@RestControllerAdvice` is unscoped and captured a page controller | Scope it to `adapter.in.rest`; render `error/400`/`error/404` from the page advice |
+| `TemplateInputException` / template not found | View name and file disagree, or `templates/` is missing | View name is the path under `templates/` without `.html` |
+| Page changes not visible after restart | Thymeleaf cache on | Keep `spring.thymeleaf.cache: false` in dev |
+| `405` on a page form submit | Form method/action does not match the route | Page mutations are `POST`; check the `th:action` and `method` |
+| `th:field` binding error on a record form | Form record is not the `th:object` model attribute | Add the form with `@ModelAttribute` and keep `th:object="${...}"` aligned |
 | Cross-project task URL returns 404 | Expected scoping behavior | Do not "fix"; the task is invisible outside its project |
 | `integrationTest` cannot find Docker | Docker/Podman absent | Keep using the local profile; run integration tests in CI |
 | IntelliJ uses wrong JDK | IDE JDK not set | Set project SDK/toolchain to 25 |

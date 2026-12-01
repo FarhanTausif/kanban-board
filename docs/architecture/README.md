@@ -1,20 +1,21 @@
 # Architecture Overview
 
-A multi-project Kanban board exposed as a JSON REST API, built as a Clean Architecture / Ports & Adapters
-application. The core rule: **source dependencies point inward.** Framework, database, and HTTP are details
-around a plain-Java core.
+A multi-project Kanban board with a server-rendered Thymeleaf UI and a JSON REST API, built as a Clean
+Architecture / Ports & Adapters application. The core rule: **source dependencies point inward.** Framework,
+database, and HTTP are details around a plain-Java core.
 
 ## Layers
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │ Frameworks & drivers                                         │
-│  Spring Boot 4 · Spring MVC (REST/JSON) · Jackson            │
-│  Hibernate/JPA · PostgreSQL · RFC 9457 ProblemDetail         │
+│  Spring Boot 4 · Spring MVC (Thymeleaf + REST/JSON)          │
+│  Jackson · Hibernate/JPA · PostgreSQL · RFC 9457 ProblemDetail│
 │  infrastructure/config  (composition root)                   │
 │  ┌────────────────────────────────────────────────────────┐  │
 │  │ Interface adapters                                     │  │
-│  │  adapter/in/rest       adapter/out/persistence         │  │
+│  │  adapter/in/web   adapter/in/rest                      │  │
+│  │  adapter/out/persistence                               │  │
 │  │  ┌──────────────────────────────────────────────────┐  │  │
 │  │  │ Application                                      │  │  │
 │  │  │  port/in · port/out · service · command · result  │  │  │
@@ -33,19 +34,25 @@ around a plain-Java core.
 | --- | --- | --- |
 | Domain | What is a project, what is a task, what is always true? | `Project`, `Task`, `Priority`, `WorkflowState`, domain exceptions |
 | Application | What operations does the system offer? | 12 use-case ports, `ProjectRepository`, `TaskRepository`, services, commands, views |
-| Adapters | How do HTTP/JPA talk to the core? | three REST controllers, request/response DTOs, mapper, `RestExceptionHandler`, two JPA entities, adapters/mappers |
+| Web adapter | How is a page rendered? | two `@Controller` classes, form DTOs, `WebMapper`, `PageExceptionHandler`, templates |
+| REST adapter | How does a client talk JSON? | three `@RestController` classes, request/response DTOs, `RestMapper`, `RestExceptionHandler` |
+| Persistence adapter | How is state stored? | two JPA entities, Spring Data interfaces, adapters, mappers |
 | Infrastructure | How is everything assembled? | `UseCaseConfig`, transaction decorators, `Clock`, config properties |
+
+Both inbound adapters call the same 12 inbound ports. Neither knows the other exists.
 
 ## Dependency matrix
 
-| From \ To | Domain | Application | Adapters | Infrastructure |
-| --- | --- | --- | --- | --- |
-| Domain | — | forbidden | forbidden | forbidden |
-| Application | allowed | — | forbidden | forbidden |
-| Adapters | allowed (types) | allowed (ports) | forbidden | forbidden |
-| Infrastructure | allowed | allowed | allowed | — |
+| From \ To | Domain | Application | Web adapter | REST adapter | Persistence | Infrastructure |
+| --- | --- | --- | --- | --- | --- | --- |
+| Domain | — | forbidden | forbidden | forbidden | forbidden | forbidden |
+| Application | allowed | — | forbidden | forbidden | forbidden | forbidden |
+| Web adapter | allowed (types) | allowed (ports) | — | forbidden | forbidden | forbidden |
+| REST adapter | allowed (types) | allowed (ports) | forbidden | — | forbidden | forbidden |
+| Persistence | allowed | allowed (ports) | forbidden | forbidden | — | forbidden |
+| Infrastructure | allowed | allowed | allowed | allowed | allowed | — |
 
-Adapters do not depend on each other. Infrastructure may depend on everything because it is the composition
+Adapters never depend on each other. Infrastructure may depend on everything because it is the composition
 root, and nothing depends on infrastructure.
 
 ## Package map (target)
@@ -69,30 +76,58 @@ com.example.kanban
 │   ├── service          *Service
 │   └── exception        ProjectNotFoundException, TaskNotFoundException
 ├── adapter
+│   ├── in/web           ProjectPageController, BoardPageController,
+│   │                    form/, WebMapper, PageExceptionHandler
 │   ├── in/rest          ProjectController, TaskController, BoardController,
 │   │                    request/, response/, RestMapper, RestExceptionHandler
 │   └── out/persistence  ProjectJpaEntity, TaskJpaEntity,
 │                        SpringDataProjectRepository, SpringDataTaskRepository,
 │                        JpaProjectRepositoryAdapter, JpaTaskRepositoryAdapter,
 │                        ProjectPersistenceMapper, TaskPersistenceMapper
-└── infrastructure
-    └── config           UseCaseConfig, PersistenceConfig, ClockConfig
+├── infrastructure
+│   └── config           UseCaseConfig, PersistenceConfig, ClockConfig, WebConfig
+└── resources
+    ├── templates        projects.html, board.html, fragments/, error/
+    └── static           css/, js/, vendor/
 ```
 
 ## Use-case flows
 
-**List projects**
+**List projects (page)**
+
+```
+GET /projects
+  → ProjectPageController
+  → ListProjectsUseCase (read-only transaction)
+  → ProjectRepository.findAllOrderedByName()
+  → TaskRepository.countByProject()             (one grouped JPQL query)
+  → List<ProjectSummary> → projects model → projects.html → 200 text/html
+```
+
+**List projects (API)**
 
 ```
 GET /api/projects
   → ProjectController
   → ListProjectsUseCase (read-only transaction)
   → ProjectRepository.findAllOrderedByName()
-  → TaskRepository.countByProject()             (one grouped JPQL query)
-  → List<ProjectSummary> → ProjectSummaryResponse[] → 200
+  → TaskRepository.countByProject()
+  → List<ProjectSummary> → ProjectSummaryResponse[] → 200 application/json
 ```
 
-**Create task**
+**Create task (page)**
+
+```
+POST /projects/{p}/tasks
+  → BoardPageController (@Valid TaskForm + BindingResult)
+  → CreateTaskUseCase (write transaction)
+  → ProjectRepository.existsById(p)             (else 404 page)
+  → TaskRepository.nextPosition(p, BACKLOG)
+  → Task.create(...) → TaskRepository.save(task)
+  ← 303 redirect to /projects/{p}/board
+```
+
+**Create task (API)**
 
 ```
 POST /api/projects/{p}/tasks
@@ -100,12 +135,11 @@ POST /api/projects/{p}/tasks
   → CreateTaskUseCase (write transaction)
   → ProjectRepository.existsById(p)             (else 404)
   → TaskRepository.nextPosition(p, BACKLOG)
-  → Task.create(p, title, description, BACKLOG, priority, position, now)
-  → TaskRepository.save(task)
+  → Task.create(...) → TaskRepository.save(task)
   ← 201 Created, Location: /api/projects/{p}/tasks/{t}, CreatedResponse
 ```
 
-**Move task**
+**Move task (API)**
 
 ```
 PUT /api/projects/{p}/tasks/{t}/state
@@ -118,16 +152,15 @@ PUT /api/projects/{p}/tasks/{t}/state
   ← 200, TaskResponse
 ```
 
-**Delete project**
+**Delete project (either surface)**
 
 ```
-DELETE /api/projects/{p}
-  → ProjectController
+DELETE /api/projects/{p}   or   POST /projects/{p}/delete
   → DeleteProjectUseCase (single write transaction)
   → ProjectRepository.findById(p)               (else 404)
   → TaskRepository.deleteByProjectId(p)
   → ProjectRepository.deleteById(p)
-  ← 204 No Content
+  ← 204 No Content            or   303 redirect to /projects
 ```
 
 ## Invariants and rules
@@ -151,12 +184,20 @@ Application-enforced:
 12. Board columns are ordered by enum; cards by `position`.
 13. Priority never affects ordering.
 
+Web adapter-enforced:
+
+14. Mutations use POST-redirect-GET; no business rules in templates.
+15. Every task route includes the project id; no task-only URL.
+16. Form validation re-renders the page with field errors and preserved input.
+17. `th:text` only for user content; `th:utext` is forbidden.
+18. Errors render `error/400` or `error/404`, never JSON.
+
 REST adapter-enforced:
 
-14. Resource-oriented paths under `/api`; no verbs in URLs.
-15. Create returns `201` + `Location`; delete returns `204`; updates return `200`.
-16. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`.
-17. JSON only; no HTML, templates, redirects, or cookies.
+19. Resource-oriented paths under `/api`; no verbs in URLs.
+20. Create returns `201` + `Location`; delete returns `204`; updates return `200`.
+21. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`.
+22. JSON only; no cookies, CSRF, or CORS in the MVP.
 
 ## Cross-cutting concerns
 
@@ -170,8 +211,10 @@ REST adapter-enforced:
 | Task scoping | Project-scoped ports and routes; 404 on mismatch | 0007 |
 | Priority | String-persisted enum; display only | 0008 |
 | Project deletion | Explicit cascade in one transaction; FK `RESTRICT` | 0009 |
-| REST contract | `@RestController`, `/api`, status codes, `Location` | 0010 |
-| Errors | `@RestControllerAdvice` → RFC 9457 `ProblemDetail` | 0010 |
+| Delivery | Thymeleaf pages plus `/api` JSON over one core | 0011 |
+| Pages | `@Controller` + POST-redirect-GET + scoped advice | 0011 |
+| REST contract | `@RestController`, `/api`, status codes, `Location` | 0010, 0011 |
+| Errors | page advice → error views; REST advice → `ProblemDetail` | 0011 |
 | Boundary enforcement | ArchUnit + `scripts/verify-architecture.sh` | 0002 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
 
@@ -188,12 +231,13 @@ REST adapter-enforced:
 | [0007](ADR-0007-project-owns-board.md) | Project owns an implicit board |
 | [0008](ADR-0008-priority-enum.md) | Priority enum persisted as a string |
 | [0009](ADR-0009-project-deletion.md) | Explicit application-level project deletion |
-| [0010](ADR-0010-rest-api.md) | JSON REST API replaces the server-rendered UI |
+| [0010](ADR-0010-rest-api.md) | JSON REST API replaces the server-rendered UI (superseded by 0011) |
+| [0011](ADR-0011-hybrid-delivery.md) | Thymeleaf UI plus JSON REST API over one core |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
-Server-rendered or SPA clients over the same API, API versioning, pagination, CORS, auth/users, multiple boards
-per project, per-board workflow states, drag-and-drop, priority filters, due dates, labels, comments, activity
-history, notifications, archiving. Each needs an ADR and must not bend the dependency rule.
+API versioning, pagination, CORS, authentication/users, a SPA or mobile client over the same API, multiple
+boards per project, per-board workflow states, drag-and-drop, priority filters, due dates, labels, comments,
+activity history, notifications, archiving. Each needs an ADR and must not bend the dependency rule.

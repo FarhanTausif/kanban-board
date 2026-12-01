@@ -3,54 +3,84 @@
 A phase is done when its gate passes; the MVP is done when every item below is true. Nothing here is
 optional, deferred, or "will do later".
 
-## Projects and API
+## Projects
 
 - [ ] Application starts on Java 25 and connects to PostgreSQL.
       Verify: `./gradlew bootRun`, startup logs show Hikari + Flyway.
 - [ ] Flyway creates `projects` and `tasks`, and `ddl-auto: validate` passes with both entities.
       Verify: `./gradlew test`; `flyway_schema_history` has V1.
-- [ ] `GET /api/projects` lists every project with name, description, task count, and last update.
+- [ ] `GET /projects` renders every project with name, description, task count, and last update.
+      Verify: MockMvc page test with two projects + manual walkthrough.
+- [ ] `GET /api/projects` returns the same list as JSON.
       Verify: MockMvc JSON test with two projects + manual curl.
-- [ ] Projects can be created, read, updated, and deleted.
-      Verify: route tests; validation errors return `400 ProblemDetail`.
+- [ ] Projects can be created, read, updated, and deleted on both surfaces.
+      Verify: page + API route tests; validation errors return a re-rendered form or `400 ProblemDetail`.
 - [ ] `POST /api/projects` returns `201 Created`, a `Location` header, and `{ "id": ... }`.
       Verify: MockMvc `header().exists("Location")`, `status().isCreated()`, and `jsonPath("$.id")`.
+- [ ] `POST /projects` redirects back to `/projects` and the new card is visible.
+      Verify: MockMvc `status().is3xxRedirection()` and `redirectedUrl("/projects")`.
 - [ ] `PUT /api/projects/{id}` returns `200` with the updated project.
       Verify: MockMvc JSON assertions on the response body.
-- [ ] Deleting a project removes its tasks and the project in one transaction.
+- [ ] `POST /projects/{id}` updates the project and redirects.
+      Verify: MockMvc redirect assertion + manual walkthrough.
+- [ ] Deleting a project removes its tasks and the project in one transaction on both surfaces.
       Verify: application test for call order; persistence test for the cascade; FK still blocks raw deletes.
 - [ ] `DELETE /api/projects/{id}` returns `204`; a follow-up `GET` returns `404`.
       Verify: MockMvc status assertions.
-- [ ] Every project opens its own board through `GET /api/projects/{id}/board`.
-      Verify: board JSON test with tasks in each state.
+- [ ] Every project opens its own board through `GET /projects/{id}/board` and `GET /api/projects/{id}/board`.
+      Verify: page + JSON board tests with tasks in each state.
 - [ ] Two projects can hold tasks with the same state and position without interfering.
       Verify: persistence test with identical `(state, position)` in both projects.
 - [ ] Cross-project task access returns `404` and never mutates the other project's task.
-      Verify: MockMvc + application tests for update/move/delete/get.
+      Verify: page + API + application tests for update/move/delete/get.
 
 ## Tasks
 
 - [ ] Tasks can be created, read, listed, updated, deleted, and moved between all four states.
-      Verify: application tests + MockMvc route tests + manual curl.
+      Verify: application tests + page and API route tests + manual walkthrough.
 - [ ] `POST /api/projects/{p}/tasks` returns `201 Created`, a task `Location`, and `{ "id": ... }`.
       Verify: MockMvc status, header, and `jsonPath("$.id")` assertions.
+- [ ] `POST /projects/{p}/tasks` creates the task and redirects to the board.
+      Verify: MockMvc redirect assertion + manual walkthrough.
 - [ ] New tasks start in `BACKLOG` and append to the end of the column.
       Verify: `CreateTaskUseCase` test and `nextPosition` test.
 - [ ] Moving a task appends to the destination column; moving to the same state is a no-op.
       Verify: `MoveTaskUseCase` tests; `updatedAt` unchanged on no-op.
-- [ ] Moving uses `PUT /api/projects/{p}/tasks/{t}/state` with `{"state": "..."}`.
-      Verify: MockMvc test for `200` and for `400` on an unknown state.
-- [ ] Tasks have a priority that is required, defaulted to `MEDIUM`, editable, and returned in JSON.
-      Verify: domain test, constraint test, create/update JSON tests.
+- [ ] Moving uses `PUT /api/projects/{p}/tasks/{t}/state` (JSON) and `POST .../state` (page form).
+      Verify: MockMvc tests for `200`/redirect and `400` on an unknown state.
+- [ ] Tasks have a priority that is required, defaulted to `MEDIUM`, editable, and visible.
+      Verify: domain test, constraint test, create/update JSON and page tests, badge markup.
 - [ ] Positions are per `(project, state)` and never negative.
       Verify: `nextPosition` tests; check-constraint rejection.
 - [ ] Board columns come from enum order and cards from position order.
-      Verify: board JSON test with mixed states/positions.
+      Verify: page + board JSON tests with mixed states/positions.
+
+## Web UI
+
+- [ ] Page controllers are `@Controller`; they return view names and redirects, never JSON.
+      Verify: review; `adapter/in/web` has no `@RestController` and no `@ResponseBody`.
+- [ ] All ten page routes in `PLAN.md` exist with the documented methods.
+      Verify: MockMvc view-name and redirect tests per route.
+- [ ] `projects.html` shows cards or an explicit empty state; `board.html` shows four labelled columns with
+      per-column empty states.
+      Verify: rendering tests with zero and several projects/tasks.
+- [ ] Form validation failures re-render the page with field messages and the entered values preserved.
+      Verify: MockMvc invalid-submit tests asserting the view name and `model().attributeHasFieldErrors(...)`.
+- [ ] Missing project or task renders `error/404` with status `404`; domain rule violations render `error/400`.
+      Verify: MockMvc status + view-name tests.
+- [ ] User content is escaped: `th:text` only, no `th:utext`.
+      Verify: grep + a rendering test with `<script>` in a title.
+- [ ] Static assets are served locally; no CDN links.
+      Verify: grep for `http://`/`https://` in `templates/` and `static/`.
+- [ ] Project deletion is a POST with confirmation, and the dialog states the task count.
+      Verify: template review; no delete link uses `GET`.
+- [ ] Priority badges use text as well as colour, and the four states are legible.
+      Verify: manual walkthrough; markup review.
 
 ## REST contract
 
-- [ ] Every controller is a `@RestController`; no view names, templates, or redirects exist.
-      Verify: review + grep for `ModelAndView`, `.html`, `redirect:`.
+- [ ] Every API controller is a `@RestController` under `/api`; no view names or templates.
+      Verify: review + grep for `ModelAndView`, `.html`, `redirect:` under `adapter/in/rest`.
 - [ ] Responses are `application/json`; errors are `application/problem+json`.
       Verify: MockMvc `content().contentTypeCompatibleWith(...)`.
 - [ ] Validation failures return `400` with field errors; malformed JSON returns `400`.
@@ -61,6 +91,8 @@ optional, deferred, or "will do later".
       Verify: MockMvc test without `Content-Type: application/json`.
 - [ ] Enums are serialized by name; timestamps are ISO-8601 UTC.
       Verify: JSON assertions on `state`, `priority`, `updatedAt`.
+- [ ] The REST advice never handles page controllers; a browser never receives `ProblemDetail`.
+      Verify: `@RestControllerAdvice(basePackages = "...adapter.in.rest")` + a page 404 rendering test.
 - [ ] No pagination, version prefix, CORS, or authentication in the MVP.
       Verify: review; these are documented as out of scope.
 
@@ -72,13 +104,16 @@ optional, deferred, or "will do later".
       Verify: `./scripts/verify-architecture.sh` and `ArchitectureTest`.
 - [ ] Every task port and route is project-scoped; no unscoped lookup exists.
       Verify: review + arch guard + application tests.
-- [ ] Persistence and REST integration tests pass.
+- [ ] Persistence, web, and REST integration tests pass.
       Verify: `./gradlew test`; `./gradlew integrationTest` where Docker exists.
-- [ ] Controllers call use cases only; no repository/JPA access in the REST adapter.
+- [ ] Both inbound adapters call use cases only; no repository/JPA access in either.
       Verify: review + arch guard.
+- [ ] `adapter/in/web` and `adapter/in/rest` do not import each other.
+      Verify: `./scripts/verify-architecture.sh` + review.
 - [ ] All database access goes through `ProjectRepository` / `TaskRepository`.
       Verify: grep for Spring Data usage outside `adapter/out/persistence`.
-- [ ] DTO mapping lives in `adapter/in/rest`; application and domain never import Jackson.
+- [ ] Mapping stays in adapters: `WebMapper` for pages, `RestMapper` for JSON; the core imports neither
+      Thymeleaf nor Jackson.
       Verify: arch guard + review.
 
 ## Quality and documentation
@@ -86,9 +121,10 @@ optional, deferred, or "will do later".
 - [ ] `./gradlew check` is green.
 - [ ] `./scripts/verify-architecture.sh` is green.
 - [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md`.
-- [ ] `docs/architecture/README.md` matches the actual package map and routes.
-- [ ] `docs/api/openapi.yaml` matches the implemented routes and schemas (Phase 6).
-- [ ] `docs/development.md` reproduces a working environment from scratch, including curl examples.
+- [ ] `docs/architecture/README.md` matches the actual package map and both route sets.
+- [ ] `docs/api/openapi.yaml` matches the implemented `/api` routes and schemas (Phase 7).
+- [ ] `docs/development.md` reproduces a working environment from scratch, including the page walkthrough and
+      curl examples.
 - [ ] `PLAN.md` status reflects reality.
 - [ ] No secrets, `.env`, or local credentials are committed.
 
@@ -101,8 +137,9 @@ optional, deferred, or "will do later".
 | One implicit board per project, no board table | ADR-0007 |
 | Priority does not order or filter | ADR-0008 |
 | No archive/undo for project deletion | ADR-0009 |
-| JSON REST API only; no server-rendered UI | ADR-0010 |
-| No API versioning, pagination, or CORS yet | ADR-0010 consequences |
+| Two delivery surfaces; only `/api` is a REST contract | ADR-0011 |
+| Page mutations use POST-redirect-GET; no CSRF because there is no Spring Security | ADR-0011 |
+| No API versioning, pagination, or CORS yet | ADR-0010, ADR-0011 |
 
 ## Verification commands
 
@@ -110,5 +147,5 @@ optional, deferred, or "will do later".
 ./gradlew check
 ./scripts/verify-architecture.sh
 ./gradlew integrationTest   # Docker only
-./gradlew bootRun           # smoke: curl /api/projects -> create -> board -> move
+./gradlew bootRun           # smoke: pages walkthrough + curl /api/projects -> create -> board -> move
 ```

@@ -15,7 +15,7 @@ testable behavior.
 We will delete projects through `DeleteProjectUseCase` in one transaction: it loads the project (404 if
 missing), deletes the project's tasks via `TaskRepository.deleteByProjectId`, then deletes the project via
 `ProjectRepository.deleteById`. The foreign key is `ON DELETE RESTRICT`, so direct SQL cannot silently cascade.
-The API exposes the task count so clients can confirm before issuing the delete.
+The UI dialog and the API project list expose the task count so a person or client can confirm before deleting.
 
 ## Alternatives considered
 
