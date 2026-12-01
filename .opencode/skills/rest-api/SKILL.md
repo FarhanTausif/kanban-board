@@ -5,7 +5,10 @@ description: Resource-oriented routes, HTTP verbs, status codes, JSON DTOs, vali
 
 # REST API Conventions
 
-The MVP is a JSON REST API. There is no Thymeleaf, no HTML, no templates, and no redirects.
+The app has two delivery surfaces. This skill covers only the `/api` JSON surface in `adapter/in/rest`.
+Thymeleaf pages live in `adapter/in/web` and follow the `thymeleaf` skill.
+
+Consequence: a `3xx` or an HTML body under `/api` is a bug; on a page route it is normal.
 
 ## Base path and resources
 
@@ -52,7 +55,8 @@ Do not return `200` for create or delete. Do not return a `3xx` redirect.
 - Requests and responses: `application/json`.
 - Errors: `application/problem+json` (RFC 9457 `ProblemDetail`).
 - `POST`/`PUT` requests must send `Content-Type: application/json`; otherwise `415`.
-- `Accept` defaults to JSON; no XML or HTML representation exists.
+- `Accept` defaults to JSON; the API has no XML or HTML representation. HTML is served by the page surface at
+  different paths.
 
 ## DTOs and validation
 
@@ -119,7 +123,7 @@ API versioning (`/v1`), pagination, filtering, sorting, CORS, authentication, ra
   `jsonPath(...)`.
 - Assert error responses use `application/problem+json` and contain `status`, `title`, `detail`.
 - Assert cross-project task access is `404`, never `403`.
-- Assert no `3xx` and no HTML.
+- Assert no `3xx` and no HTML on `/api`.
 
 ```java
 mvc.perform(post("/api/projects")
@@ -139,5 +143,5 @@ mvc.perform(post("/api/projects")
 - [ ] Updates return `200` with the updated DTO.
 - [ ] Validation returns `400`; missing/cross-project returns `404`; bad media type returns `415`.
 - [ ] Errors are `ProblemDetail` with `application/problem+json`.
-- [ ] No HTML, templates, redirects, cookies, or CSRF.
+- [ ] No HTML, templates, redirects, cookies, or CSRF under `/api`.
 - [ ] DTO mapping stays in `adapter/in/rest`; the core has no Jackson imports.

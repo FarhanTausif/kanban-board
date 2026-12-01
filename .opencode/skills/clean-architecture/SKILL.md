@@ -11,7 +11,8 @@ description: Layer responsibilities, dependency matrix, allowed imports, project
 | --- | --- | --- | --- |
 | Domain | `com.example.kanban.domain` | `Project`, `Task`, `Priority`, `WorkflowState`, invariants, `InvalidProjectException`, `InvalidTaskException` | JDK only |
 | Application | `com.example.kanban.application` | 12 input ports, `ProjectRepository`, `TaskRepository`, commands, views, `ProjectNotFoundException`, `TaskNotFoundException` | domain, JDK |
-| Inbound adapter | `com.example.kanban.adapter.in.rest` | `ProjectController`, `TaskController`, `BoardController`, request/response DTOs, `RestMapper`, `RestExceptionHandler` | application, domain types, Spring MVC, Jackson |
+| Web adapter | `com.example.kanban.adapter.in.web` | `ProjectPageController`, `BoardPageController`, form DTOs, `WebMapper`, `PageExceptionHandler` | application, domain types, Spring MVC, Thymeleaf |
+| REST adapter | `com.example.kanban.adapter.in.rest` | `ProjectController`, `TaskController`, `BoardController`, request/response DTOs, `RestMapper`, `RestExceptionHandler` | application, domain types, Spring MVC, Jackson |
 | Outbound adapter | `com.example.kanban.adapter.out.persistence` | `ProjectJpaEntity`, `TaskJpaEntity`, Spring Data interfaces, adapters, mappers | application ports, domain, Jakarta Persistence, Spring Data |
 | Infrastructure | `com.example.kanban.infrastructure.config` | wiring, `Clock`, transaction decorators, configuration properties | everything (composition root) |
 
@@ -23,23 +24,25 @@ description: Layer responsibilities, dependency matrix, allowed imports, project
 
 ```
 infrastructure → adapter, application, domain
-adapter/in     → application, domain
-adapter/out    → application, domain
-application    → domain
-domain         → (nothing)
+adapter/in/web → application, domain
+adapter/in/rest → application, domain
+adapter/out   → application, domain
+application   → domain
+domain        → (nothing)
 ```
 
 `application` must not see `adapter` or `infrastructure`. `domain` must not see anything outside the JDK.
-Adapters never depend on each other.
+Adapters never depend on each other: the page adapter and the REST adapter must not import each other.
 
 ## Allowed / forbidden imports
 
 | Package | Forbidden |
 | --- | --- |
-| `domain` | `org.springframework..`, `jakarta..`, `com.fasterxml..`, `org.hibernate..`, `org.flywaydb..`, `com.example.kanban.adapter..`, `com.example.kanban.infrastructure..` |
-| `application` | any Web/JPA/Jackson/Flyway package; `com.example.kanban.adapter..`; `com.example.kanban.infrastructure..` |
-| `adapter/in/rest` | `..adapter.out.persistence..`, `org.springframework.data.jpa..`, `jakarta.persistence..`, `..application.port.out..` |
-| `adapter/out/persistence` | `..adapter.in.rest..`, `org.springframework.web..`, `com.fasterxml..` |
+| `domain` | `org.springframework..`, `org.thymeleaf..`, `jakarta..`, `com.fasterxml..`, `org.hibernate..`, `org.flywaydb..`, `com.example.kanban.adapter..`, `com.example.kanban.infrastructure..` |
+| `application` | any Web/Thymeleaf/JPA/Jackson/Flyway package; `com.example.kanban.adapter..`; `com.example.kanban.infrastructure..` |
+| `adapter/in/web` | `..adapter.in.rest..`, `..adapter.out.persistence..`, `org.springframework.data.jpa..`, `jakarta.persistence..`, `..application.port.out..` |
+| `adapter/in/rest` | `..adapter.in.web..`, `..adapter.out.persistence..`, `org.springframework.data.jpa..`, `jakarta.persistence..`, `..application.port.out..` |
+| `adapter/out/persistence` | `..adapter.in.web..`, `..adapter.in.rest..`, `org.springframework.web..`, `com.fasterxml..`, `org.thymeleaf..` |
 
 Controllers inject inbound ports only. A controller that needs an outbound port is a design smell: add or extend
 a use case.
@@ -76,7 +79,8 @@ public interface TaskRepository {
 
 - Do not add an unscoped task `findById`/`deleteById` path that application services can use.
 - A task from another project must be indistinguishable from a missing one. The use case returns the same
-  `TaskNotFoundException`; the REST adapter maps it to 404.
+  `TaskNotFoundException`; both inbound adapters map it to 404 (the page renders `error/404`, the API returns
+  `ProblemDetail`).
 - `CreateTask` checks `ProjectRepository.existsById` before constructing the task.
 - `MoveTask` and `UpdateTask` load through `findByProjectIdAndId`.
 
@@ -160,6 +164,44 @@ public final class TaskController {
 }
 ```
 
+Good:
+
+```java
+// Web adapter — maps forms to commands and renders a view; no domain rules
+@Controller
+@RequestMapping("/projects/{projectId}/tasks")
+public final class BoardPageController {
+    private final CreateTaskUseCase createTask;
+
+    @PostMapping
+    String create(@PathVariable UUID projectId,
+                  @Valid @ModelAttribute("createTaskForm") TaskForm form,
+                  BindingResult binding,
+                  Model model) {
+        if (binding.hasErrors()) {
+            return "board";                       // re-render with errors, modal open
+        }
+        createTask.execute(WebMapper.toCommand(projectId, form));
+        return "redirect:/projects/" + projectId + "/board";
+    }
+}
+```
+
+Bad:
+
+```java
+@Controller
+public class TaskPageController {
+    @PostMapping("/projects/{p}/tasks")
+    String create(@PathVariable UUID p, TaskForm form) { ... }   // HTML
+
+    @PostMapping(value = "/api/projects/{p}/tasks",
+                 produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody                                                 // JSON in the same class
+    TaskResponse createJson(@PathVariable UUID p, CreateTaskRequest request) { ... }
+}
+```
+
 Bad:
 
 ```java
@@ -192,8 +234,8 @@ class ArchitectureTest {
     static final ArchRule domain_is_framework_free = noClasses()
             .that().resideInAPackage("..domain..")
             .should().dependOnClassesThat().resideInAnyPackage(
-                    "org.springframework..", "jakarta..", "com.fasterxml..",
-                    "org.hibernate..");
+                    "org.springframework..", "org.thymeleaf..", "jakarta..",
+                    "com.fasterxml..", "org.hibernate..");
 
     @ArchTest
     static final ArchRule application_does_not_see_adapters = noClasses()
@@ -206,24 +248,44 @@ class ArchitectureTest {
             .that().resideInAPackage("..adapter.in.rest..")
             .should().dependOnClassesThat().resideInAnyPackage(
                     "..adapter.out.persistence..", "..application.port.out..");
+
+    @ArchTest
+    static final ArchRule web_does_not_see_persistence = noClasses()
+            .that().resideInAPackage("..adapter.in.web..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "..adapter.out.persistence..", "..application.port.out..");
+
+    @ArchTest
+    static final ArchRule web_does_not_see_rest = noClasses()
+            .that().resideInAPackage("..adapter.in.web..")
+            .should().dependOnClassesThat().resideInAPackage("..adapter.in.rest..");
+
+    @ArchTest
+    static final ArchRule rest_does_not_see_web = noClasses()
+            .that().resideInAPackage("..adapter.in.rest..")
+            .should().dependOnClassesThat().resideInAPackage("..adapter.in.web..");
 }
 ```
 
+ArchUnit has no single "A and B must not be coupled either way" rule, hence the two directed rules.
+
 `archunit-junit5` is not managed by the Spring Boot BOM; pin its current version explicitly. Until the test
-exists, `scripts/verify-architecture.sh` is the gate.
+exists, `scripts/verify-architecture.sh` is the gate, and it checks both adapters plus the cross-adapter rule.
 
 ## Review checklist
 
 - [ ] No controller touches a repository, `EntityManager`, or JPA entity.
-- [ ] Controllers are `@RestController` and inject inbound ports only.
+- [ ] Page controllers are `@Controller` and return view names/redirects; API controllers are `@RestController`.
+- [ ] Both adapters inject inbound ports only.
+- [ ] `adapter/in/web` and `adapter/in/rest` do not import each other.
 - [ ] No `@Entity`, `@Id`, `@Column`, `@Transactional`, `@Service` in `domain` or `application`.
 - [ ] Every task operation takes a `projectId` and uses a scoped port method.
 - [ ] No unscoped task lookup or cross-project existence leak.
 - [ ] Domain invariants are enforced in constructors/methods, not only in DTO validation.
 - [ ] Persistence mapping happens only in the persistence adapter.
-- [ ] Request/response mapping happens only in the REST adapter.
+- [ ] Form mapping happens only in the web adapter; request/response mapping only in the REST adapter.
 - [ ] Project deletion cascades explicitly inside one transaction.
 - [ ] Priority is required but never used for ordering.
-- [ ] Domain exceptions are translated to HTTP in one `@RestControllerAdvice`.
+- [ ] Domain exceptions are translated per surface: error views for pages, `ProblemDetail` for the API.
 - [ ] New dependency arrows point inward; no adapter-to-adapter calls.
 - [ ] `./scripts/verify-architecture.sh` passes.

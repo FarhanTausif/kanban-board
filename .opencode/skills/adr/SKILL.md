@@ -46,7 +46,8 @@ Do **not** write one for naming, formatting, or a single class's internals.
 | 0007 | Project owns an implicit board; tasks are project-scoped |
 | 0008 | Priority enum persisted as a string |
 | 0009 | Explicit application-level project deletion |
-| 0010 | JSON REST API replaces the server-rendered UI |
+| 0010 | JSON REST API replaces the server-rendered UI (superseded by 0011) |
+| 0011 | Thymeleaf UI plus JSON REST API over one core |
 
 ## Checklist
 

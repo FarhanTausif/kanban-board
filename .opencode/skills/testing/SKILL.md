@@ -1,6 +1,6 @@
 ---
 name: Testing Strategy
-description: Four test levels for projects and tasks, framework-free domain/application tests, project isolation, priority coverage, REST status/JSON/error tests, local PostgreSQL profile, and tagged Testcontainers tests.
+description: Five test levels for projects and tasks, framework-free domain/application tests, project isolation, priority coverage, Thymeleaf rendering tests, REST status/JSON/error tests, local PostgreSQL profile, and tagged Testcontainers tests.
 ---
 
 # Testing Strategy
@@ -12,7 +12,8 @@ description: Four test levels for projects and tasks, framework-free domain/appl
 | 1. Domain | `Project`, `Task`, `Priority`, `WorkflowState`, invariants | No | JUnit 5 + AssertJ |
 | 2. Application | 12 use cases + ports, project scoping, cascade | No | JUnit 5 + Mockito |
 | 3. Persistence | entities, adapters, JPQL, constraints, per-project positions | Yes, minimal | `kanban_test` profile or tagged Testcontainers |
-| 4. REST | routes, status codes, JSON, errors, validation | Yes | `@WebMvcTest` + MockMvc, plus one full-path test |
+| 4. Web | page routes, view names, model attributes, redirects, validation re-render | Yes | `@WebMvcTest` + MockMvc + Thymeleaf |
+| 5. REST | routes, status codes, JSON, errors, validation | Yes | `@WebMvcTest` + MockMvc, plus one full-path test |
 
 Levels 1–2 must run without a Spring context. A Spring import in a domain test means the design leaked.
 
@@ -144,7 +145,46 @@ Persistence assertions:
 - project delete removes tasks (application path), while raw project delete is blocked by RESTRICT
 - negative position rejected by the check constraint
 
-## Level 4 — REST
+## Level 4 — web
+
+Use `@WebMvcTest` with `@MockitoBean` inbound ports. Thymeleaf auto-configuration is included, so view names
+resolve and templates render in-process; no browser or server is needed.
+
+- `GET /projects` → `200`, view `projects`, project list in the model, empty state when there are none.
+- `POST /projects` → `3xx` with `redirectedUrl("/projects")`.
+- Invalid `POST /projects` → `200`, view `projects`,
+  `model().attributeHasFieldErrors("createProjectForm", "name")`.
+- `GET /projects/{p}/board` → `200`, view `board`, four columns in enum order.
+- `POST /projects/{p}/tasks` → `3xx` to the board; omitted priority defaults to `MEDIUM`.
+- `POST /projects/{p}/tasks/{t}` → `3xx`; state and position unchanged.
+- `POST /projects/{p}/tasks/{t}/state` → `3xx`; same state still redirects.
+- `POST /projects/{p}/tasks/{t}/delete` and `/projects/{p}/delete` → `3xx`.
+- Unknown project/task → `404` with view `error/404`, proving the page advice is scoped.
+- A title containing `<script>` renders as text, not markup.
+- No page controller returns JSON; no REST controller returns a view name.
+
+```java
+@WebMvcTest(ProjectPageController.class)
+class ProjectPageControllerTest {
+    @Autowired MockMvc mvc;
+    @MockitoBean ListProjectsUseCase listProjects;
+
+    @Test
+    void should_render_projects_page() throws Exception {
+        when(listProjects.execute()).thenReturn(List.of(
+                new ProjectSummary(id, "Demo", "desc", 2, Instant.parse("2026-12-01T10:00:00Z"))));
+
+        mvc.perform(get("/projects"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects"))
+                .andExpect(model().attributeExists("projects"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("Demo")));
+    }
+}
+```
+
+## Level 5 — REST
 
 Use `@WebMvcTest` with `@MockitoBean` inbound ports and MockMvc. Assert status, headers, content type, and JSON.
 
@@ -195,6 +235,8 @@ Boot 4: use `@MockitoBean`, not `@MockBean`.
 - Object mothers for sample projects/tasks; test scope only.
 - Coverage is not a gate; behavior and boundary tests are.
 - JSON assertions use `jsonPath`, not string equality on the whole body.
+- Page assertions use `view().name(...)`, `model().attribute(...)`, and `redirectedUrl(...)`; use
+  `content().string(...)` only for escaping or a specific fragment.
 
 ## Gate
 

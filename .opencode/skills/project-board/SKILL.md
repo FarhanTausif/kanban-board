@@ -5,8 +5,8 @@ description: Cross-layer playbook for projects, per-project boards, task scoping
 
 # Project and Board Rules
 
-Use this skill together with `clean-architecture` for boundaries, `persistence` for SQL, `rest-api` for HTTP
-conventions, and `testing` for coverage. The authoritative plan is `PLAN.md`.
+Use this skill together with `clean-architecture` for boundaries, `persistence` for SQL, `thymeleaf` for pages,
+`rest-api` for HTTP conventions, and `testing` for coverage. The authoritative plan is `PLAN.md`.
 
 ## Terminology
 
@@ -15,8 +15,8 @@ conventions, and `testing` for coverage. The authoritative plan is `PLAN.md`.
 | Project | Aggregate with `id`, `name`, optional `description`, timestamps. |
 | Board | A projection of one project's tasks into the four fixed states. No table, no entity. |
 | Task | Belongs to exactly one project; has state, priority, and position. |
-| Project collection | `GET /api/projects`; every project with task count and last update. |
-| Project board resource | `GET /api/projects/{projectId}/board`; the four columns. |
+| Project collection | `GET /projects` (HTML) and `GET /api/projects` (JSON); every project with task count and last update. |
+| Project board resource | `GET /projects/{projectId}/board` (HTML) and `GET /api/projects/{projectId}/board` (JSON). |
 
 One project has exactly one board. Multiple boards per project are out of scope.
 
@@ -48,7 +48,26 @@ Priority does not affect ordering or filtering in the MVP.
 
 ## Routes
 
-Base path `/api`; resources are plural nouns. There are no verbs in paths.
+Two surfaces, one core. Page routes return HTML; API routes return JSON under `/api`.
+
+### Pages (`adapter/in/web`)
+
+HTML forms can send only `GET` and `POST`, so mutations are POST-redirect-GET.
+
+| Method | Path | Use case | Result |
+| --- | --- | --- | --- |
+| GET | `/` | — | redirect to `/projects` |
+| GET | `/projects` | `ListProjects` | `projects` view |
+| POST | `/projects` | `CreateProject` | redirect to `/projects` |
+| POST | `/projects/{p}` | `UpdateProject` | redirect to `/projects` |
+| POST | `/projects/{p}/delete` | `DeleteProject` | redirect to `/projects` |
+| GET | `/projects/{p}/board` | `GetBoard` | `board` view |
+| POST | `/projects/{p}/tasks` | `CreateTask` | redirect to the board |
+| POST | `/projects/{p}/tasks/{t}` | `UpdateTask` | redirect to the board |
+| POST | `/projects/{p}/tasks/{t}/state` | `MoveTask` | redirect to the board |
+| POST | `/projects/{p}/tasks/{t}/delete` | `DeleteTask` | redirect to the board |
+
+### API (`adapter/in/rest`)
 
 | Method | Path | Use case | Success |
 | --- | --- | --- | --- |
@@ -65,7 +84,8 @@ Base path `/api`; resources are plural nouns. There are no verbs in paths.
 | PUT | `/api/projects/{p}/tasks/{t}/state` | `MoveTask` | 200 object |
 | DELETE | `/api/projects/{p}/tasks/{t}` | `DeleteTask` | 204 |
 
-Controllers never accept a task id without the project id in the path.
+Neither surface accepts a task id without the project id in the path. The page surface never mirrors
+`PUT`/`DELETE`; that is what the API is for.
 
 ## Payloads
 
@@ -107,12 +127,13 @@ Task response:
 ## Project deletion
 
 ```
-DELETE /api/projects/{p}
+DELETE /api/projects/{p}          (API)
+POST   /projects/{p}/delete       (page form)
   → DeleteProjectUseCase
   → decorator opens one transaction
       → taskRepository.deleteByProjectId(p)
       → projectRepository.deleteById(p)
-  ← 204 No Content
+  ← 204 No Content   /   303 redirect to /projects
 ```
 
 - FK is `ON DELETE RESTRICT`; the application owns the cascade.
@@ -130,7 +151,8 @@ DELETE /api/projects/{p}
 | `HIGH` | `"HIGH"` |
 | `URGENT` | `"URGENT"` |
 
-Priority is returned on every task and accepted on create/update. It is not an ordering key.
+Priority is returned on every API task, accepted on create/update, and shown as a badge in the UI. It is not an
+ordering key.
 
 ## Common mistakes
 
@@ -142,17 +164,21 @@ Priority is returned on every task and accepted on create/update. It is not an o
 - Deleting a project through DB cascade while claiming the app owns the policy.
 - Sorting a column by priority "because it is there".
 - Adding a `boards` table or `Board` entity for a one-board-per-project model.
-- Using `/update`, `/delete`, `/move`, or `/create` in a path — use HTTP verbs on resources.
-- Returning `200` on create or `200` with an empty body on delete — use `201`/`204`.
+- Using `/update`, `/delete`, `/move`, or `/create` under `/api` — use HTTP verbs on resources. The page
+  surface is the exception: HTML forms can only POST, so it uses `POST .../delete` and `POST .../state`.
+- Adding `PUT`/`DELETE` routes for pages — browsers cannot submit them without JavaScript.
+- Sharing page form DTOs with the REST request DTOs — map separately in each adapter.
+- Returning `200` on create or `200` with an empty body on delete — use `201`/`204` on the API.
 
 ## Checklist
 
-- [ ] Every changed route is under `/api` and includes the project id for task resources.
+- [ ] Every changed page route is a `GET` or `POST` and redirects after a successful mutation.
+- [ ] Every changed API route is under `/api` and includes the project id for task resources.
 - [ ] Every changed port method is project-scoped.
-- [ ] Cross-project access test exists and expects 404.
+- [ ] Cross-project access test exists and expects 404 on both surfaces.
 - [ ] Positions are computed per `(project, state)`.
-- [ ] Priority is required, defaulted, persisted as a string, and returned in JSON.
+- [ ] Priority is required, defaulted, persisted as a string, and shown or returned.
 - [ ] Project deletion goes through the use case and one transaction.
 - [ ] Project list uses one grouped count query.
-- [ ] Create returns `201` + `Location`; delete returns `204`.
-- [ ] `PLAN.md`, ADRs, and controllers agree with the implementation.
+- [ ] Create returns `201` + `Location` on the API; pages redirect.
+- [ ] `PLAN.md`, ADRs, and both adapters agree with the implementation.

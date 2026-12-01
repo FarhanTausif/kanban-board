@@ -1,11 +1,12 @@
 # Kanban Board — Agent Guide
 
-Multi-project Kanban board exposed as a JSON REST API: every project has its own board with four workflow states
-(Backlog, In Progress, Review, Done). Built as a Clean Architecture / Ports & Adapters exercise.
+Multi-project Kanban board with a server-rendered Thymeleaf UI and a JSON REST API: every project has its own
+board with four workflow states (Backlog, In Progress, Review, Done). Built as a Clean Architecture / Ports &
+Adapters exercise.
 
 **Stack:** Java 25 LTS · Spring Boot 4.0.10 · Gradle 9.9.2 · PostgreSQL 18 · Spring Data JPA / Hibernate 7 ·
-JPQL · Flyway · Spring MVC (REST/JSON) · RFC 9457 `ProblemDetail` · JUnit 5 · Mockito · Testcontainers
-(optional, Docker required).
+JPQL · Flyway · Spring MVC (Thymeleaf + REST/JSON) · Bootstrap 5 · RFC 9457 `ProblemDetail` · JUnit 5 ·
+Mockito · Testcontainers (optional, Docker required).
 
 ## Status
 
@@ -31,14 +32,15 @@ excluded from `./gradlew test`; see `.opencode/skills/testing/SKILL.md`.
 Dependencies point inward:
 
 ```
-adapter/in/rest ─┐
+adapter/in/web ──┐
                  ├─> application (ports + services) ─> domain
-adapter/out ─────┘              ^
-infrastructure/config ─────────┘  (wiring only)
+adapter/in/rest ─┤              ^
+adapter/out ─────┘              │
+infrastructure/config ──────────┘  (wiring only)
 ```
 
 1. Controllers never access repositories, JPA entities, or `EntityManager`.
-2. Application services never import JPA, Spring Data, Jackson, or adapter classes.
+2. Application services never import JPA, Spring Data, Jackson, Thymeleaf, or adapter classes.
 3. Domain objects never contain framework annotations (`@Entity`, `@Component`, `@Transactional`, ...).
 4. DTOs never become domain entities; mapping stays in adapters.
 5. Persistence mapping happens only in `adapter/out/persistence`.
@@ -48,13 +50,14 @@ infrastructure/config ─────────┘  (wiring only)
 9. Every task belongs to exactly one project; task access is project-scoped, never global.
 10. A task from another project is reported as missing (404), never fetched or modified.
 11. Positions are scoped to `(project, state)`; priority never participates in ordering.
+12. `adapter/in/web` and `adapter/in/rest` never import each other; both depend on inbound ports only.
 
 Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs/architecture/ADR-*.md`.
 
 ## Non-negotiables
 
 - **Base package:** `com.example.kanban`.
-- **Domain is plain Java.** No Spring, Jakarta, Jackson, or Hibernate imports. No Lombok anywhere;
+- **Domain is plain Java.** No Spring, Jakarta, Jackson, Thymeleaf, or Hibernate imports. No Lombok anywhere;
   use records for commands/DTOs and explicit code for domain classes.
 - **Application services have no Spring annotations.** Wire them explicitly in
   `infrastructure/config/UseCaseConfig`.
@@ -71,15 +74,23 @@ Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs
 - **Priority:** required enum `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, persisted as a string. Never use it
   for ordering or filtering in the MVP.
 - **Project deletion:** explicit application-level cascade (tasks first, then project) in one transaction;
-  the FK is `ON DELETE RESTRICT`; the API exposes the task count for client-side confirmation.
+  the FK is `ON DELETE RESTRICT`; the UI confirms with the task count, and the API exposes it on the list.
 - **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. Reordering is
   post-MVP.
-- **API:** `@RestController` only, JSON in and out, resource-oriented paths under `/api`. No HTML, templates,
-  redirects, or form posts.
+- **Inbound adapters:** two surfaces over one core. `adapter/in/web` (`@Controller`) renders Thymeleaf pages;
+  `adapter/in/rest` (`@RestController`) serves JSON under `/api`. Both inject inbound ports only and never
+  import each other.
+- **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
+  content, no business rules in templates.
+- **API:** resource-oriented paths under `/api`; no verbs in paths; task resources always nest under their
+  project.
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
   validation, `404` for missing or cross-project resources, `415` for an unsupported media type.
-- **Errors:** one `@RestControllerAdvice` returns RFC 9457 `ProblemDetail`; never leak stack traces or SQL.
-- **Validation:** `@Valid` request DTOs; map DTOs to commands and views to response DTOs in the REST adapter.
+- **Errors:** two package-scoped advices. `@ControllerAdvice` over the page controllers renders error views;
+  `@RestControllerAdvice` over `adapter/in/rest` returns RFC 9457 `ProblemDetail`. Neither leaks stack traces
+  or SQL.
+- **Validation:** `@Valid` form and request DTOs; map DTOs to commands in the adapter; map views to page models
+  in the web adapter and to response DTOs in the REST adapter.
 - **Secrets:** credentials come from `KANBAN_DB_USERNAME` / `KANBAN_DB_PASSWORD`. Never commit `.env`.
 
 ## Working agreement
@@ -101,16 +112,15 @@ Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs
 
 ## Out of scope for the MVP
 
-Authentication/users, server-rendered UI/templates, multiple boards per project, per-board workflow states,
-drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history, notifications,
-API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so they can be added,
-but do not build them.
+Authentication/users, multiple boards per project, per-board workflow states, drag-and-drop, priority
+ordering/filtering, due dates, labels, comments, activity history, notifications, API versioning, pagination,
+CORS, project name uniqueness, archiving, soft delete. Design so they can be added, but do not build them.
 
 ## Harness
 
 - Plan: `PLAN.md` at the repository root (roadmap, status, decisions, DoD).
 - Skills: `.opencode/skills/<id>/SKILL.md` (clean-architecture, project-board, spring-boot, persistence,
-  rest-api, testing, adr).
+  thymeleaf, rest-api, testing, adr).
 - Commands: `/phase`, `/verify`, `/adr`.
 - Read-only subagents: `architect`, `reviewer`.
 - Layout notes: `.opencode/README.md`.

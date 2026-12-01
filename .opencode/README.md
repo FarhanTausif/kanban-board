@@ -17,6 +17,7 @@ OpenCode reads these automatically; no restart is needed after edits.
 | `project-board` | Changing projects, boards, task scoping, priority, or project deletion |
 | `spring-boot` | Wiring beans, transactions, configuration, error handling |
 | `persistence` | JPA entities, adapters, JPQL, Flyway migrations |
+| `thymeleaf` | Board templates, fragments, forms, page routes, rendering tests |
 | `rest-api` | REST routes, DTOs, status codes, ProblemDetail errors |
 | `testing` | Choosing a test level, Testcontainers tags, local test DB |
 | `adr` | Recording an architectural decision |
