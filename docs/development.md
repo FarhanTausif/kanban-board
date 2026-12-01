@@ -57,9 +57,22 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 ./gradlew bootRun
 ```
 
-- Board: <http://localhost:8080/board> (returns 404 until the web adapter exists).
+- Projects page: <http://localhost:8080/projects> (returns 404 until the web adapter exists).
+- Project board: `http://localhost:8080/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
 - Hikari can connect to `kanban_db`; Flyway currently reports "No migrations found" until Phase 1 adds V1.
+
+## Manual smoke test
+
+After Phase 5/6:
+
+1. Open `/projects`, create a project with a name and optional description.
+2. Open its board; create tasks with different priorities.
+3. Move a task through all four states and confirm it appends to the target column.
+4. Open a second project and confirm its board is independent.
+5. Edit and delete a task.
+6. Delete the first project; confirm the task count in the dialog and that `/projects` no longer lists it.
+7. Try a task URL with the wrong project id; expect 404.
 
 ## Test
 
@@ -87,7 +100,7 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 src/main/java/com/example/kanban
 src/main/resources
 ├── application.yaml
-├── db/migration                   # Flyway (V1 pending)
+├── db/migration                   # Flyway (V1 pending: projects + tasks)
 ├── static                       # css, js, vendored Bootstrap
 └── templates                    # board.html, fragments, error
 src/test/java/com/example/kanban
@@ -104,6 +117,8 @@ src/test/resources                # application-test.yaml (pending)
 | `Schema-validation: missing table "tasks"` | Entity added before V1 | Add/apply the Flyway migration |
 | Flyway checksum mismatch | An applied migration was edited | Revert it; add `V2__...` instead |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
+| Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the use case | Use `DeleteProjectUseCase`; never delete projects directly in SQL |
+| Tasks appear on another project's board | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the port and JPQL |
 | `integrationTest` cannot find Docker | Docker/Podman absent | Keep using the local profile; run integration tests in CI |
 | IntelliJ uses wrong JDK | IDE JDK not set | Set project SDK/toolchain to 25 |
 

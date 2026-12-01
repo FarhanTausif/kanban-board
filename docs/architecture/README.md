@@ -1,7 +1,8 @@
 # Architecture Overview
 
-A server-rendered Kanban board built as a Clean Architecture / Ports & Adapters application. The core rule:
-**source dependencies point inward.** Framework, database, and UI are details around a plain-Java core.
+A server-rendered multi-project Kanban board built as a Clean Architecture / Ports & Adapters application.
+The core rule: **source dependencies point inward.** Framework, database, and UI are details around a
+plain-Java core.
 
 ## Layers
 
@@ -15,10 +16,10 @@ A server-rendered Kanban board built as a Clean Architecture / Ports & Adapters 
 │  │  adapter/in/web        adapter/out/persistence         │  │
 │  │  ┌──────────────────────────────────────────────────┐  │  │
 │  │  │ Application                                      │  │  │
-│  │  │  port/in · port/out · service · command          │  │  │
+│  │  │  port/in · port/out · service · command · result  │  │  │
 │  │  │  ┌────────────────────────────────────────────┐  │  │  │
 │  │  │  │ Domain                                     │  │  │  │
-│  │  │  │  Task · WorkflowState · invariants         │  │  │  │
+│  │  │  │  Project · Task · Priority · WorkflowState │  │  │  │
 │  │  │  └────────────────────────────────────────────┘  │  │  │
 │  │  └──────────────────────────────────────────────────┘  │  │
 │  └────────────────────────────────────────────────────────┘  │
@@ -29,9 +30,9 @@ A server-rendered Kanban board built as a Clean Architecture / Ports & Adapters 
 
 | Layer | Question it answers | Key types |
 | --- | --- | --- |
-| Domain | What is a task, and what is always true about it? | `Task`, `WorkflowState`, `InvalidTaskException` |
-| Application | What operations does the system offer? | six use-case ports, `TaskRepository`, services, commands, `BoardView` |
-| Adapters | How do HTTP/JPA talk to the core? | controllers, request DTOs, web mapper, JPA entity, persistence adapter/mapper |
+| Domain | What is a project, what is a task, what is always true? | `Project`, `Task`, `Priority`, `WorkflowState`, domain exceptions |
+| Application | What operations does the system offer? | 10 use-case ports, `ProjectRepository`, `TaskRepository`, services, commands, views |
+| Adapters | How do HTTP/JPA talk to the core? | three controllers, request DTOs, web mapper, two JPA entities, adapters/mappers |
 | Infrastructure | How is everything assembled? | `UseCaseConfig`, transaction decorators, `Clock`, config properties |
 
 ## Dependency matrix
@@ -52,74 +53,101 @@ root, and nothing depends on infrastructure.
 com.example.kanban
 ├── KanbanBoardApplication
 ├── domain
-│   ├── model            Task, WorkflowState
-│   └── exception        InvalidTaskException
+│   ├── model            Project, Task, Priority, WorkflowState
+│   └── exception        InvalidProjectException, InvalidTaskException
 ├── application
-│   ├── port/in          CreateTaskUseCase, UpdateTaskUseCase, DeleteTaskUseCase,
+│   ├── port/in          CreateProjectUseCase, UpdateProjectUseCase, DeleteProjectUseCase,
+│   │                    ListProjectsUseCase,
+│   │                    CreateTaskUseCase, UpdateTaskUseCase, DeleteTaskUseCase,
 │   │                    MoveTaskUseCase, GetTaskUseCase, GetBoardUseCase
-│   ├── port/out         TaskRepository
-│   ├── command          CreateTaskCommand, UpdateTaskCommand, MoveTaskCommand
-│   ├── result           TaskView, BoardView
+│   ├── port/out         ProjectRepository, TaskRepository
+│   ├── command          CreateProjectCommand, UpdateProjectCommand,
+│   │                    CreateTaskCommand, UpdateTaskCommand
+│   ├── result           ProjectSummary, TaskView, BoardView
 │   ├── service          *Service
-│   └── exception        TaskNotFoundException
+│   └── exception        ProjectNotFoundException, TaskNotFoundException
 ├── adapter
-│   ├── in/web           BoardController, TaskController, request/, response/, mapper/
-│   └── out/persistence  TaskJpaEntity, SpringDataTaskRepository,
-│                        JpaTaskRepositoryAdapter, TaskPersistenceMapper
+│   ├── in/web           ProjectController, BoardController, TaskController,
+│   │                    request/, response/, mapper/
+│   └── out/persistence  ProjectJpaEntity, TaskJpaEntity,
+│                        SpringDataProjectRepository, SpringDataTaskRepository,
+│                        JpaProjectRepositoryAdapter, JpaTaskRepositoryAdapter,
+│                        ProjectPersistenceMapper, TaskPersistenceMapper
 └── infrastructure
     └── config           UseCaseConfig, PersistenceConfig, ClockConfig
 ```
 
 ## Use-case flows
 
+**List projects**
+
+```
+GET /projects
+  → ProjectController
+  → ListProjectsUseCase (read-only transaction)
+  → ProjectRepository.findAllOrderedByName()
+  → TaskRepository.countByProject()          (one grouped JPQL query)
+  → List<ProjectSummary> → projects.html
+```
+
 **Create task**
 
 ```
-POST /tasks
+POST /projects/{p}/tasks
   → TaskController (validates request DTO)
-  → CreateTaskUseCase.execute(CreateTaskCommand)
-  → CreateTaskService: nextPosition(state) + Task.create(...)
-  → TaskRepository.save(Task)
-  → JpaTaskRepositoryAdapter → SpringDataTaskRepository → PostgreSQL
-  ← redirect:/board
+  → CreateTaskUseCase (write transaction)
+  → ProjectRepository.existsById(p)          (else 404)
+  → TaskRepository.nextPosition(p, BACKLOG)  (else 404)
+  → Task.create(p, title, description, BACKLOG, priority, position, now)
+  → TaskRepository.save(task)
+  ← redirect:/projects/{p}/board
 ```
 
 **Move task**
 
 ```
-POST /tasks/{id}/move
+POST /projects/{p}/tasks/{t}/move
   → TaskController
-  → MoveTaskUseCase.execute(taskId, targetState)
-  → Transactional decorator (one transaction)
-  → MoveTaskService: findById → task.moveTo(state) → set position → save
-  ← redirect:/board
+  → MoveTaskUseCase (write transaction)
+  → TaskRepository.findByProjectIdAndId(p, t)   (else 404)
+  → no-op if state unchanged
+  → nextPosition(p, targetState) + task.moveTo(targetState, position, now)
+  → save
+  ← redirect:/projects/{p}/board
 ```
 
-**Render board**
+**Delete project**
 
 ```
-GET /board
-  → BoardController
-  → GetBoardUseCase.execute()
-  → GetBoardService: findAll() → group into EnumMap<WorkflowState, List<TaskView>>
-  ← board.html renders columns in enum order
+POST /projects/{p}/delete
+  → ProjectController
+  → DeleteProjectUseCase (single write transaction)
+  → ProjectRepository.findById(p)            (else 404)
+  → TaskRepository.deleteByProjectId(p)
+  → ProjectRepository.deleteById(p)
+  ← redirect:/projects
 ```
 
 ## Invariants and rules
 
 Domain-enforced:
 
-1. Title is non-null, trimmed, and non-empty.
-2. State is always one of the enum values.
-3. Position is `>= 0`.
-4. `updatedAt` is set on creation and on every mutation, using the supplied `Instant`.
-5. A task can move to any state; moving to the current state is a no-op.
+1. Project name is non-null, trimmed, and non-empty (≤120).
+2. Task title is non-null, trimmed, and non-empty (≤150).
+3. A task always has exactly one project and one state.
+4. Priority is never null; `MEDIUM` is the default.
+5. Position is `>= 0`.
+6. `updatedAt` is set from the supplied `Instant`, never from the wall clock inside the domain.
+7. Moving to the same state is a no-op and does not change `updatedAt`.
 
 Application-enforced:
 
-6. Missing task → `TaskNotFoundException`.
-7. New/moved tasks append to the end of the target column.
-8. Board columns are ordered by enum declaration and cards by `position`.
+8. Cross-project task access is reported as missing (404).
+9. New/moved tasks append to the end of the destination column.
+10. Positions are scoped per `(project, state)`.
+11. Project deletion removes its tasks first, then the project.
+12. Board columns are ordered by enum; cards by `position`.
+13. Priority never affects ordering.
 
 ## Cross-cutting concerns
 
@@ -129,6 +157,10 @@ Application-enforced:
 | Time | Injected `Clock`, `Instant` passed into domain | 0001 |
 | IDs | `UUID.randomUUID()` in domain | 0001 |
 | Schema | Flyway migrations; Hibernate `validate` | 0004 |
+| Project/board model | Project aggregate; board is a projection | 0007 |
+| Task scoping | Project-scoped ports and routes; 404 on mismatch | 0007 |
+| Priority | String-persisted enum; display only | 0008 |
+| Project deletion | Explicit cascade in one transaction; FK `RESTRICT` | 0009 |
 | Errors | `@ControllerAdvice` → 400/404 templates | — |
 | Boundary enforcement | ArchUnit + `scripts/verify-architecture.sh` | 0002 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
@@ -143,10 +175,14 @@ Application-enforced:
 | [0004](ADR-0004-separate-jpa-model.md) | Separate JPA entity and domain model |
 | [0005](ADR-0005-transaction-boundary.md) | Transaction boundary via decorators |
 | [0006](ADR-0006-integration-testing.md) | Integration testing without Docker |
+| [0007](ADR-0007-project-owns-board.md) | Project owns an implicit board |
+| [0008](ADR-0008-priority-enum.md) | Priority enum persisted as a string |
+| [0009](ADR-0009-project-deletion.md) | Explicit application-level project deletion |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
-REST adapter, runtime-configurable states, multiple boards, users/authorization, reordering, due dates,
-labels/priorities, activity history, notifications. Each needs an ADR and must not bend the dependency rule.
+Multiple boards per project, per-board workflow states, REST adapter, auth/users, drag-and-drop, priority
+filters, due dates, labels, comments, activity history, notifications, archiving. Each needs an ADR and must not
+bend the dependency rule.
