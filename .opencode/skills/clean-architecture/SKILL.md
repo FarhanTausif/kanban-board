@@ -10,8 +10,8 @@ description: Layer responsibilities, dependency matrix, allowed imports, project
 | Layer | Package | Owns | May import |
 | --- | --- | --- | --- |
 | Domain | `com.example.kanban.domain` | `Project`, `Task`, `Priority`, `WorkflowState`, invariants, `InvalidProjectException`, `InvalidTaskException` | JDK only |
-| Application | `com.example.kanban.application` | 10 input ports, `ProjectRepository`, `TaskRepository`, commands, views, `ProjectNotFoundException`, `TaskNotFoundException` | domain, JDK |
-| Inbound adapter | `com.example.kanban.adapter.in.web` | `ProjectController`, `BoardController`, `TaskController`, request DTOs, web mapper, `@ControllerAdvice` | application, domain types, Spring MVC, Thymeleaf |
+| Application | `com.example.kanban.application` | 12 input ports, `ProjectRepository`, `TaskRepository`, commands, views, `ProjectNotFoundException`, `TaskNotFoundException` | domain, JDK |
+| Inbound adapter | `com.example.kanban.adapter.in.rest` | `ProjectController`, `TaskController`, `BoardController`, request/response DTOs, `RestMapper`, `RestExceptionHandler` | application, domain types, Spring MVC, Jackson |
 | Outbound adapter | `com.example.kanban.adapter.out.persistence` | `ProjectJpaEntity`, `TaskJpaEntity`, Spring Data interfaces, adapters, mappers | application ports, domain, Jakarta Persistence, Spring Data |
 | Infrastructure | `com.example.kanban.infrastructure.config` | wiring, `Clock`, transaction decorators, configuration properties | everything (composition root) |
 
@@ -36,10 +36,10 @@ Adapters never depend on each other.
 
 | Package | Forbidden |
 | --- | --- |
-| `domain` | `org.springframework..`, `jakarta..`, `com.fasterxml..`, `org.thymeleaf..`, `org.hibernate..`, `org.flywaydb..`, `com.example.kanban.adapter..`, `com.example.kanban.infrastructure..` |
-| `application` | any Web/JPA/Thymeleaf/Jackson/Flyway package; `com.example.kanban.adapter..`; `com.example.kanban.infrastructure..` |
-| `adapter/in/web` | `..adapter.out.persistence..`, `org.springframework.data.jpa..`, `jakarta.persistence..`, `..application.port.out..` |
-| `adapter/out/persistence` | `..adapter.in.web..`, `org.springframework.web..`, `org.thymeleaf..` |
+| `domain` | `org.springframework..`, `jakarta..`, `com.fasterxml..`, `org.hibernate..`, `org.flywaydb..`, `com.example.kanban.adapter..`, `com.example.kanban.infrastructure..` |
+| `application` | any Web/JPA/Jackson/Flyway package; `com.example.kanban.adapter..`; `com.example.kanban.infrastructure..` |
+| `adapter/in/rest` | `..adapter.out.persistence..`, `org.springframework.data.jpa..`, `jakarta.persistence..`, `..application.port.out..` |
+| `adapter/out/persistence` | `..adapter.in.rest..`, `org.springframework.web..`, `com.fasterxml..` |
 
 Controllers inject inbound ports only. A controller that needs an outbound port is a design smell: add or extend
 a use case.
@@ -49,10 +49,11 @@ a use case.
 - `Project` is the aggregate root for project metadata. A board is a projection of that project's tasks; there
   is no `Board` entity.
 - `Task` references a project by immutable `projectId`; it does not hold a `Project` object.
-- 10 inbound ports:
-  - project: `CreateProjectUseCase`, `UpdateProjectUseCase`, `DeleteProjectUseCase`, `ListProjectsUseCase`;
-  - task: `CreateTaskUseCase`, `UpdateTaskUseCase`, `DeleteTaskUseCase`, `MoveTaskUseCase`, `GetTaskUseCase`,
-    `GetBoardUseCase`.
+- 12 inbound ports:
+  - project: `CreateProjectUseCase`, `GetProjectUseCase`, `UpdateProjectUseCase`, `DeleteProjectUseCase`,
+    `ListProjectsUseCase`;
+  - task: `CreateTaskUseCase`, `GetTaskUseCase`, `ListTasksUseCase`, `UpdateTaskUseCase`,
+    `DeleteTaskUseCase`, `MoveTaskUseCase`, `GetBoardUseCase`.
 - Two outbound ports: `ProjectRepository`, `TaskRepository`.
 - Ports use domain types and plain Java. No `Pageable`, JPA `Sort`, Spring types, or web DTOs.
 - Commands/results are records under `application/command` and `application/result`.
@@ -75,7 +76,7 @@ public interface TaskRepository {
 
 - Do not add an unscoped task `findById`/`deleteById` path that application services can use.
 - A task from another project must be indistinguishable from a missing one. The use case returns the same
-  `TaskNotFoundException`; the web adapter maps it to 404.
+  `TaskNotFoundException`; the REST adapter maps it to 404.
 - `CreateTask` checks `ProjectRepository.existsById` before constructing the task.
 - `MoveTask` and `UpdateTask` load through `findByProjectIdAndId`.
 
@@ -89,8 +90,8 @@ public final class TransactionalMoveTaskUseCase implements MoveTaskUseCase {
     private final MoveTaskUseCase delegate;
 
     @Override
-    public void execute(UUID projectId, UUID taskId, WorkflowState targetState) {
-        tx.executeWithoutResult(status -> delegate.execute(projectId, taskId, targetState));
+    public TaskView execute(UUID projectId, UUID taskId, WorkflowState targetState) {
+        return tx.execute(status -> delegate.execute(projectId, taskId, targetState));
     }
 }
 ```
@@ -140,12 +141,41 @@ public final class CreateTaskService implements CreateTaskUseCase {
 }
 ```
 
+Good:
+
+```java
+// REST adapter — maps DTOs and delegates; no domain rules
+@RestController
+@RequestMapping("/api/projects/{projectId}/tasks")
+public final class TaskController {
+    private final CreateTaskUseCase createTask;
+
+    @PostMapping
+    public ResponseEntity<CreatedResponse> create(@PathVariable UUID projectId,
+                                                  @Valid @RequestBody CreateTaskRequest request) {
+        UUID id = createTask.execute(RestMapper.toCommand(projectId, request));
+        URI location = URI.create("/api/projects/" + projectId + "/tasks/" + id);
+        return ResponseEntity.created(location).body(new CreatedResponse(id));
+    }
+}
+```
+
 Bad:
 
 ```java
 @Entity                                  // framework leak
 public class Task {
     @ManyToOne ProjectJpaEntity project; // persistence leak and cross-project risk
+}
+```
+
+Bad:
+
+```java
+@RestController
+public class TaskController {
+    private final TaskRepository tasks;  // controller reaching past the use case
+    private final EntityManager em;      // JPA in the REST adapter
 }
 ```
 
@@ -163,13 +193,19 @@ class ArchitectureTest {
             .that().resideInAPackage("..domain..")
             .should().dependOnClassesThat().resideInAnyPackage(
                     "org.springframework..", "jakarta..", "com.fasterxml..",
-                    "org.thymeleaf..", "org.hibernate..");
+                    "org.hibernate..");
 
     @ArchTest
     static final ArchRule application_does_not_see_adapters = noClasses()
             .that().resideInAPackage("..application..")
             .should().dependOnClassesThat().resideInAnyPackage(
                     "..adapter..", "..infrastructure..");
+
+    @ArchTest
+    static final ArchRule rest_does_not_see_persistence = noClasses()
+            .that().resideInAPackage("..adapter.in.rest..")
+            .should().dependOnClassesThat().resideInAnyPackage(
+                    "..adapter.out.persistence..", "..application.port.out..");
 }
 ```
 
@@ -179,13 +215,15 @@ exists, `scripts/verify-architecture.sh` is the gate.
 ## Review checklist
 
 - [ ] No controller touches a repository, `EntityManager`, or JPA entity.
+- [ ] Controllers are `@RestController` and inject inbound ports only.
 - [ ] No `@Entity`, `@Id`, `@Column`, `@Transactional`, `@Service` in `domain` or `application`.
 - [ ] Every task operation takes a `projectId` and uses a scoped port method.
 - [ ] No unscoped task lookup or cross-project existence leak.
 - [ ] Domain invariants are enforced in constructors/methods, not only in DTO validation.
 - [ ] Persistence mapping happens only in the persistence adapter.
+- [ ] Request/response mapping happens only in the REST adapter.
 - [ ] Project deletion cascades explicitly inside one transaction.
 - [ ] Priority is required but never used for ordering.
-- [ ] Domain exceptions are translated to HTTP in one `@ControllerAdvice`.
+- [ ] Domain exceptions are translated to HTTP in one `@RestControllerAdvice`.
 - [ ] New dependency arrows point inward; no adapter-to-adapter calls.
 - [ ] `./scripts/verify-architecture.sh` passes.

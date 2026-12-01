@@ -9,7 +9,7 @@ description: When and how to write ADRs for this project, numbering, status, tem
 
 Write an ADR when a decision is:
 
-- architectural (boundaries, dependency direction, transaction model, persistence strategy),
+- architectural (boundaries, dependency direction, transaction model, persistence strategy, delivery style),
 - hard to reverse (schema shape, enum vs table, project/board ownership),
 - a deviation from `PLAN.md` or `kanban-plan.pdf`, or
 - something a future reader will ask "why is it like this?" about.
@@ -46,6 +46,7 @@ Do **not** write one for naming, formatting, or a single class's internals.
 | 0007 | Project owns an implicit board; tasks are project-scoped |
 | 0008 | Priority enum persisted as a string |
 | 0009 | Explicit application-level project deletion |
+| 0010 | JSON REST API replaces the server-rendered UI |
 
 ## Checklist
 

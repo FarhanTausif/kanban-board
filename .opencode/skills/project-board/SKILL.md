@@ -1,12 +1,12 @@
 ---
 name: Project and Board Rules
-description: Cross-layer playbook for projects, per-project boards, task scoping, priority, routes, and project deletion. Use for any change that adds or alters project/board behavior.
+description: Cross-layer playbook for projects, per-project boards, task scoping, priority, REST routes, payloads, and project deletion. Use for any change that adds or alters project/board behavior.
 ---
 
 # Project and Board Rules
 
-Use this skill together with `clean-architecture` for boundaries, `persistence` for SQL, `thymeleaf` for pages,
-and `testing` for coverage. The authoritative plan is `PLAN.md`.
+Use this skill together with `clean-architecture` for boundaries, `persistence` for SQL, `rest-api` for HTTP
+conventions, and `testing` for coverage. The authoritative plan is `PLAN.md`.
 
 ## Terminology
 
@@ -15,8 +15,8 @@ and `testing` for coverage. The authoritative plan is `PLAN.md`.
 | Project | Aggregate with `id`, `name`, optional `description`, timestamps. |
 | Board | A projection of one project's tasks into the four fixed states. No table, no entity. |
 | Task | Belongs to exactly one project; has state, priority, and position. |
-| All-projects page | `/projects`; lists every project with task count and last update. |
-| Project board page | `/projects/{projectId}/board`; renders the four columns. |
+| Project collection | `GET /api/projects`; every project with task count and last update. |
+| Project board resource | `GET /api/projects/{projectId}/board`; the four columns. |
 
 One project has exactly one board. Multiple boards per project are out of scope.
 
@@ -27,9 +27,9 @@ One project has exactly one board. Multiple boards per project are out of scope.
 3. A task in another project returns `TaskNotFoundException` → 404.
 4. `CreateTask` verifies `ProjectRepository.existsById(projectId)` first; otherwise
    `ProjectNotFoundException` → 404.
-5. Board rendering loads only `taskRepository.findByProjectId(projectId)`.
+5. Board responses load only `taskRepository.findByProjectId(projectId)`.
 6. Counts use `taskRepository.countByProject()`; no per-project count queries in a loop.
-7. A missing project on any project route is 404, including its board.
+7. A missing project on any project route is 404, including its board and task collection.
 
 ## Data rules
 
@@ -48,49 +48,89 @@ Priority does not affect ordering or filtering in the MVP.
 
 ## Routes
 
-| Method | Route | Use case |
-| --- | --- | --- |
-| GET | `/` | Redirect `/projects` |
-| GET | `/projects` | `ListProjects` |
-| POST | `/projects` | `CreateProject` |
-| POST | `/projects/{p}/update` | `UpdateProject` |
-| POST | `/projects/{p}/delete` | `DeleteProject` |
-| GET | `/projects/{p}/board` | `GetBoard` |
-| GET | `/projects/{p}/tasks/{t}` | `GetTask` |
-| POST | `/projects/{p}/tasks` | `CreateTask` |
-| POST | `/projects/{p}/tasks/{t}/update` | `UpdateTask` |
-| POST | `/projects/{p}/tasks/{t}/move` | `MoveTask` |
-| POST | `/projects/{p}/tasks/{t}/delete` | `DeleteTask` |
+Base path `/api`; resources are plural nouns. There are no verbs in paths.
+
+| Method | Path | Use case | Success |
+| --- | --- | --- | --- |
+| GET | `/api/projects` | `ListProjects` | 200 array |
+| POST | `/api/projects` | `CreateProject` | 201 + `Location` + id |
+| GET | `/api/projects/{p}` | `GetProject` | 200 object |
+| PUT | `/api/projects/{p}` | `UpdateProject` | 200 object |
+| DELETE | `/api/projects/{p}` | `DeleteProject` | 204 |
+| GET | `/api/projects/{p}/board` | `GetBoard` | 200 object |
+| GET | `/api/projects/{p}/tasks` | `ListTasks` | 200 array |
+| POST | `/api/projects/{p}/tasks` | `CreateTask` | 201 + `Location` + id |
+| GET | `/api/projects/{p}/tasks/{t}` | `GetTask` | 200 object |
+| PUT | `/api/projects/{p}/tasks/{t}` | `UpdateTask` | 200 object |
+| PUT | `/api/projects/{p}/tasks/{t}/state` | `MoveTask` | 200 object |
+| DELETE | `/api/projects/{p}/tasks/{t}` | `DeleteTask` | 204 |
 
 Controllers never accept a task id without the project id in the path.
+
+## Payloads
+
+Create task:
+
+```json
+{ "title": "Write the API", "description": "Optional", "priority": "HIGH" }
+```
+
+Create response (`201` + `Location`):
+
+```json
+{ "id": "6f1c..." }
+```
+
+Omitted `priority` defaults to `MEDIUM`. Unknown enum names return `400`.
+
+Move task:
+
+```json
+{ "state": "IN_PROGRESS" }
+```
+
+Task response:
+
+```json
+{
+  "id": "6f1c...",
+  "projectId": "2b9e...",
+  "title": "Write the API",
+  "description": "Optional",
+  "state": "IN_PROGRESS",
+  "priority": "HIGH",
+  "position": 0,
+  "updatedAt": "2026-12-01T10:15:30Z"
+}
+```
 
 ## Project deletion
 
 ```
-POST /projects/{p}/delete
-  → confirmation modal shows the task count
+DELETE /api/projects/{p}
   → DeleteProjectUseCase
   → decorator opens one transaction
       → taskRepository.deleteByProjectId(p)
       → projectRepository.deleteById(p)
-  ← redirect:/projects
+  ← 204 No Content
 ```
 
 - FK is `ON DELETE RESTRICT`; the application owns the cascade.
 - Missing project → `ProjectNotFoundException` → 404.
 - No soft delete, no archive, no undo in the MVP.
 - If the use case fails after deleting tasks, the transaction rolls back both.
+- Client-side confirmation is advisory; the API exposes task counts on `GET /api/projects`.
 
-## Priority presentation
+## Priority representation
 
-| Priority | Bootstrap badge |
+| Priority | JSON value |
 | --- | --- |
-| `LOW` | `text-bg-secondary` |
-| `MEDIUM` | `text-bg-info` |
-| `HIGH` | `text-bg-warning` |
-| `URGENT` | `text-bg-danger` |
+| `LOW` | `"LOW"` |
+| `MEDIUM` | `"MEDIUM"` |
+| `HIGH` | `"HIGH"` |
+| `URGENT` | `"URGENT"` |
 
-Priority is visible on every task card and editable in the create/edit modal. It is not an ordering key.
+Priority is returned on every task and accepted on create/update. It is not an ordering key.
 
 ## Common mistakes
 
@@ -102,14 +142,17 @@ Priority is visible on every task card and editable in the create/edit modal. It
 - Deleting a project through DB cascade while claiming the app owns the policy.
 - Sorting a column by priority "because it is there".
 - Adding a `boards` table or `Board` entity for a one-board-per-project model.
+- Using `/update`, `/delete`, `/move`, or `/create` in a path — use HTTP verbs on resources.
+- Returning `200` on create or `200` with an empty body on delete — use `201`/`204`.
 
 ## Checklist
 
-- [ ] Every changed route includes the project id.
+- [ ] Every changed route is under `/api` and includes the project id for task resources.
 - [ ] Every changed port method is project-scoped.
-- [ ] Cross-project access test exists and expects not-found.
+- [ ] Cross-project access test exists and expects 404.
 - [ ] Positions are computed per `(project, state)`.
-- [ ] Priority is required, defaulted, persisted as a string, and displayed.
+- [ ] Priority is required, defaulted, persisted as a string, and returned in JSON.
 - [ ] Project deletion goes through the use case and one transaction.
 - [ ] Project list uses one grouped count query.
-- [ ] `PLAN.md`, ADRs, and templates agree with the implementation.
+- [ ] Create returns `201` + `Location`; delete returns `204`.
+- [ ] `PLAN.md`, ADRs, and controllers agree with the implementation.

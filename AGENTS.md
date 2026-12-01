@@ -1,10 +1,11 @@
 # Kanban Board — Agent Guide
 
-Server-rendered multi-project Kanban board: every project has its own board with four workflow states (Backlog,
-In Progress, Review, Done). Built as a Clean Architecture / Ports & Adapters exercise.
+Multi-project Kanban board exposed as a JSON REST API: every project has its own board with four workflow states
+(Backlog, In Progress, Review, Done). Built as a Clean Architecture / Ports & Adapters exercise.
 
 **Stack:** Java 25 LTS · Spring Boot 4.0.10 · Gradle 9.9.2 · PostgreSQL 18 · Spring Data JPA / Hibernate 7 ·
-JPQL · Flyway · Thymeleaf · Bootstrap 5 · JUnit 5 · Mockito · Testcontainers (optional, Docker required).
+JPQL · Flyway · Spring MVC (REST/JSON) · RFC 9457 `ProblemDetail` · JUnit 5 · Mockito · Testcontainers
+(optional, Docker required).
 
 ## Status
 
@@ -30,14 +31,14 @@ excluded from `./gradlew test`; see `.opencode/skills/testing/SKILL.md`.
 Dependencies point inward:
 
 ```
-adapter/in/web ─┐
-                ├─> application (ports + services) ─> domain
-adapter/out ────┘              ^
+adapter/in/rest ─┐
+                 ├─> application (ports + services) ─> domain
+adapter/out ─────┘              ^
 infrastructure/config ─────────┘  (wiring only)
 ```
 
 1. Controllers never access repositories, JPA entities, or `EntityManager`.
-2. Application services never import JPA, Spring Data, Thymeleaf, or adapter classes.
+2. Application services never import JPA, Spring Data, Jackson, or adapter classes.
 3. Domain objects never contain framework annotations (`@Entity`, `@Component`, `@Transactional`, ...).
 4. DTOs never become domain entities; mapping stays in adapters.
 5. Persistence mapping happens only in `adapter/out/persistence`.
@@ -53,7 +54,7 @@ Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs
 ## Non-negotiables
 
 - **Base package:** `com.example.kanban`.
-- **Domain is plain Java.** No Spring, Jakarta, Jackson, Thymeleaf, or Hibernate imports. No Lombok anywhere;
+- **Domain is plain Java.** No Spring, Jakarta, Jackson, or Hibernate imports. No Lombok anywhere;
   use records for commands/DTOs and explicit code for domain classes.
 - **Application services have no Spring annotations.** Wire them explicitly in
   `infrastructure/config/UseCaseConfig`.
@@ -70,10 +71,15 @@ Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs
 - **Priority:** required enum `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, persisted as a string. Never use it
   for ordering or filtering in the MVP.
 - **Project deletion:** explicit application-level cascade (tasks first, then project) in one transaction;
-  the FK is `ON DELETE RESTRICT`; the UI confirms with the task count.
+  the FK is `ON DELETE RESTRICT`; the API exposes the task count for client-side confirmation.
 - **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. Reordering is
   post-MVP.
-- **Web:** POST-redirect-GET, server-rendered forms, one `@ControllerAdvice` for domain/application errors.
+- **API:** `@RestController` only, JSON in and out, resource-oriented paths under `/api`. No HTML, templates,
+  redirects, or form posts.
+- **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
+  validation, `404` for missing or cross-project resources, `415` for an unsupported media type.
+- **Errors:** one `@RestControllerAdvice` returns RFC 9457 `ProblemDetail`; never leak stack traces or SQL.
+- **Validation:** `@Valid` request DTOs; map DTOs to commands and views to response DTOs in the REST adapter.
 - **Secrets:** credentials come from `KANBAN_DB_USERNAME` / `KANBAN_DB_PASSWORD`. Never commit `.env`.
 
 ## Working agreement
@@ -85,17 +91,26 @@ Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs
 5. Update the status table in `PLAN.md` only after the gate passes.
 6. Do not start the next phase in the same change set.
 
+## Commits and pushes
+
+- **Never commit unless the user explicitly asks in that turn.** Finishing work is not permission to commit.
+- When asked to commit, stage only the intended change set and split it into logical commits, following the
+  recent history: conventional subject (`type(scope): summary`) plus a short bullet body.
+- Do not amend, rebase, or force-push shared history.
+- **Never push.** The user reviews and pushes; the agent's job ends at the local commit.
+
 ## Out of scope for the MVP
 
-REST API, authentication/multi-user, multiple boards per project, drag-and-drop, runtime-configurable workflow
-states, priority ordering/filtering, due dates, labels, activity history, notifications, archiving, soft delete.
-Design so they can be added, but do not build them.
+Authentication/users, server-rendered UI/templates, multiple boards per project, per-board workflow states,
+drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history, notifications,
+API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so they can be added,
+but do not build them.
 
 ## Harness
 
 - Plan: `PLAN.md` at the repository root (roadmap, status, decisions, DoD).
 - Skills: `.opencode/skills/<id>/SKILL.md` (clean-architecture, project-board, spring-boot, persistence,
-  thymeleaf, testing, adr).
+  rest-api, testing, adr).
 - Commands: `/phase`, `/verify`, `/adr`.
 - Read-only subagents: `architect`, `reviewer`.
 - Layout notes: `.opencode/README.md`.

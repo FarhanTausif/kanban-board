@@ -88,7 +88,7 @@ Do not expose JPA entities or Spring Data types outside `adapter/out/persistence
 
 - `@Enumerated(EnumType.STRING)` on `state` and `priority`; `VARCHAR(30)` / `VARCHAR(20)`.
 - Both DB check constraints mirror Java enums. Changing either requires:
-  enum constant + new migration replacing the check + consistency test + UI.
+  enum constant + new migration replacing the check + consistency test + API response.
 - Priority is required. `Task.create` defaults null to `MEDIUM` or rejects null; pick one behavior and test it.
   Recommendation: the web/command layer defaults it, and the domain rejects null.
 - Persistence tests assert:

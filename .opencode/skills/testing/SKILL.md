@@ -1,6 +1,6 @@
 ---
 name: Testing Strategy
-description: Four test levels for projects and tasks, framework-free domain/application tests, project isolation, priority coverage, local PostgreSQL test profile, and tagged Testcontainers tests.
+description: Four test levels for projects and tasks, framework-free domain/application tests, project isolation, priority coverage, REST status/JSON/error tests, local PostgreSQL profile, and tagged Testcontainers tests.
 ---
 
 # Testing Strategy
@@ -10,9 +10,9 @@ description: Four test levels for projects and tasks, framework-free domain/appl
 | Level | Scope | Spring? | Tooling |
 | --- | --- | --- | --- |
 | 1. Domain | `Project`, `Task`, `Priority`, `WorkflowState`, invariants | No | JUnit 5 + AssertJ |
-| 2. Application | 10 use cases + ports, project scoping, cascade | No | JUnit 5 + Mockito |
+| 2. Application | 12 use cases + ports, project scoping, cascade | No | JUnit 5 + Mockito |
 | 3. Persistence | entities, adapters, JPQL, constraints, per-project positions | Yes, minimal | `kanban_test` profile or tagged Testcontainers |
-| 4. Web | projects page, board, scoped routes, forms, errors | Yes | `@WebMvcTest` + MockMvc, plus one full-path test |
+| 4. REST | routes, status codes, JSON, errors, validation | Yes | `@WebMvcTest` + MockMvc, plus one full-path test |
 
 Levels 1–2 must run without a Spring context. A Spring import in a domain test means the design leaked.
 
@@ -44,7 +44,8 @@ Mock only outbound ports. No Spring, no database.
 Project use cases:
 
 - create saves and returns the id
-- update loads, mutates, saves; missing project → `ProjectNotFoundException`
+- get returns the view; missing project → `ProjectNotFoundException`
+- update loads, mutates, saves, and returns the updated view; missing project → not found
 - delete verifies existence, deletes tasks **before** the project
 - list joins projects with counts from `countByProject()` and keeps name order
 
@@ -52,9 +53,11 @@ Task use cases:
 
 - create checks `existsById(projectId)` before saving; missing project → `ProjectNotFoundException`
 - create uses `nextPosition(projectId, BACKLOG)`
+- get loads through `findByProjectIdAndId`; missing/cross-project → `TaskNotFoundException`
+- list returns the project's tasks ordered by position
 - update loads through `findByProjectIdAndId`; never an unscoped lookup
-- update changes title/description/priority, not state/position
-- move loads scoped, no-ops on same state, uses `nextPosition(projectId, targetState)`
+- update changes title/description/priority, not state/position, and returns the updated view
+- move loads scoped, no-ops on same state, uses `nextPosition(projectId, targetState)`, returns the updated view
 - delete loads scoped, then deletes
 - cross-project id → `TaskNotFoundException`, and `save`/`delete` are never called
 - get board groups by state, keeps enum column order, and orders cards by position
@@ -141,16 +144,47 @@ Persistence assertions:
 - project delete removes tasks (application path), while raw project delete is blocked by RESTRICT
 - negative position rejected by the check constraint
 
-## Level 4 — web
+## Level 4 — REST
 
-- `/projects` renders cards with counts and empty state.
-- `POST /projects` redirects to `/projects`; invalid name re-renders with errors.
-- `POST /projects/{p}/delete` redirects; unknown project → 404.
-- `/projects/{p}/board` renders the four columns and priority badges; unknown project → 404.
-- Task create/update/move/delete redirect to the project board.
-- Cross-project task id → 404, even when the task exists elsewhere.
-- Invalid task form (blank title, missing priority) re-renders with errors.
+Use `@WebMvcTest` with `@MockitoBean` inbound ports and MockMvc. Assert status, headers, content type, and JSON.
+
+- `GET /api/projects` → `200`, `application/json`, array with counts.
+- `POST /api/projects` → `201`, `Location: /api/projects/{id}`, body `{\"id\": ...}`.
+- `GET /api/projects/{p}` → `200`; unknown → `404`.
+- `PUT /api/projects/{p}` → `200` with the updated body; invalid name → `400`.
+- `DELETE /api/projects/{p}` → `204`; unknown → `404`.
+- `GET /api/projects/{p}/board` → `200` with four columns and task JSON.
+- `GET /api/projects/{p}/tasks` → `200` ordered by position.
+- `POST /api/projects/{p}/tasks` → `201`, `Location`, body `{\"id\": ...}`, default priority `MEDIUM` when omitted.
+- `GET /api/projects/{p}/tasks/{t}` → `200`; cross-project id → `404`.
+- `PUT /api/projects/{p}/tasks/{t}` → `200`; state/position unchanged.
+- `PUT /api/projects/{p}/tasks/{t}/state` → `200`; same state is a no-op.
+- `DELETE /api/projects/{p}/tasks/{t}` → `204`.
+- Invalid body → `400 application/problem+json` with field errors.
+- Missing `Content-Type` → `415`.
+- Unknown enum name → `400`.
+- No response is HTML and no `3xx` redirect is returned.
 - One `@SpringBootTest` + `MockMvc` with the test profile proves full wiring.
+
+```java
+@WebMvcTest(ProjectController.class)
+class ProjectControllerTest {
+    @Autowired MockMvc mvc;
+    @MockitoBean ListProjectsUseCase listProjects;
+
+    @Test
+    void should_return_projects_as_json() throws Exception {
+        when(listProjects.execute()).thenReturn(List.of(
+                new ProjectSummary(id, "Demo", "desc", 2, Instant.parse("2026-12-01T10:00:00Z"))));
+
+        mvc.perform(get("/api/projects"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$[0].name").value("Demo"))
+                .andExpect(jsonPath("$[0].taskCount").value(2));
+    }
+}
+```
 
 Boot 4: use `@MockitoBean`, not `@MockBean`.
 
@@ -160,6 +194,7 @@ Boot 4: use `@MockitoBean`, not `@MockBean`.
 - One behavior per test; no `Thread.sleep`, no wall-clock assertions.
 - Object mothers for sample projects/tasks; test scope only.
 - Coverage is not a gate; behavior and boundary tests are.
+- JSON assertions use `jsonPath`, not string equality on the whole body.
 
 ## Gate
 
