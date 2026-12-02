@@ -5,8 +5,9 @@ description: Resource-oriented routes, HTTP verbs, status codes, JSON DTOs, vali
 
 # REST API Conventions
 
-The app has two delivery surfaces. This skill covers only the `/api` JSON surface in `adapter/in/rest`.
-Thymeleaf pages live in `adapter/in/web` and follow the `thymeleaf` skill.
+The app has two delivery surfaces. This skill covers only the `/api` JSON surface in `controller`
+(`@RestController` classes). Thymeleaf pages live in `controller` (`@Controller` classes) and follow the
+`thymeleaf` skill.
 
 Consequence: a `3xx` or an HTML body under `/api` is a bug; on a page route it is normal.
 
@@ -18,20 +19,20 @@ Consequence: a `3xx` or an HTML body under `/api` is a bug; on a page route it i
 - Task resources are nested under their project: `/api/projects/{projectId}/tasks/{taskId}`.
 - A task id without a project id is never a valid route.
 
-| Method | Path | Use case | Success |
+| Method | Path | Service method | Success |
 | --- | --- | --- | --- |
-| GET | `/api/projects` | `ListProjects` | 200 |
-| POST | `/api/projects` | `CreateProject` | 201 + `Location` + id |
-| GET | `/api/projects/{p}` | `GetProject` | 200 |
-| PUT | `/api/projects/{p}` | `UpdateProject` | 200 |
-| DELETE | `/api/projects/{p}` | `DeleteProject` | 204 |
-| GET | `/api/projects/{p}/board` | `GetBoard` | 200 |
-| GET | `/api/projects/{p}/tasks` | `ListTasks` | 200 |
-| POST | `/api/projects/{p}/tasks` | `CreateTask` | 201 + `Location` + id |
-| GET | `/api/projects/{p}/tasks/{t}` | `GetTask` | 200 |
-| PUT | `/api/projects/{p}/tasks/{t}` | `UpdateTask` | 200 |
-| PUT | `/api/projects/{p}/tasks/{t}/state` | `MoveTask` | 200 |
-| DELETE | `/api/projects/{p}/tasks/{t}` | `DeleteTask` | 204 |
+| GET | `/api/projects` | `listProjects` | 200 |
+| POST | `/api/projects` | `createProject` | 201 + `Location` + id |
+| GET | `/api/projects/{p}` | `getProject` | 200 |
+| PUT | `/api/projects/{p}` | `updateProject` | 200 |
+| DELETE | `/api/projects/{p}` | `deleteProject` | 204 |
+| GET | `/api/projects/{p}/board` | `getBoard` | 200 |
+| GET | `/api/projects/{p}/tasks` | `listTasks` | 200 |
+| POST | `/api/projects/{p}/tasks` | `createTask` | 201 + `Location` + id |
+| GET | `/api/projects/{p}/tasks/{t}` | `getTask` | 200 |
+| PUT | `/api/projects/{p}/tasks/{t}` | `updateTask` | 200 |
+| PUT | `/api/projects/{p}/tasks/{t}/state` | `moveTask` | 200 |
+| DELETE | `/api/projects/{p}/tasks/{t}` | `deleteTask` | 204 |
 
 `PUT .../state` replaces the state sub-resource; it is idempotent and no-ops when the state is unchanged.
 
@@ -58,36 +59,38 @@ Do not return `200` for create or delete. Do not return a `3xx` redirect.
 - `Accept` defaults to JSON; the API has no XML or HTML representation. HTML is served by the page surface at
   different paths.
 
-## DTOs and validation
-
-- Request DTOs live in `adapter/in/rest/request`; response DTOs in `adapter/in/rest/response`.
-- DTOs are records. No JPA entities, no domain objects in the API contract.
-- Create returns `CreatedResponse(UUID id)` with `201` and `Location`; clients can `GET` the location.
-- Validation uses Jakarta Bean Validation (`@NotBlank`, `@Size`, `@NotNull`) and `@Valid`.
-- `priority` is optional on create and defaults to `MEDIUM`; it is required on update.
-- `state` is required on the move request.
-- Unknown enum strings are rejected by Jackson with `400`.
-- The adapter maps DTOs to commands and views to responses; the core never imports Jackson.
+## Request DTOs (`dto`)
 
 ```java
-public record CreateTaskRequest(@NotBlank @Size(max = 150) String title,
-                                String description,
-                                Priority priority) {}
-
+public record CreateProjectRequest(@NotBlank @Size(max = 120) String name, String description) {}
+public record UpdateProjectRequest(@NotBlank @Size(max = 120) String name, String description) {}
+public record CreateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
+                                Priority priority) {}                    // null -> MEDIUM
+public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
+                                @NotNull Priority priority) {}
 public record MoveTaskRequest(@NotNull WorkflowState state) {}
 ```
 
-## JSON conventions
+## Response DTOs (`dto`)
 
-- Enums are names: `BACKLOG`, `IN_PROGRESS`, `REVIEW`, `DONE`, `LOW`, `MEDIUM`, `HIGH`, `URGENT`.
-- Timestamps are ISO-8601 UTC `Instant` values, e.g. `2026-12-01T10:15:30Z`.
-- IDs are UUID strings.
-- Do not expose enum ordinals or database column names.
-- Nulls are omitted only when the contract says so; otherwise keep fields stable.
+```java
+public record CreatedResponse(UUID id) {}
+public record ProjectSummaryResponse(UUID id, String name, String description,
+                                     long taskCount, Instant updatedAt) {}
+public record ProjectResponse(UUID id, String name, String description,
+                              Instant createdAt, Instant updatedAt) {}
+public record TaskResponse(UUID id, UUID projectId, String title, String description,
+                           WorkflowState state, Priority priority, int position, Instant updatedAt) {}
+public record BoardResponse(UUID projectId, String projectName,
+                            Map<WorkflowState, List<TaskResponse>> columns) {}
+```
 
-## Errors
+Services map entities to these DTOs; controllers never import JPA entities, and services never import Jackson.
 
-One `@RestControllerAdvice` (`RestExceptionHandler`) returns `ProblemDetail`:
+## Error format (RFC 9457)
+
+`RestExceptionHandler`, a `@RestControllerAdvice(assignableTypes = {ProjectController.class,
+TaskController.class, BoardController.class})`, returns `ProblemDetail`:
 
 ```json
 {
@@ -99,49 +102,28 @@ One `@RestControllerAdvice` (`RestExceptionHandler`) returns `ProblemDetail`:
 }
 ```
 
-- Validation adds `errors: [{ "field": "name", "message": "must not be blank" }]`.
-- `type` values: `/errors/not-found`, `/errors/validation`, `/errors/bad-request`.
-- `detail` is safe for clients: no stack traces, SQL, class names, or internal ids beyond the path ids.
-- Map `HttpMessageNotReadableException` and `MethodArgumentTypeMismatchException` to `400`.
-- Map `ProjectNotFoundException` and `TaskNotFoundException` to `404`.
+Validation errors add an `errors` array of `{ "field": "...", "message": "..." }` and use
+`type: https://kanban.example/errors/validation`. Exception messages never include stack traces or SQL.
 
-## Idempotency and concurrency
+## MockMvc assertions
 
-- `GET`, `PUT`, and `DELETE` are idempotent; `POST` is not.
-- `PUT .../state` to the current state is a no-op (`200`, unchanged `updatedAt`).
-- Last-write-wins in the MVP; optimistic locking is deferred.
-
-## Deferred (do not build now)
-
-API versioning (`/v1`), pagination, filtering, sorting, CORS, authentication, rate limiting, ETags,
-`If-Match`, and HATEOAS. Document them as future work instead of half-implementing them.
-
-## Testing
-
-- `@WebMvcTest` + `@MockitoBean` inbound ports + MockMvc.
-- Assert `status()`, `header().string("Location", ...)`, `content().contentTypeCompatibleWith(...)`, and
-  `jsonPath(...)`.
-- Assert error responses use `application/problem+json` and contain `status`, `title`, `detail`.
-- Assert cross-project task access is `404`, never `403`.
+- Assert `status().isOk()`, `isCreated()`, `isNoContent()`, `isBadRequest()`, `isNotFound()`.
+- Assert `content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)` for success.
+- Assert `content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)` for errors.
+- Assert `header().exists("Location")` on `201` creates.
+- Assert `jsonPath("$.id")`, `jsonPath("$.state")`, `jsonPath("$.priority")` on response bodies.
 - Assert no `3xx` and no HTML on `/api`.
+- Cross-project task access → `404`, same as a missing task.
+- Unsupported media type → `415`.
+- Validation failure → `400 application/problem+json` with `errors` array.
 
-```java
-mvc.perform(post("/api/projects")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("{\"name\":\"Demo\"}"))
-   .andExpect(status().isCreated())
-   .andExpect(header().exists("Location"))
-   .andExpect(jsonPath("$.id").isNotEmpty());
-```
+## Common mistakes
 
-## Review checklist
-
-- [ ] Paths are plural nouns under `/api`; no verbs.
-- [ ] Task routes include the project id.
-- [ ] Correct verb: `GET`, `POST`, `PUT`, `DELETE`.
-- [ ] Create returns `201` + `Location`; delete returns `204`.
-- [ ] Updates return `200` with the updated DTO.
-- [ ] Validation returns `400`; missing/cross-project returns `404`; bad media type returns `415`.
-- [ ] Errors are `ProblemDetail` with `application/problem+json`.
-- [ ] No HTML, templates, redirects, cookies, or CSRF under `/api`.
-- [ ] DTO mapping stays in `adapter/in/rest`; the core has no Jackson imports.
+- Using `/update`, `/delete`, `/move`, or `/create` under `/api` — use HTTP verbs on resources.
+- Returning `200` on create or `200` with an empty body on delete — use `201`/`204`.
+- Returning entities instead of DTOs — services return DTOs; controllers never see entities.
+- Forgetting `Content-Type: application/json` on `POST`/`PUT` → `415`.
+- Unscoped `@RestControllerAdvice` — browser gets JSON instead of HTML error pages.
+- Scoping the REST advice with `basePackages` while page controllers share `controller` — use
+  `assignableTypes` instead.
+- Task routes without the project id in the path — breaks project scoping.

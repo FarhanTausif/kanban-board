@@ -52,3 +52,9 @@ is always accessed through project-scoped ports and routes. Workflow states rema
 - `TaskRepository` exposes only project-scoped task lookups.
 - Routes nest tasks under `/api/projects/{projectId}`.
 - Tests cover two projects with identical positions and cross-project 404s.
+
+## Implementation note (2026-12-02)
+
+After ADR-0012, "port" in this record means the project-scoped repository method
+(`findByProjectIdAndId`, `findAllForProject`, `nextPosition`) and the matching service method. The decision
+is unchanged.

@@ -13,10 +13,10 @@ OpenCode reads these automatically; no restart is needed after edits.
 
 | ID | Use when |
 | --- | --- |
-| `clean-architecture` | Adding a class, reviewing boundaries, writing ArchUnit rules |
+| `layered-architecture` | Adding a class, reviewing boundaries, writing dependency rules |
 | `project-board` | Changing projects, boards, task scoping, priority, or project deletion |
 | `spring-boot` | Wiring beans, transactions, configuration, error handling |
-| `persistence` | JPA entities, adapters, JPQL, Flyway migrations |
+| `persistence` | JPA entities, Spring Data repositories, JPQL, Flyway migrations |
 | `thymeleaf` | Board templates, fragments, forms, page routes, rendering tests |
 | `rest-api` | REST routes, DTOs, status codes, ProblemDetail errors |
 | `testing` | Choosing a test level, Testcontainers tags, local test DB |
@@ -42,5 +42,6 @@ Ask for them explicitly, e.g. "Use the reviewer subagent on the current diff."
 
 - `PLAN.md` at the repository root is the roadmap, status, and decision log; it is loaded as an instruction.
 - `AGENTS.md` is the short, binding rulebook; docs hold the detail.
+- `docs/architecture/README.md` is the layer map; `docs/architecture/ERD.md` is the schema diagram.
 - Skills are instructions, not plans to reinvent. Follow their checklists.
 - Update `PLAN.md` status only after a phase gate passes.

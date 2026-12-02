@@ -1,6 +1,6 @@
 ---
 name: Testing Strategy
-description: Five test levels for projects and tasks, framework-free domain/application tests, project isolation, priority coverage, Thymeleaf rendering tests, REST status/JSON/error tests, local PostgreSQL profile, and tagged Testcontainers tests.
+description: Five test levels for projects and tasks, model/repository/service tests, project isolation, priority coverage, Thymeleaf rendering tests, REST status/JSON/error tests, local PostgreSQL profile, and tagged Testcontainers tests.
 ---
 
 # Testing Strategy
@@ -9,75 +9,60 @@ description: Five test levels for projects and tasks, framework-free domain/appl
 
 | Level | Scope | Spring? | Tooling |
 | --- | --- | --- | --- |
-| 1. Domain | `Project`, `Task`, `Priority`, `WorkflowState`, invariants | No | JUnit 5 + AssertJ |
-| 2. Application | 12 use cases + ports, project scoping, cascade | No | JUnit 5 + Mockito |
-| 3. Persistence | entities, adapters, JPQL, constraints, per-project positions | Yes, minimal | `kanban_test` profile or tagged Testcontainers |
+| 1. Model | JPA entities, enums, field mapping | No | JUnit 5 + AssertJ |
+| 2. Service | `ProjectService`, `TaskService` with mocked repositories | No | JUnit 5 + Mockito |
+| 3. Persistence | entities, repositories, JPQL, constraints, per-project positions | Yes, minimal | `kanban_test` profile or tagged Testcontainers |
 | 4. Web | page routes, view names, model attributes, redirects, validation re-render | Yes | `@WebMvcTest` + MockMvc + Thymeleaf |
 | 5. REST | routes, status codes, JSON, errors, validation | Yes | `@WebMvcTest` + MockMvc, plus one full-path test |
 
-Levels 1–2 must run without a Spring context. A Spring import in a domain test means the design leaked.
+Levels 1–2 must run without a Spring context. A Spring import in a model or service test means the design
+leaked.
 
-## Level 1 — domain
+## Level 1 — model
 
-Project:
+Project entity:
 
-- blank/whitespace name rejected; name trimmed; max length enforced
-- optional description preserved
-- update changes name/description and `updatedAt` from the supplied `Instant`
-- ids are UUIDs; no database involvement
+- field mapping (id, name, description, createdAt, updatedAt)
+- getters/setters work
+- `equals`/`hashCode` by id
 
-Task:
+Task entity:
 
-- blank title rejected; title trimmed
-- null priority rejected; defaulting is a command-level concern
-- negative position rejected
-- `projectId` is set at creation and cannot change
-- `moveTo` changes state/position and updates `updatedAt` from the supplied `Instant`
-- same-state move is a no-op: state, position, and `updatedAt` unchanged
-- description optional
+- field mapping (id, projectId, title, description, state, priority, position, timestamps)
+- `projectId` is immutable in spirit (no business logic in entity)
+- enum values map to string names
+
+Enums:
+
+- `WorkflowState` values: `BACKLOG`, `IN_PROGRESS`, `REVIEW`, `DONE`
+- `Priority` values: `LOW`, `MEDIUM`, `HIGH`, `URGENT`
 
 Use fixed `Instant` values. Never assert against wall-clock time.
 
-## Level 2 — application
+## Level 2 — service
 
-Mock only outbound ports. No Spring, no database.
+Mock only `ProjectRepository` and `TaskRepository`. No Spring, no database.
 
-Project use cases:
+Project service methods:
 
-- create saves and returns the id
-- get returns the view; missing project → `ProjectNotFoundException`
-- update loads, mutates, saves, and returns the updated view; missing project → not found
-- delete verifies existence, deletes tasks **before** the project
-- list joins projects with counts from `countByProject()` and keeps name order
+- `createProject` saves and returns the id
+- `getProject` returns the response; missing project → `ProjectNotFoundException`
+- `updateProject` loads, mutates, saves, and returns the updated response; missing project → not found
+- `deleteProject` verifies existence, deletes tasks **before** the project
+- `listProjects` joins projects with counts from `countByProject()` and keeps name order
 
-Task use cases:
+Task service methods:
 
-- create checks `existsById(projectId)` before saving; missing project → `ProjectNotFoundException`
-- create uses `nextPosition(projectId, BACKLOG)`
-- get loads through `findByProjectIdAndId`; missing/cross-project → `TaskNotFoundException`
-- list returns the project's tasks ordered by position
-- update loads through `findByProjectIdAndId`; never an unscoped lookup
-- update changes title/description/priority, not state/position, and returns the updated view
-- move loads scoped, no-ops on same state, uses `nextPosition(projectId, targetState)`, returns the updated view
-- delete loads scoped, then deletes
+- `createTask` checks `existsById(projectId)` before saving; missing project → `ProjectNotFoundException`
+- `createTask` uses `nextPosition(projectId, BACKLOG)`
+- `getTask` loads through `findByProjectIdAndId`; missing/cross-project → `TaskNotFoundException`
+- `listTasks` returns the project's tasks ordered by position
+- `updateTask` loads through `findByProjectIdAndId`; never an unscoped lookup
+- `updateTask` changes title/description/priority, not state/position, and returns the updated response
+- `moveTask` loads scoped, no-ops on same state, uses `nextPosition(projectId, targetState)`, returns the updated response
+- `deleteTask` loads scoped, then deletes
 - cross-project id → `TaskNotFoundException`, and `save`/`delete` are never called
-- get board groups by state, keeps enum column order, and orders cards by position
-
-```java
-@ExtendWith(MockitoExtension.class)
-class MoveTaskServiceTest {
-    @Mock TaskRepository tasks;
-    @InjectMocks MoveTaskService service;
-
-    @Test
-    void should_not_save_when_task_belongs_to_another_project() {
-        when(tasks.findByProjectIdAndId(projectId, taskId)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.execute(projectId, taskId, REVIEW))
-                .isInstanceOf(TaskNotFoundException.class);
-        verify(tasks, never()).save(any());
-    }
-}
-```
+- `getBoard` groups by state, keeps enum column order, and orders cards by position
 
 Use `Clock.fixed(...)`.
 
@@ -92,7 +77,7 @@ Docker is **not installed** here. Two modes:
 ```yaml
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/kanban_test
+    url: jdbc:postgresql://localhost:5432/${KANBAN_TEST_DB_NAME:kanban_test}
     username: ${KANBAN_DB_USERNAME:kanban_user}
     password: ${KANBAN_DB_PASSWORD}
   jpa:
@@ -116,7 +101,7 @@ spring:
 - Tag classes `@Tag("testcontainers")`; use `@Testcontainers` + `PostgreSQLContainer`.
 - Excluded from `./gradlew test`; run with `./gradlew integrationTest` when Docker exists.
 
-`build.gradle` split (Phase 1):
+`build.gradle` split:
 
 ```groovy
 tasks.named('test') {
@@ -126,6 +111,8 @@ tasks.named('test') {
 tasks.register('integrationTest', Test) {
     description = 'Runs Testcontainers-backed tests (requires Docker)'
     group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform { includeTags 'testcontainers' }
     shouldRunAfter tasks.named('test')
 }
@@ -135,20 +122,24 @@ Do not make `check` depend on `integrationTest` until CI has Docker.
 
 Persistence assertions:
 
-- project and task round trips, mappers preserve every field
+- project and task round trips, field mapping preserved
 - `projectId` persisted as a UUID; unknown project FK rejected
 - state and priority constraints accept every enum value and reject unknown strings
 - `nextPosition` returns 0 for a new project+state, then `max + 1`
 - two projects can both have `position = 0` in `BACKLOG`
 - board query orders by position; project list orders by lower(name)
 - grouped counts match per-project task counts
-- project delete removes tasks (application path), while raw project delete is blocked by RESTRICT
+- project delete removes tasks (service path), while raw project delete is blocked by RESTRICT
 - negative position rejected by the check constraint
 
 ## Level 4 — web
 
-Use `@WebMvcTest` with `@MockitoBean` inbound ports. Thymeleaf auto-configuration is included, so view names
+Use `@WebMvcTest` with `@MockitoBean` for services. Thymeleaf auto-configuration is included, so view names
 resolve and templates render in-process; no browser or server is needed.
+
+Test classes may use `@Autowired` for the `MockMvc` fixture (or constructor injection with `@TestConstructor`);
+this is test wiring, not production dependency injection. Production code uses constructor injection only
+(ADR-0013).
 
 - `GET /projects` → `200`, view `projects`, project list in the model, empty state when there are none.
 - `POST /projects` → `3xx` with `redirectedUrl("/projects")`.
@@ -166,13 +157,14 @@ resolve and templates render in-process; no browser or server is needed.
 ```java
 @WebMvcTest(ProjectPageController.class)
 class ProjectPageControllerTest {
+
     @Autowired MockMvc mvc;
-    @MockitoBean ListProjectsUseCase listProjects;
+    @MockitoBean ProjectService projectService;
 
     @Test
     void should_render_projects_page() throws Exception {
-        when(listProjects.execute()).thenReturn(List.of(
-                new ProjectSummary(id, "Demo", "desc", 2, Instant.parse("2026-12-01T10:00:00Z"))));
+        when(projectService.listProjects()).thenReturn(List.of(
+                new ProjectSummaryResponse(id, "Demo", "desc", 2, Instant.parse("2026-12-01T10:00:00Z"))));
 
         mvc.perform(get("/projects"))
                 .andExpect(status().isOk())
@@ -186,16 +178,16 @@ class ProjectPageControllerTest {
 
 ## Level 5 — REST
 
-Use `@WebMvcTest` with `@MockitoBean` inbound ports and MockMvc. Assert status, headers, content type, and JSON.
+Use `@WebMvcTest` with `@MockitoBean` for services and MockMvc. Assert status, headers, content type, and JSON.
 
 - `GET /api/projects` → `200`, `application/json`, array with counts.
-- `POST /api/projects` → `201`, `Location: /api/projects/{id}`, body `{\"id\": ...}`.
+- `POST /api/projects` → `201`, `Location: /api/projects/{id}`, body `{"id": ...}`.
 - `GET /api/projects/{p}` → `200`; unknown → `404`.
 - `PUT /api/projects/{p}` → `200` with the updated body; invalid name → `400`.
 - `DELETE /api/projects/{p}` → `204`; unknown → `404`.
 - `GET /api/projects/{p}/board` → `200` with four columns and task JSON.
 - `GET /api/projects/{p}/tasks` → `200` ordered by position.
-- `POST /api/projects/{p}/tasks` → `201`, `Location`, body `{\"id\": ...}`, default priority `MEDIUM` when omitted.
+- `POST /api/projects/{p}/tasks` → `201`, `Location`, body `{"id": ...}`, default priority `MEDIUM` when omitted.
 - `GET /api/projects/{p}/tasks/{t}` → `200`; cross-project id → `404`.
 - `PUT /api/projects/{p}/tasks/{t}` → `200`; state/position unchanged.
 - `PUT /api/projects/{p}/tasks/{t}/state` → `200`; same state is a no-op.
@@ -209,13 +201,14 @@ Use `@WebMvcTest` with `@MockitoBean` inbound ports and MockMvc. Assert status, 
 ```java
 @WebMvcTest(ProjectController.class)
 class ProjectControllerTest {
+
     @Autowired MockMvc mvc;
-    @MockitoBean ListProjectsUseCase listProjects;
+    @MockitoBean ProjectService projectService;
 
     @Test
     void should_return_projects_as_json() throws Exception {
-        when(listProjects.execute()).thenReturn(List.of(
-                new ProjectSummary(id, "Demo", "desc", 2, Instant.parse("2026-12-01T10:00:00Z"))));
+        when(projectService.listProjects()).thenReturn(List.of(
+                new ProjectSummaryResponse(id, "Demo", "desc", 2, Instant.parse("2026-12-01T10:00:00Z"))));
 
         mvc.perform(get("/api/projects"))
                 .andExpect(status().isOk())

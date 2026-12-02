@@ -1,5 +1,5 @@
 ---
-description: Implement one roadmap phase (domain, application, persistence, web UI, REST API, quality) and run its gates
+description: Implement one roadmap phase (model, repository, service, web UI, REST API, contract, quality) and run its gates
 ---
 
 Read `PLAN.md` at the repository root first, then the skills for the phase you are about to implement.

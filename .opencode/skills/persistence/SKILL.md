@@ -1,6 +1,6 @@
 ---
 name: Persistence and Flyway
-description: PostgreSQL schema for projects and tasks, Flyway migrations, JPA entities, project-scoped JPQL, priority and position rules, and adapter design.
+description: PostgreSQL schema for projects and tasks, Flyway migrations, JPA entities, project-scoped JPQL, priority and position rules, and layered repository design.
 ---
 
 # Persistence and Flyway
@@ -43,11 +43,11 @@ CREATE INDEX idx_tasks_project_state_position
     ON tasks (project_id, state, position);
 ```
 
-- `ON DELETE RESTRICT` is intentional. The application deletes tasks before the project.
+- `ON DELETE RESTRICT` is intentional. The service deletes tasks before the project.
 - No `UNIQUE (project_id, state, position)`; append-to-end plus future reorder allows gaps.
 - Positions are per `(project_id, state)`, never global.
 - Store enums as strings. Ordinals are forbidden.
-- Keep `position NOT NULL DEFAULT 0`; the application always supplies a real position.
+- Keep `position NOT NULL DEFAULT 0`; the service always supplies a real position.
 
 ## Migration rules
 
@@ -59,63 +59,121 @@ CREATE INDEX idx_tasks_project_state_position
 - `kanban_db` already has an empty `flyway_schema_history`, so V1 applies normally on the next start.
 - Destructive resets are local-only. Never script them against shared databases.
 
-## Domain ↔ persistence
+## JPA entities (`model`)
 
-- `Project` and `Task` are plain domain classes; no annotations.
-- Persistence models:
-  - `ProjectJpaEntity` (`@Entity`, `@Table(name = "projects")`, `@Id UUID`);
-  - `TaskJpaEntity` (`@Entity`, `@Table(name = "tasks")`, `@Id UUID`).
-- `TaskJpaEntity` stores `project_id` as a `UUID` field, **not** `@ManyToOne`. No association in the MVP.
-- Mapping happens only in `ProjectPersistenceMapper` / `TaskPersistenceMapper`.
-- Adapters implement the application ports; Spring Data lives behind adapter-local interfaces.
+- `Project` and `Task` are JPA entities in `com.example.kanban.model`; they are data carriers only.
+  No business logic in entities.
+- `Task` stores `project_id` as a `UUID` field, **not** `@ManyToOne`. No association in the MVP.
+- Enums use `@Enumerated(EnumType.STRING)` on `state` and `priority`.
+- UUIDs are generated in the service layer (`UUID.randomUUID()`), never `@GeneratedValue`.
+- `Instant` maps to `TIMESTAMPTZ`; set `spring.jpa.properties.hibernate.jdbc.time_zone: UTC`.
+
+```java
+@Entity
+@Table(name = "projects")
+public class Project {
+    @Id @Column(columnDefinition = "UUID") private UUID id;
+    @Column(nullable = false, length = 120) private String name;
+    @Column(columnDefinition = "TEXT") private String description;
+    @Column(nullable = false) private Instant createdAt;
+    @Column(nullable = false) private Instant updatedAt;
+    // getters/setters
+}
+
+@Entity
+@Table(name = "tasks")
+public class Task {
+    @Id @Column(columnDefinition = "UUID") private UUID id;
+    @Column(nullable = false, columnDefinition = "UUID") private UUID projectId;
+    @Column(nullable = false, length = 150) private String title;
+    @Column(columnDefinition = "TEXT") private String description;
+    @Column(nullable = false, length = 30)
+    @Enumerated(EnumType.STRING) private WorkflowState state;
+    @Column(nullable = false, length = 20)
+    @Enumerated(EnumType.STRING) private Priority priority;
+    @Column(nullable = false) private int position;
+    @Column(nullable = false) private Instant createdAt;
+    @Column(nullable = false) private Instant updatedAt;
+    // getters/setters
+}
+```
+
+## Spring Data repositories (`repository`)
+
+Repositories extend `JpaRepository` and live in `com.example.kanban.repository`. All task lookups are
+scoped by `projectId`.
 
 ```java
 @Repository
-public class JpaTaskRepositoryAdapter implements TaskRepository {
-    private final SpringDataTaskRepository springData;
-    private final TaskPersistenceMapper mapper;
+public interface ProjectRepository extends JpaRepository<Project, UUID> {
 
-    @Override
-    public Optional<Task> findByProjectIdAndId(UUID projectId, UUID taskId) {
-        return springData.findByProjectIdAndId(projectId, taskId).map(mapper::toDomain);
+    Optional<Project> findById(UUID id);
+
+    boolean existsById(UUID id);
+
+    void deleteById(UUID id);
+
+    @Query("SELECT p FROM Project p ORDER BY LOWER(p.name), p.name")
+    List<Project> findAllOrderedByName();
+}
+
+@Repository
+public interface TaskRepository extends JpaRepository<Task, UUID> {
+
+    Optional<Task> findByProjectIdAndId(UUID projectId, UUID taskId);
+
+    @Query("""
+            SELECT t FROM Task t
+            WHERE t.projectId = :projectId
+            ORDER BY t.position ASC
+            """)
+    List<Task> findAllForProject(@Param("projectId") UUID projectId);
+
+    @Query("""
+            SELECT COALESCE(MAX(t.position), -1) + 1
+            FROM Task t
+            WHERE t.projectId = :projectId AND t.state = :state
+            """)
+    int nextPosition(@Param("projectId") UUID projectId,
+                     @Param("state") WorkflowState state);
+
+    @Query("""
+            SELECT t.projectId AS projectId, COUNT(t) AS total
+            FROM Task t
+            GROUP BY t.projectId
+            """)
+    List<ProjectTaskCount> countByProject();
+
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM Task t WHERE t.projectId = :projectId")
+    void deleteByProjectId(@Param("projectId") UUID projectId);
+
+    interface ProjectTaskCount {
+        UUID getProjectId();
+        long getTotal();
     }
 }
 ```
 
-Do not expose JPA entities or Spring Data types outside `adapter/out/persistence`.
+Derived queries are fine for equality: `findByProjectIdAndId`, `deleteById`, `existsById`. Use explicit JPQL
+for ordering, aggregation, and max position. No native SQL without a documented PostgreSQL-specific reason.
+No queries in service or controller.
 
 ## Enum and priority rules
 
 - `@Enumerated(EnumType.STRING)` on `state` and `priority`; `VARCHAR(30)` / `VARCHAR(20)`.
 - Both DB check constraints mirror Java enums. Changing either requires:
   enum constant + new migration replacing the check + consistency test + API response.
-- Priority is required. `Task.create` defaults null to `MEDIUM` or rejects null; pick one behavior and test it.
-  Recommendation: the web/command layer defaults it, and the domain rejects null.
+- Priority is required. Default to `MEDIUM` at the service/controller level; the DB default is also `MEDIUM`.
 - Persistence tests assert:
   - every enum name is accepted;
   - an unknown state/priority is rejected by the constraint;
   - the constraint definition matches the enum (no extra/missing values).
 
-## IDs and time
-
-- UUIDs generated by the domain (`UUID.randomUUID()`), never `@GeneratedValue`.
-- `Instant` maps to `TIMESTAMPTZ`; set `spring.jpa.properties.hibernate.jdbc.time_zone: UTC` once persistence
-  tests exist.
-- Never use `LocalDateTime`.
-
 ## Positions and JPQL
 
-Positions are per project and state. The application asks the adapter:
-
-```java
-@Query("""
-        SELECT COALESCE(MAX(t.position), -1) + 1
-        FROM TaskJpaEntity t
-        WHERE t.projectId = :projectId AND t.state = :state
-        """)
-int nextPosition(@Param("projectId") UUID projectId,
-                 @Param("state") WorkflowState state);
-```
+Positions are per project and state:
 
 - Create: `nextPosition(projectId, BACKLOG)`.
 - Move to another state: `nextPosition(projectId, targetState)`.
@@ -123,55 +181,13 @@ int nextPosition(@Param("projectId") UUID projectId,
 - Delete: leave a gap; do not reindex.
 - Reorder: deferred; define dense vs sparse and locking in an ADR when added.
 
-## Query inventory
-
-```java
-// ProjectJpaRepository
-@Query("SELECT p FROM ProjectJpaEntity p ORDER BY LOWER(p.name), p.name")
-List<ProjectJpaEntity> findAllOrdered();
-
-// TaskJpaRepository
-@Query("""
-       SELECT t FROM TaskJpaEntity t
-       WHERE t.projectId = :projectId
-       ORDER BY t.position ASC
-       """)
-List<TaskJpaEntity> findAllForProject(@Param("projectId") UUID projectId);
-
-@Query("""
-       SELECT t.projectId AS projectId, COUNT(t) AS total
-       FROM TaskJpaEntity t
-       GROUP BY t.projectId
-       """)
-List<ProjectTaskCount> countByProject();
-
-@Modifying
-@Query("DELETE FROM TaskJpaEntity t WHERE t.projectId = :projectId")
-void deleteByProjectId(@Param("projectId") UUID projectId);
-```
-
-```java
-// adapter-local projection
-interface ProjectTaskCount {
-    UUID getProjectId();
-    long getTotal();
-}
-```
-
-Derived queries are fine for equality: `findByProjectIdAndId`, `deleteById`, `existsById`. Use explicit JPQL
-for ordering, aggregation, and max position. No native SQL without a documented PostgreSQL-specific reason. No
-queries in domain/application.
-
 ## Transactions and concurrency
 
-- The adapter participates in the use case transaction; do not open nested transactions.
-- Project deletion: `deleteByProjectId(projectId)` then `deleteById(projectId)` in one transaction. The bulk
-  delete does not load task entities; the FK still protects direct SQL.
-- Because deletion happens in the same transaction after the project is loaded, a rollback restores both.
-- Optimistic locking is deferred. If added, the version must flow through the domain or the adapter must mutate
-  a managed entity inside one transaction. A `version` only on a detached entity does not protect the
-  map-to-domain flow.
-- MVP is last-write-wins; document it where it matters.
+- `@Transactional` on service methods; the repository participates in the service transaction.
+- Project deletion: `deleteByProjectId(projectId)` then `deleteById(projectId)` in one `@Transactional`
+  service method. The bulk delete does not load task entities; the FK still protects direct SQL.
+- Optimistic locking is deferred.
+- MVP is last-write-wins.
 
 ## Testing
 
@@ -185,8 +201,8 @@ queries in domain/application.
 
 - [ ] Schema change is a Flyway migration.
 - [ ] `ddl-auto` remains `validate`.
-- [ ] Entities live in the persistence adapter and never leak.
-- [ ] `TaskJpaEntity` uses a UUID project id, not a JPA association.
+- [ ] Entities live in `model` and never leak to controller.
+- [ ] `Task` uses a UUID project id, not a JPA association.
 - [ ] Enums are strings; both check constraints match their enums (tests).
 - [ ] Positions are scoped by project and state; `nextPosition` takes both.
 - [ ] Counts use one grouped query.

@@ -2,7 +2,12 @@
   "$schema": "https://opencode.ai/config.json",
 
   // Extra instruction files loaded alongside AGENTS.md.
-  "instructions": ["PLAN.md", "docs/architecture/README.md", "docs/development.md"],
+  "instructions": [
+    "PLAN.md",
+    "docs/architecture/README.md",
+    "docs/architecture/ERD.md",
+    "docs/development.md"
+  ],
 
   "watcher": {
     "ignore": [".gradle/**", "build/**", ".idea/**"]

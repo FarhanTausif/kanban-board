@@ -1,6 +1,6 @@
 # ADR-0004: Separate JPA entity and domain model
 
-- **Status:** accepted
+- **Status:** superseded by ADR-0012
 - **Date:** 2026-11-30
 - **Deciders:** project author
 
@@ -48,3 +48,8 @@ place that knows about JPA.
 
 - `domain` package contains no `@Entity`/`@Id`/`@Column` (ArchUnit + grep guard).
 - Persistence tests cover mapping and constraints.
+
+## Superseded
+
+Superseded on 2026-12-02 by [ADR-0012](ADR-0012-layered-architecture.md). The JPA entities in `model` are now
+the application model; there is no separate domain entity or persistence mapper.

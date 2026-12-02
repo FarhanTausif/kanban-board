@@ -45,5 +45,10 @@ We will model workflow states as a Java enum in the domain, persisted as a strin
 ## Compliance
 
 - `@Enumerated(EnumType.STRING)` on the JPA entity.
-- `chk_task_state` in `V1__create_tasks_table.sql`.
+- `chk_task_state` in `V1__create_projects_and_tasks.sql`.
 - Constraint/enum consistency test in the persistence test suite.
+
+## Implementation note (2026-12-02)
+
+The enum now lives in `com.example.kanban.model` as part of the layered model (ADR-0012). The decision is
+unchanged.

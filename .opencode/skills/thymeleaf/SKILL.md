@@ -5,8 +5,8 @@ description: All-projects page, per-project board, fragments, project and task f
 
 # Thymeleaf UI
 
-The UI is a server-rendered Thymeleaf surface in `adapter/in/web`. It shares the 12 application use cases with
-the JSON API and never imports `adapter/in/rest`.
+The UI is a server-rendered Thymeleaf surface in `controller` (`@Controller` classes). It shares the same
+service layer with the JSON API.
 
 ## Pages and fragments
 
@@ -25,11 +25,11 @@ templates/
     └── 404.html
 ```
 
-- `projects.html` iterates `ProjectSummary` items and shows an empty state when none exist.
-- `board.html` renders four columns from `BoardView.columns`, an `EnumMap` in enum order.
+- `projects.html` iterates `ProjectSummaryResponse` items and shows an empty state when none exist.
+- `board.html` renders four columns from `BoardResponse.columns`, a `Map` in enum order.
 - `task-card.html` shows title, short description, priority badge, updated date, edit/move/delete controls.
 - `task-modal.html` is shared by create and edit; opened by a model flag after validation failure.
-- Do not sort in templates. Column order comes from the `EnumMap`; card order comes from `position`.
+- Do not sort in templates. Column order comes from the `Map` (enum order); card order comes from `position`.
 - No business rules in templates. `th:text` only for user content; `th:utext` is forbidden.
 
 ## Page routes
@@ -37,18 +37,18 @@ templates/
 HTML forms can send only `GET` and `POST`, so page mutations use POST-redirect-GET. The JSON API keeps the full
 verb set under `/api`; do not try to mirror `PUT`/`DELETE` here.
 
-| Method | Route | Use case | Result |
+| Method | Route | Service method | Result |
 | --- | --- | --- | --- |
 | GET | `/` | — | redirect to `/projects` |
-| GET | `/projects` | `ListProjects` | `projects` view |
-| POST | `/projects` | `CreateProject` | redirect to `/projects` |
-| POST | `/projects/{p}` | `UpdateProject` | redirect to `/projects` |
-| POST | `/projects/{p}/delete` | `DeleteProject` | redirect to `/projects` |
-| GET | `/projects/{p}/board` | `GetBoard` | `board` view |
-| POST | `/projects/{p}/tasks` | `CreateTask` | redirect to the board |
-| POST | `/projects/{p}/tasks/{t}` | `UpdateTask` | redirect to the board |
-| POST | `/projects/{p}/tasks/{t}/state` | `MoveTask` | redirect to the board |
-| POST | `/projects/{p}/tasks/{t}/delete` | `DeleteTask` | redirect to the board |
+| GET | `/projects` | `listProjects` | `projects` view |
+| POST | `/projects` | `createProject` | redirect to `/projects` |
+| POST | `/projects/{p}` | `updateProject` | redirect to `/projects` |
+| POST | `/projects/{p}/delete` | `deleteProject` | redirect to `/projects` |
+| GET | `/projects/{p}/board` | `getBoard` | `board` view |
+| POST | `/projects/{p}/tasks` | `createTask` | redirect to the board |
+| POST | `/projects/{p}/tasks/{t}` | `updateTask` | redirect to the board |
+| POST | `/projects/{p}/tasks/{t}/state` | `moveTask` | redirect to the board |
+| POST | `/projects/{p}/tasks/{t}/delete` | `deleteTask` | redirect to the board |
 
 Every task action includes the project id. Never build a task-only URL.
 
@@ -82,7 +82,7 @@ Project form:
   <input id="project-name" type="text" th:field="*{name}" maxlength="120"
          th:classappend="${#fields.hasErrors('name')} ? 'is-invalid'">
   <div class="invalid-feedback" th:if="${#fields.hasErrors('name')}"
-       th:errors="*{name}">Invalid name</div>
+       th:errors="{name}">Invalid name</div>
   <button type="submit">Create project</button>
 </form>
 ```
@@ -106,19 +106,19 @@ String createTask(@PathVariable UUID projectId,
     if (binding.hasErrors()) {
         return boardPage(projectId, model, form, true);   // same view, modal open
     }
-    createTask.execute(WebMapper.toCommand(projectId, form));
+    taskService.createTask(projectId, form);
     return "redirect:/projects/" + projectId + "/board";
 }
 ```
 
-Bank the form in the model before rendering, or `th:object` fails after a validation error.
+Bind the form in the model before rendering, or `th:object` fails after a validation error.
 
 ## Model contract
 
-- `projects` view: `List<ProjectSummary>`, `createProjectForm`, and the project being edited.
-- `board` view: `BoardView`, create/edit task forms, the selected task, and `openTaskModal`.
+- `projects` view: `List<ProjectSummaryResponse>`, plus a create form and the project being edited.
+- `board` view: `BoardResponse`, plus create/edit task forms and the selected task.
 - Modal flags: `openProjectModal`, `openTaskModal`.
-- No JPA entities, no Spring types, no Thymeleaf types in the application views.
+- No JPA entities, no Spring types, no Thymeleaf types in page model attributes.
 
 ## Error handling
 
@@ -137,9 +137,10 @@ public final class PageExceptionHandler {
 ```
 
 - Field validation is handled by `BindingResult`, not by the advice.
-- Domain rule violations render `error/400`.
+- Malformed or unreadable request input renders `error/400`.
 - Scope is mandatory: `spring.mvc.problemdetails.enabled` is on, so an unscoped `@RestControllerAdvice` would
-  return JSON to a browser.
+  return JSON to a browser. Page and REST controllers share `controller`, so scope with `assignableTypes`,
+  not `basePackages`.
 
 ## Static assets
 
@@ -161,12 +162,13 @@ public final class PageExceptionHandler {
 
 ## Testing
 
-Use `@WebMvcTest` with `@MockitoBean` inbound ports. `@WebMvcTest` includes Thymeleaf auto-configuration, so
+Use `@WebMvcTest` with `@MockitoBean` for services. `@WebMvcTest` includes Thymeleaf auto-configuration, so
 view names resolve without a running server.
 
 - `GET /projects` → `200`, view `projects`, model has the project list.
 - `POST /projects` → `3xx` with `redirectedUrl("/projects")`.
-- Invalid `POST /projects` → `200`, view `projects`, `model().attributeHasFieldErrors("createProjectForm", "name")`.
+- Invalid `POST /projects` → `200`, view `projects`,
+  `model().attributeHasFieldErrors("createProjectForm", "name")`.
 - `GET /projects/{p}/board` → `200`, view `board`, four columns in model.
 - `POST /projects/{p}/tasks` → `3xx` to the board.
 - Unknown project → `404`, view `error/404`.

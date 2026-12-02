@@ -57,16 +57,17 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 ./gradlew bootRun
 ```
 
-- UI: <http://localhost:8080/projects> (404 until the web adapter exists).
+- UI: <http://localhost:8080/projects> (404 until the page controllers exist).
 - Project board: `http://localhost:8080/projects/{projectId}/board`.
-- API base: <http://localhost:8080/api/projects> (404 until the REST adapter exists).
+- API base: <http://localhost:8080/api/projects> (404 until the REST controllers exist).
 - Board JSON: `http://localhost:8080/api/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
 - Hikari connects to `kanban_db`; Flyway applies `V1` (`projects` + `tasks`) on startup.
+- Architecture: `docs/architecture/README.md`; schema diagram: `docs/architecture/ERD.md`.
 
 ## Manual smoke test
 
-After Phase 5/6, with the app running.
+After Phases 6/7, with the app running.
 
 ### Pages
 
@@ -158,14 +159,25 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 
 ```
 src/main/java/com/example/kanban
+├── KanbanBoardApplication
+├── config                       # Clock bean, wiring
+├── controller                   # @Controller pages + @RestController /api + advices
+├── dto                          # request/response records and page forms
+├── exception                    # ProjectNotFoundException, TaskNotFoundException
+├── model                        # Project, Task, Priority, WorkflowState
+├── repository                   # Spring Data repositories + JPQL
+└── service                      # ProjectService, TaskService
 src/main/resources
 ├── application.yaml
-├── db/migration                   # Flyway (V1: projects + tasks)
+├── db/migration                 # Flyway (V1: projects + tasks)
 ├── static                       # css, js, vendored Bootstrap
 └── templates                    # projects.html, board.html, fragments, error
 src/test/java/com/example/kanban
-src/test/resources                # application-test.yaml (kanban_test)
+src/test/resources              # application-test.yaml (kanban_test)
 ```
+
+Each layer package keeps a `package-info.java`. Production code uses constructor injection only; do not add
+`@Autowired` in `src/main` (ADR-0013).
 
 ## Troubleshooting
 
@@ -178,13 +190,14 @@ src/test/resources                # application-test.yaml (kanban_test)
 | `Schema-validation: missing table "tasks"` | Entity added before V1, or the migration never ran | Check `flyway_schema_history`; do not add entities before the migration |
 | Flyway checksum mismatch | An applied migration was edited | Revert it; add `V2__...` instead |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
-| Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the use case | Use `DeleteProjectUseCase`; never delete projects directly in SQL |
-| Tasks leak into another project | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the port and JPQL |
+| Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
+| Tasks leak into another project | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
 | `400` on `state` or `priority` | Value is not an enum name | Use `BACKLOG/IN_PROGRESS/REVIEW/DONE` or `LOW/MEDIUM/HIGH/URGENT` |
-| Response is HTML or a redirect on `/api` | A page controller is mapped under `/api`, or a view name is returned | Keep `adapter/in/rest` `@RestController` classes only; no `ModelAndView` |
-| API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Keep `@RestControllerAdvice(basePackages = "...adapter.in.rest")` and map every application exception |
-| Browser shows a JSON error for a page | `@RestControllerAdvice` is unscoped and captured a page controller | Scope it to `adapter.in.rest`; render `error/400`/`error/404` from the page advice |
+| Response is HTML or a redirect on `/api` | A page controller is mapped under `/api`, or a view name is returned | Keep `@RestController` classes on `/api`; no `ModelAndView` |
+| API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Scope `@RestControllerAdvice` with `assignableTypes` and map every application exception |
+| Browser shows a JSON error for a page | `@RestControllerAdvice` is unscoped and captured a page controller | Scope it with `assignableTypes`; render `error/400`/`error/404` from the page advice |
+| `@Autowired` appears in a service | Field/setter injection habit | Use constructor injection with `final` fields; the architecture guard fails otherwise |
 | `TemplateInputException` / template not found | View name and file disagree, or `templates/` is missing | View name is the path under `templates/` without `.html` |
 | Page changes not visible after restart | Thymeleaf cache on | Keep `spring.thymeleaf.cache: false` in dev |
 | `405` on a page form submit | Form method/action does not match the route | Page mutations are `POST`; check the `th:action` and `method` |

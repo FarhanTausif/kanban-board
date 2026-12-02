@@ -1,6 +1,6 @@
 # ADR-0001: Clean Architecture with inward dependencies
 
-- **Status:** accepted
+- **Status:** superseded by ADR-0012
 - **Date:** 2026-11-30
 - **Deciders:** project author
 
@@ -52,3 +52,9 @@ transactions, clocks, and configuration.
 - `scripts/verify-architecture.sh` checks forbidden imports.
 - ArchUnit test `ArchitectureTest` enforces package rules (added in Phase 2).
 - Review checklist in `.opencode/skills/clean-architecture/SKILL.md`.
+
+## Superseded
+
+Superseded on 2026-12-02 by [ADR-0012](ADR-0012-layered-architecture.md). The project moved to a standard
+Spring Boot Layered Architecture to reduce indirection and make Spring internals (component scanning,
+constructor injection, proxy-based transactions, MVC) the learning focus.

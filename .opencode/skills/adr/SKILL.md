@@ -35,19 +35,21 @@ Do **not** write one for naming, formatting, or a single class's internals.
 
 ## Existing records
 
-| ADR | Decision |
-| --- | --- |
-| 0001 | Clean Architecture with inward dependencies |
-| 0002 | Single Gradle module |
-| 0003 | Enum-based workflow states |
-| 0004 | Separate JPA entity and domain model |
-| 0005 | Transaction boundary via `TransactionTemplate` decorators |
-| 0006 | Local PostgreSQL test profile + tagged Testcontainers |
-| 0007 | Project owns an implicit board; tasks are project-scoped |
-| 0008 | Priority enum persisted as a string |
-| 0009 | Explicit application-level project deletion |
-| 0010 | JSON REST API replaces the server-rendered UI (superseded by 0011) |
-| 0011 | Thymeleaf UI plus JSON REST API over one core |
+| ADR | Decision | Status |
+| --- | --- | --- |
+| 0001 | Clean Architecture with inward dependencies | superseded by 0012 |
+| 0002 | Single Gradle module | accepted |
+| 0003 | Enum-based workflow states | accepted |
+| 0004 | Separate JPA entity and domain model | superseded by 0012 |
+| 0005 | Transaction boundary via `TransactionTemplate` decorators | superseded by 0012 |
+| 0006 | Local PostgreSQL test profile + tagged Testcontainers | accepted |
+| 0007 | Project owns an implicit board; tasks are project-scoped | accepted |
+| 0008 | Priority enum persisted as a string | accepted |
+| 0009 | Explicit application-level project deletion | accepted |
+| 0010 | JSON REST API replaces the server-rendered UI | superseded by 0011 |
+| 0011 | Thymeleaf UI plus JSON REST API over one service layer | accepted |
+| 0012 | Spring Boot Layered Architecture | accepted |
+| 0013 | Constructor injection only | accepted |
 
 ## Checklist
 

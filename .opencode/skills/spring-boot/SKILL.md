@@ -1,16 +1,31 @@
 ---
 name: Spring Boot 4 Wiring
-description: Spring Boot 4.0 conventions for this project - modular starters, explicit use-case wiring, transaction decorators, Thymeleaf pages, REST controllers, ProblemDetail errors, Clock/config beans, and MockMvc tests.
+description: Spring Boot 4.0 conventions for this project - layered packages, constructor injection, @Transactional services, Thymeleaf pages, REST controllers, ProblemDetail errors, Clock/config beans, and MockMvc tests.
 ---
 
 # Spring Boot 4 Wiring
+
+## Layered packages
+
+All code lives under `com.example.kanban`:
+
+| Package | Responsibility | Stereotype |
+| --- | --- | --- |
+| `model` | JPA entities (`Project`, `Task`) + enums (`WorkflowState`, `Priority`) | `@Entity` |
+| `repository` | Spring Data JPA repositories + JPQL queries | `@Repository` |
+| `service` | Business operations (`ProjectService`, `TaskService`) | `@Service` |
+| `dto` | Request/response records for controllers | plain records |
+| `controller` | `@Controller` (Thymeleaf pages) + `@RestController` (`/api` JSON) | `@Controller` / `@RestController` |
+| `config` | Spring beans: `Clock`, transaction setup | `@Configuration` |
+| `exception` | `ProjectNotFoundException`, `TaskNotFoundException` | plain exceptions |
 
 ## Versions and starters
 
 - Spring Boot 4.0.10, Java 25 toolchain, Gradle 9.9.2 wrapper.
 - Project starters: `spring-boot-starter-webmvc`, `spring-boot-starter-thymeleaf`,
   `spring-boot-starter-validation`, `spring-boot-starter-data-jpa`, `spring-boot-starter-flyway`.
-- The app has two inbound surfaces: Thymeleaf pages and a JSON REST API. Both use the same `webmvc` starter.
+- The app has two inbound surfaces: Thymeleaf pages (`@Controller`) and a JSON REST API (`@RestController`).
+  Both use the same `webmvc` starter; both live in `controller`.
 - Test slice starters (`*-test`) pull `spring-boot-starter-test` transitively (JUnit 5, AssertJ, Mockito,
   `mockito-junit-jupiter`). Do not add it again.
 - Do not use Boot 3 artifact names (`spring-boot-starter-web`, `org.testcontainers:postgresql`).
@@ -28,56 +43,85 @@ description: Spring Boot 4.0 conventions for this project - modular starters, ex
   `spring.mvc.problemdetails.enabled: true`.
 - Java 25 toolchain; no preview features.
 
-## Composition root
+## Dependency injection
 
-All bean wiring lives in `infrastructure/config`, with `@Configuration(proxyBeanMethods = false)`.
+**Constructor injection only. Do not use `@Autowired`** on fields or constructors. Spring autowires a single
+constructor by default:
+
+```java
+@Service
+public class ProjectService {
+
+    private final ProjectRepository projectRepository;
+    private final TaskRepository taskRepository;
+    private final Clock clock;
+
+    public ProjectService(ProjectRepository projectRepository,
+                          TaskRepository taskRepository,
+                          Clock clock) {
+        this.projectRepository = projectRepository;
+        this.taskRepository = taskRepository;
+        this.clock = clock;
+    }
+}
+```
+
+- `@Service`, `@Repository`, `@Controller`, `@RestController` are the only Spring stereotypes used.
+- No `@Component` on plain classes.
+- Services, repositories, and controllers are all discovered by component scanning from
+  `KanbanBoardApplication` (`@SpringBootApplication`).
+- No `@Configuration` classes are needed unless you define non-component beans (e.g. `Clock`).
+- **No `@Autowired` in `src/main`.** Test classes may use `@Autowired` for framework fixtures such as
+  `MockMvc`, or constructor injection with `@TestConstructor`; tests are not production wiring.
+
+## How Spring wires this app
+
+Use this project to learn the mechanism, not just the annotations:
+
+1. **Bootstrap.** `@SpringBootApplication` combines `@Configuration`, `@EnableAutoConfiguration`, and
+   `@ComponentScan`. The scan starts at `com.example.kanban`, so every class in the seven layer packages is a
+   candidate.
+2. **Bean definition.** `@Service`, `@Repository`, `@Controller`, and `@RestController` are specializations of
+   `@Component`. Spring registers one singleton bean per class by default.
+3. **Constructor resolution.** With one constructor, Spring injects it without `@Autowired`. Dependencies are
+   resolved by type; a missing or ambiguous bean fails at startup, not at first use.
+4. **Proxy advice.** `@Transactional` is applied by a proxy around the bean. Calls that enter the bean from
+   another bean go through the proxy; `this.method()` inside the same class does not. Keep public service
+   methods as the transaction entry points.
+5. **Repository proxies.** Spring Data creates the `ProjectRepository`/`TaskRepository` implementations at
+   runtime from the interfaces and JPQL. There is no handwritten DAO class.
+6. **MVC dispatch.** `DispatcherServlet` maps the request to a handler method. `@Controller` returns a view
+   name resolved by Thymeleaf; `@RestController` writes the returned object as JSON. `@ControllerAdvice` and
+   `@RestControllerAdvice` participate in exception resolution, which is why their scope matters.
+7. **Stateless singletons.** Services must not keep request state in fields. Per-request data travels through
+   method parameters and DTOs.
+
+## `Clock` bean
+
+If no `@Configuration` class exists, define one:
 
 ```java
 @Configuration(proxyBeanMethods = false)
-public class UseCaseConfig {
+public class AppConfig {
 
-    @Bean CreateProjectUseCase createProjectUseCase(ProjectRepository projects, Clock clock) {
-        return new TransactionalCreateProjectUseCase(transactionTemplate(), new CreateProjectService(projects, clock));
-    }
-
-    @Bean CreateTaskUseCase createTaskUseCase(ProjectRepository projects, TaskRepository tasks, Clock clock) {
-        return new TransactionalCreateTaskUseCase(transactionTemplate(),
-                new CreateTaskService(projects, tasks, clock));
-    }
-
-    @Bean GetBoardUseCase getBoardUseCase(ProjectRepository projects, TaskRepository tasks) {
-        var tx = transactionTemplate();
-        tx.setReadOnly(true);
-        return new TransactionalGetBoardUseCase(tx, new GetBoardService(projects, tasks));
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
     }
 }
 ```
 
-Rules:
+## Transactions
 
-- Services have no `@Service`, `@Component`, or `@Transactional`.
-- One `@Bean` per use case; write use cases get a transaction decorator; read use cases get a read-only one.
-- `@Controller`, `@RestController`, and `@Repository` annotations are allowed **only** in adapters.
-- `DeleteProjectUseCase` gets a write transaction: tasks are deleted before the project.
+`@Transactional` on service methods:
 
-`Clock` bean:
-
-```java
-@Bean
-Clock clock() {
-    return Clock.systemUTC();
-}
-```
-
-## Transaction boundaries
-
-- One transaction per use-case execution.
-- Write: load → mutate domain → save, inside `execute`/`executeWithoutResult`.
-- Read: `readOnly = true`; map entities to views inside the transaction, never rely on Open-Session-In-View.
-- Project deletion: one transaction for `deleteByProjectId` + `deleteById`.
-- Do not put `@Transactional` on controllers or manually constructed services.
-- Validate commands before entering the transaction where possible.
-- Avoid nested transaction decorators.
+- Write transactions (mutations): `@Transactional` (default `readOnly = false`).
+- Read transactions (queries): `@Transactional(readOnly = true)`.
+- Project deletion: one `@Transactional` method that deletes tasks first, then the project.
+- Never put `@Transactional` on controllers.
+- Map entities to DTOs inside the transaction, never rely on Open-Session-In-View.
+- Services accept request DTOs and return response DTOs; entities never leave the service layer.
+- Page form records and API request records stay separate even when their fields match.
 
 ## Configuration
 
@@ -96,69 +140,60 @@ Profiles:
 - Add `spring.jpa.properties.hibernate.jdbc.time_zone: UTC` when persistence tests exist.
 - Do not invent production profiles yet.
 
-## Web layer
+## Web layer (`controller`)
 
-Two controllers in `adapter/in/web`:
+Two controller styles in the same `controller` package:
 
-| Controller | Routes |
-| --- | --- |
-| `ProjectPageController` | `GET /`, `GET/POST /projects`, `POST /projects/{p}`, `POST /projects/{p}/delete` |
-| `BoardPageController` | `GET /projects/{p}/board`, `POST /projects/{p}/tasks`, `POST .../{t}`, `POST .../{t}/state`, `POST .../{t}/delete` |
+| Controller style | Responsibility | Routes |
+| --- | --- | --- |
+| `@Controller` | Thymeleaf pages (POST-redirect-GET) | `GET /`, `GET/POST /projects`, `POST /projects/{p}/delete`, `GET/POST /projects/{p}/board`, `POST /projects/{p}/tasks/{t}/state`, etc. |
+| `@RestController` | JSON REST API under `/api` | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/{p}`, `GET /api/projects/{p}/board`, `GET/POST /api/projects/{p}/tasks`, `GET/PUT/DELETE /api/projects/{p}/tasks/{t}`, `PUT .../{t}/state` |
 
-Conventions:
+Conventions for `@Controller` (pages):
 
-- `@Controller` + view names; never `@RestController` here and never `@ResponseBody`.
+- View names; never `@RestController` here and never `@ResponseBody`.
 - `@Valid @ModelAttribute` plus `BindingResult`; on errors re-render the same view with the modal flag set.
-- Bank form objects in the model before rendering, or `th:object` fails after a validation error.
+- Bind form objects in the model before rendering, or `th:object` fails after a validation error.
 - Success returns `"redirect:/..."`. Use `RedirectAttributes` for flash messages.
 - No `PUT`/`DELETE` page routes: browsers cannot submit them without JavaScript.
 - Page advice is scoped with `@ControllerAdvice(assignableTypes = ...)`; it returns view names, never
   `ProblemDetail`.
-- No repository, `EntityManager`, `RestMapper`, or `adapter.in.rest` import.
+- Import services and DTOs only; never repositories or JPA entities.
 
-## REST layer
+Conventions for `@RestController` (API):
 
-Three controllers, all in `adapter/in/rest`:
-
-| Controller | Routes |
-| --- | --- |
-| `ProjectController` | `GET/POST /api/projects`, `GET/PUT/DELETE /api/projects/{p}` |
-| `BoardController` | `GET /api/projects/{p}/board` |
-| `TaskController` | `GET/POST /api/projects/{p}/tasks`, `GET/PUT/DELETE /api/projects/{p}/tasks/{t}`, `PUT .../{t}/state` |
-
-Conventions:
-
-- Constructor-inject inbound ports only.
+- Constructor-inject services only.
 - `@RestController` + `@RequestMapping`; no `@Controller`, no view names, no `ModelAndView`.
 - `@Valid @RequestBody` for request DTOs; `BindingResult` only when you need custom handling.
 - Create: `ResponseEntity.created(URI.create(...)).body(new CreatedResponse(id))` → `201` + `Location`.
 - Update/move: return `200` with the updated response DTO.
 - Delete: `ResponseEntity.noContent().build()` → `204`.
-- Unknown project/task: the scoped `@RestControllerAdvice` maps `ProjectNotFoundException` /
-  `TaskNotFoundException` → 404 `ProblemDetail`. `InvalidProjectException` / `InvalidTaskException` and
-  validation failures → 400.
+- Unknown project/task: the scoped `@RestControllerAdvice` maps exceptions → 404 `ProblemDetail`.
 - Cross-project task access is the same 404 as a missing task. Never return a distinct "wrong project" message.
-- No `@RestController` returning entities; map views to response DTOs in `RestMapper`.
+- No controller returns or receives entities; services return response DTOs and accept request DTOs.
 - No CSRF, cookies, sessions, or CORS in the MVP.
 - Project delete confirmation is a client concern; the API exposes task counts.
 
 ## Error handling
 
-Two advices, each scoped to its own surface:
+Two advices, each scoped to its own surface. Page and REST controllers share the `controller` package, so
+scope with `assignableTypes`; `basePackages` cannot distinguish them:
 
 ```java
-@RestControllerAdvice(basePackages = "com.example.kanban.adapter.in.rest")
-public final class RestExceptionHandler { /* ProblemDetail */ }
+@RestControllerAdvice(assignableTypes = {
+        ProjectController.class, TaskController.class, BoardController.class})
+public final class RestExceptionHandler { /* ProblemDetail for /api */ }
 
 @ControllerAdvice(assignableTypes = {ProjectPageController.class, BoardPageController.class})
 public final class PageExceptionHandler { /* returns "error/404", "error/400" */ }
 ```
 
-An unscoped `@RestControllerAdvice` would answer a browser request with `application/problem+json`; the
-`basePackages`/`assignableTypes` scoping is mandatory.
+Both advices live in `controller` but are scoped so a browser never receives `application/problem+json` and an
+API client never receives an HTML error page. The `assignableTypes` scoping is mandatory.
 
 ```java
-@RestControllerAdvice(basePackages = "com.example.kanban.adapter.in.rest")
+@RestControllerAdvice(assignableTypes = {
+        ProjectController.class, TaskController.class, BoardController.class})
 public final class RestExceptionHandler {
 
     @ExceptionHandler(TaskNotFoundException.class)
@@ -189,10 +224,10 @@ public final class RestExceptionHandler {
 
 ## Testing the wiring
 
-- `@WebMvcTest(ProjectController.class)` with `@MockitoBean` for inbound ports: list JSON, create `201` +
-  `Location`, update `200`, delete `204`, validation `400`.
-- `@WebMvcTest(ProjectPageController.class)` with `@MockitoBean` inbound ports: view name, model attributes,
-  and `redirectedUrl(...)`; `@WebMvcTest` includes Thymeleaf auto-configuration.
+- `@WebMvcTest` with `@MockitoBean` for services: list JSON, create `201` + `Location`, update `200`,
+  delete `204`, validation `400`.
+- `@WebMvcTest` for page controllers: view name, model attributes, and `redirectedUrl(...)`; includes
+  Thymeleaf auto-configuration.
 - Assert `content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)` and
   `MediaType.APPLICATION_PROBLEM_JSON` for errors.
 - `@SpringBootTest` + `MockMvc` with the `test` profile for the full path.
@@ -204,16 +239,14 @@ public final class RestExceptionHandler {
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `Schema-validation: missing table "projects"` | Entity before V1 | Add/apply the migration first |
-| `No qualifying bean of type Clock` | Missing bean | Add it to infrastructure config |
-| Transaction not applied | `@Transactional` on a manually constructed service | Use the `TransactionTemplate` decorator |
-| Task updated through another project | Unscoped port lookup | Use `findByProjectIdAndId` and return 404 |
-| `LazyInitializationException` during JSON mapping | Entity crossing the transaction boundary | Map to a view inside the use case |
-| Delete project fails with FK violation | Tasks deleted after the project or outside the transaction | Delete tasks first in one transaction |
-| `@MockBean` compile error | Boot 4 rename | Use `@MockitoBean` |
+| `No qualifying bean of type Clock` | Missing bean | Add it to config |
+| Transaction not applied | `@Transactional` missing on service method | Add `@Transactional` to the service method |
+| Task updated through another project | Unscoped repository lookup | Use `findByProjectIdAndId` and return 404 |
+| `LazyInitializationException` during JSON mapping | Entity crossing the transaction boundary | Map to a DTO inside the service method |
+| Delete project fails with FK violation | Tasks deleted after the project or outside the transaction | Delete tasks first in one `@Transactional` method |
 | `415 Unsupported Media Type` | Missing `Content-Type` | Send `application/json` |
-| Response is HTML or a redirect on `/api` | A page controller is mapped under `/api` | Keep `@Controller` in `adapter.in.web`, `@RestController` in `adapter.in.rest` |
-| Browser receives JSON errors | Unscoped `@RestControllerAdvice` | Scope it with `basePackages`; render error views from the page advice |
+| Response is HTML or a redirect on `/api` | A `@Controller` is mapped under `/api` | Keep `@Controller` for pages, `@RestController` for `/api` |
+| Browser receives JSON errors | Unscoped `@RestControllerAdvice` | Scope it with `assignableTypes`; render error views from the page advice |
 | `TemplateInputException` | View name does not match a template path | Return `templates`-relative names without `.html` |
 | Thymeleaf changes need a restart | Template cache on | Keep `spring.thymeleaf.cache: false` |
 | `th:object` binding failure | Form object missing from the model | Add it before rendering, including on validation errors |
-| Error body is the default JSON map | No `ProblemDetail` handler | Add `@RestControllerAdvice` and enable problem details |
