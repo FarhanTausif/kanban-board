@@ -77,3 +77,10 @@ receives an HTML error page.
 - Tests cover page rendering and redirects separately from JSON status codes and `ProblemDetail`.
 - Reviewers reject controllers that reach repositories, mix view names with `@ResponseBody`, or share DTOs
   between the two adapters.
+
+## Implementation note (2026-12-02)
+
+The decision is unchanged after [ADR-0012](ADR-0012-layered-architecture.md). Package names are now
+`controller` for both surfaces (`@Controller` and `@RestController`); there are no `adapter/in/*` packages.
+Because both controller styles share one package, each advice is scoped with `assignableTypes` rather than
+`basePackages`.

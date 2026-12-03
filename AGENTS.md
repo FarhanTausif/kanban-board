@@ -1,8 +1,8 @@
 # Kanban Board — Agent Guide
 
 Multi-project Kanban board with a server-rendered Thymeleaf UI and a JSON REST API: every project has its own
-board with four workflow states (Backlog, In Progress, Review, Done). Built as a Clean Architecture / Ports &
-Adapters exercise.
+board with four workflow states (Backlog, In Progress, Review, Done). Built as a Spring Boot Layered
+Architecture application.
 
 **Stack:** Java 25 LTS · Spring Boot 4.0.10 · Gradle 9.9.2 · PostgreSQL 18 · Spring Data JPA / Hibernate 7 ·
 JPQL · Flyway · Spring MVC (Thymeleaf + REST/JSON) · Bootstrap 5 · RFC 9457 `ProblemDetail` · JUnit 5 ·
@@ -10,8 +10,18 @@ Mockito · Testcontainers (optional, Docker required).
 
 ## Status
 
-Phases 0 (environment) and 1 (foundation) are verified. Phase 2 (domain) is next. Read `PLAN.md` before starting
-any implementation work, then the skill for the area you are touching.
+| Phase | State | Notes |
+| --- | --- | --- |
+| 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
+| 1 — Foundation | ✅ done | Build, datasource, layered package skeleton, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, `.env.example` verified |
+| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 users + ownership groundwork, architecture guard, docs and skills aligned; no application code |
+| 3 — Model | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities + enums, invariants, constraints |
+| 4 — Repository | ⬜ not started | Spring Data repositories, JPQL queries, scoped lookups, repository tests |
+| 5 — Service | ⬜ not started | `ProjectService`, `TaskService`, DTOs, exceptions, service tests |
+| 6 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
+| 7 — REST API | ⬜ not started | JSON `@RestController` classes, DTOs, scoped `@RestControllerAdvice` |
+| 8 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
+| 9 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
 ## Commands
 
@@ -25,102 +35,144 @@ any implementation work, then the skill for the area you are touching.
 | Testcontainers tests (Docker) | `./gradlew integrationTest` |
 
 There is no Docker/Podman on this machine right now. Testcontainers tests are tagged `testcontainers` and are
-excluded from `./gradlew test`; see `.opencode/skills/testing/SKILL.md`.
+excluded from `./gradlew test`.
 
-## Architecture law
+## Architecture law (Layered)
 
-Dependencies point inward:
+Spring Boot layered packages under `com.example.kanban`:
 
 ```
-adapter/in/web ──┐
-                 ├─> application (ports + services) ─> domain
-adapter/in/rest ─┤              ^
-adapter/out ─────┘              │
-infrastructure/config ──────────┘  (wiring only)
+controller ──> service ──> repository ──> model ──> database
+     │             │            │
+     └──> dto <────┘            └──> model
+config ──> wiring for every layer (Clock, etc.)
+exception <── thrown by services, mapped by controllers
 ```
 
-1. Controllers never access repositories, JPA entities, or `EntityManager`.
-2. Application services never import JPA, Spring Data, Jackson, Thymeleaf, or adapter classes.
-3. Domain objects never contain framework annotations (`@Entity`, `@Component`, `@Transactional`, ...).
-4. DTOs never become domain entities; mapping stays in adapters.
-5. Persistence mapping happens only in `adapter/out/persistence`.
-6. Every business operation has a named use case with an input port.
-7. All database access goes through application-defined output ports.
+`controller`, `service`, `repository`, `model`, `dto`, `exception`, and `config` are the only layers.
+The board is a projection of a project's tasks; there is no `board` table or entity.
+
+Dependencies point inward. Forbidden cells are marked:
+
+| From \ To | Model | Repository | Service | DTO | Exception | Controller | Config |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Model | — | forbidden | forbidden | forbidden | forbidden | forbidden | forbidden |
+| Repository | allowed | — | forbidden | forbidden | forbidden | forbidden | forbidden |
+| Service | allowed | allowed | — | allowed | allowed | forbidden | forbidden |
+| DTO | allowed (enums) | forbidden | forbidden | — | forbidden | forbidden | forbidden |
+| Exception | forbidden | forbidden | forbidden | forbidden | — | forbidden | forbidden |
+| Controller | allowed (enums) | forbidden | allowed | allowed | allowed | — | forbidden |
+| Config | allowed | allowed | allowed | allowed | allowed | allowed | — |
+
+Rules:
+
+1. Controllers never call repositories directly; they go through services.
+2. Services never import Spring MVC, Jackson, Thymeleaf, or controller classes.
+3. Model (JPA entities) never contain Spring MVC/Thymeleaf annotations; only JPA/Jakarta annotations.
+4. DTOs never become entities. Services map entities ↔ DTOs; entities never leave the service layer.
+5. Persistence mapping happens only in `repository` and `model`.
+6. Every business operation is a service method; controllers delegate to services.
+7. All database access goes through Spring Data repositories.
 8. Source dependencies must point inward; `scripts/verify-architecture.sh` enforces the mechanical part.
-9. Every task belongs to exactly one project; task access is project-scoped, never global.
-10. A task from another project is reported as missing (404), never fetched or modified.
-11. Positions are scoped to `(project, state)`; priority never participates in ordering.
-12. `adapter/in/web` and `adapter/in/rest` never import each other; both depend on inbound ports only.
-
-Layer map and dependency matrix: `docs/architecture/README.md`. Decisions: `docs/architecture/ADR-*.md`.
+9. Every project belongs to exactly one user (`projects.owner_id`); a user may own zero or many projects.
+   Tasks inherit ownership through their project and have no `owner_id`.
+10. Every task belongs to exactly one project; task access is project-scoped, never global.
+11. A task from another project is reported as missing (404), never fetched or modified.
+12. Positions are scoped to `(project, state)`; priority never participates in ordering.
+13. Page controllers and REST controllers live in the same `controller` package; they share services and DTOs
+    but never import each other. Error advices are scoped with `assignableTypes`, not `basePackages`, because
+    both controller styles share the package.
 
 ## Non-negotiables
 
 - **Base package:** `com.example.kanban`.
-- **Domain is plain Java.** No Spring, Jakarta, Jackson, Thymeleaf, or Hibernate imports. No Lombok anywhere;
-  use records for commands/DTOs and explicit code for domain classes.
-- **Application services have no Spring annotations.** Wire them explicitly in
-  `infrastructure/config/UseCaseConfig`.
-- **Transactions:** wrap use cases with a `TransactionTemplate` decorator in infrastructure; do not put
-  `@Transactional` on services.
+- **Layered packages:** `config`, `controller`, `dto`, `exception`, `model`, `repository`, `service`.
+  Each package keeps its `package-info.java`.
+- **Model (JPA entities):** `@Entity`, `@Table`, `@Id`, `@Column`, `@Enumerated(EnumType.STRING)` are allowed
+  only in `model`. Entities contain no business logic; they are data carriers.
+- **No Lombok anywhere;** use records for DTOs and explicit code for entity classes.
+- **Services:** `@Service` with constructor injection. **Do not use `@Autowired` in `src/main`** on fields,
+  setters, or constructors — rely on Spring's constructor-based dependency injection (a single constructor is
+  autowired by default). Test classes may use `@Autowired` only for MockMvc, or constructor injection with
+  `@TestConstructor`.
+- **Transactions:** `@Transactional` on service methods (write transactions for mutations, read-only for
+  queries). No `TransactionTemplate` decorators, no transactions on controllers.
+- **DTO boundary:** services accept request DTOs and return response DTOs. Controllers never import or return
+  JPA entities; page model attributes and JSON bodies contain DTOs only.
 - **Schema:** Flyway only. `ddl-auto: validate`; never `create`, `create-drop`, or `update`. Never edit an
   applied migration — add a new one.
-- **IDs:** UUIDs generated by the domain (`UUID.randomUUID()`), not by the database.
-- **Time:** inject `java.time.Clock` into application services and pass `Instant` into domain methods.
+- **Users:** the `users` table exists in V2 as Spring Security groundwork (ADR-0014). Do not add Spring
+  Security, login, or user CRUD without a superseding ADR; the MVP stays single-user. Never store plaintext
+  passwords; `password_hash` holds encoded values only.
+- **Ownership:** every project has exactly one owner via `projects.owner_id` (V3, ADR-0015); a user may own
+  zero or many projects. Tasks inherit ownership through their project and get no `owner_id`. Owner-scoped
+  queries and cross-owner 404 behavior are security-phase work; never take `owner_id` from a request DTO.
+- **IDs:** UUIDs generated in the service layer (`UUID.randomUUID()`), not by the database.
+- **Time:** inject `java.time.Clock` into services; use `clock.instant()` where a timestamp is needed.
 - **States:** persisted as enum names (`EnumType.STRING`), never ordinals. The DB `CHECK` constraint and the
   enum must change together.
 - **Projects own boards.** One implicit board per project; there is no board table or board entity.
-- **Scoping:** every task operation takes a `projectId`; scoped ports/routes only. Cross-project access is 404.
+- **Scoping:** every task operation takes a `projectId`; scoped repository methods only. Cross-project access
+  is 404.
 - **Priority:** required enum `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, persisted as a string. Never use it
   for ordering or filtering in the MVP.
-- **Project deletion:** explicit application-level cascade (tasks first, then project) in one transaction;
-  the FK is `ON DELETE RESTRICT`; the UI confirms with the task count, and the API exposes it on the list.
+- **Project deletion:** explicit application-level cascade (tasks first, then project) in one `@Transactional`
+  service method; the FK is `ON DELETE RESTRICT`; the UI confirms with the task count, and the API exposes it
+  on the list.
 - **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. Reordering is
   post-MVP.
-- **Inbound adapters:** two surfaces over one core. `adapter/in/web` (`@Controller`) renders Thymeleaf pages;
-  `adapter/in/rest` (`@RestController`) serves JSON under `/api`. Both inject inbound ports only and never
-  import each other.
+- **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages; `@RestController` serves
+  JSON under `/api`. Both call services only.
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
   content, no business rules in templates.
 - **API:** resource-oriented paths under `/api`; no verbs in paths; task resources always nest under their
   project.
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
   validation, `404` for missing or cross-project resources, `415` for an unsupported media type.
-- **Errors:** two package-scoped advices. `@ControllerAdvice` over the page controllers renders error views;
-  `@RestControllerAdvice` over `adapter/in/rest` returns RFC 9457 `ProblemDetail`. Neither leaks stack traces
-  or SQL.
-- **Validation:** `@Valid` form and request DTOs; map DTOs to commands in the adapter; map views to page models
-  in the web adapter and to response DTOs in the REST adapter.
-- **Secrets:** credentials come from `KANBAN_DB_USERNAME` / `KANBAN_DB_PASSWORD`. Never commit `.env`.
+- **Errors:** two advices in `controller`, each scoped with `assignableTypes`: the page advice renders
+  `error/400`/`error/404`, the REST advice returns RFC 9457 `ProblemDetail`. Neither leaks stack traces or SQL.
+- **Validation:** `@Valid` form and request DTOs. The service maps request DTOs to entities and entities to
+  response DTOs; controllers map HTTP input to DTOs and DTOs to page models.
 
-## Working agreement
+## Learning goals (Spring internals)
 
-1. Read `PLAN.md`; confirm the current phase.
-2. Read the skill(s) for the area; follow their checklists.
-3. Write tests for the layer before or with the implementation.
-4. Run the phase gate: `./gradlew check`, `scripts/verify-architecture.sh`, and any phase-specific check.
-5. Update the status table in `PLAN.md` only after the gate passes.
-6. Do not start the next phase in the same change set.
+This project is also a Spring learning vehicle. Prefer explicit, idiomatic Spring over magic:
 
-## Commits and pushes
-
-- **Never commit unless the user explicitly asks in that turn.** Finishing work is not permission to commit.
-- When asked to commit, stage only the intended change set and split it into logical commits, following the
-  recent history: conventional subject (`type(scope): summary`) plus a short bullet body.
-- Do not amend, rebase, or force-push shared history.
-- **Never push.** The user reviews and pushes; the agent's job ends at the local commit.
+- **Constructor injection.** Dependencies are `private final`, set once in the constructor, and easy to pass
+  as mocks in unit tests. With one constructor, Spring injects it without `@Autowired`.
+- **Component scanning.** `@SpringBootApplication` enables it; `@Service`, `@Repository`, `@Controller`, and
+  `@RestController` become beans. Plain classes do not.
+- **Proxy-based transactions.** `@Transactional` works when the call enters the bean from outside. A
+  self-invocation (`this.otherMethod()`) bypasses the proxy; keep public service methods as transaction entry
+  points.
+- **MVC handler mapping.** `DispatcherServlet` maps requests to controller methods. `@Controller` returns view
+  names; `@RestController` writes JSON. Advice scoping decides which error representation wins.
+- **Singleton, stateless services.** Request state belongs in DTOs and form objects, never in service fields.
 
 ## Out of scope for the MVP
 
-Authentication/users, multiple boards per project, per-board workflow states, drag-and-drop, priority
-ordering/filtering, due dates, labels, comments, activity history, notifications, API versioning, pagination,
-CORS, project name uniqueness, archiving, soft delete. Design so they can be added, but do not build them.
+Authentication/authorization enforcement, user management, and owner-scoped queries/cross-owner 404 behavior
+(the `users` table and `projects.owner_id` are groundwork), multiple boards per project, per-board workflow
+states, drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history,
+notifications, API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so
+they can be added, but do not build them.
 
 ## Harness
 
 - Plan: `PLAN.md` at the repository root (roadmap, status, decisions, DoD).
-- Skills: `.opencode/skills/<id>/SKILL.md` (clean-architecture, project-board, spring-boot, persistence,
-  thymeleaf, rest-api, testing, adr).
-- Commands: `/phase`, `/verify`, `/adr`.
+- Architecture: `docs/architecture/README.md`; decisions in `docs/architecture/ADR-*.md`; ERD in
+  `docs/architecture/ERD.md`.
+- Skills: `.opencode/skills/<id>/SKILL.md` (layered-architecture, spring-boot, persistence, thymeleaf,
+  rest-api, testing, project-board, adr).
+- Commands: `/phase <n>`, `/verify`, `/adr`.
 - Read-only subagents: `architect`, `reviewer`.
 - Layout notes: `.opencode/README.md`.
+
+## Working agreement
+
+1. Read this plan; pick one phase; read the layer skill.
+2. Write tests with the code, never later.
+3. Run the gate; do not start the next phase in the same change set.
+4. Update the status table only after the gate passes.
+5. If code and plan disagree, stop and record the decision in an ADR.
+6. Keep this file, `PLAN.md`, and the skills consistent; stale instructions are bugs.

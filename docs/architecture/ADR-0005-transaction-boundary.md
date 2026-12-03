@@ -1,6 +1,6 @@
 # ADR-0005: Transaction boundary via decorators
 
-- **Status:** accepted
+- **Status:** superseded by ADR-0012
 - **Date:** 2026-11-30
 - **Deciders:** project author
 
@@ -50,3 +50,8 @@ are created as beans in `UseCaseConfig`. Read use cases use a read-only `Transac
 - No `@Transactional` in `domain` or `application` (grep guard).
 - `UseCaseConfig` is the only place that constructs services.
 - Review checklist in `.opencode/skills/clean-architecture/SKILL.md`.
+
+## Superseded
+
+Superseded on 2026-12-02 by [ADR-0012](ADR-0012-layered-architecture.md). Transactions are now declared with
+`@Transactional` on service methods; there are no `TransactionTemplate` decorators.

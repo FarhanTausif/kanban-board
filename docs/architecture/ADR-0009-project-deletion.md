@@ -53,3 +53,8 @@ The UI dialog and the API project list expose the task count so a person or clie
 - `DeleteProjectService` calls `deleteByProjectId` before `deleteById`.
 - The decorator wraps the use case in one write transaction.
 - Tests assert order, rollback, and FK rejection for direct deletes.
+
+## Implementation note (2026-12-02)
+
+The decision is unchanged after [ADR-0012](ADR-0012-layered-architecture.md). In the layered code the cascade
+lives in `ProjectService.deleteProject` (`@Transactional`); there is no use-case interface or decorator.

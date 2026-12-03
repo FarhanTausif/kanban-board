@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 #
-# Mechanical guard for the dependency rule. Complements the ArchUnit test.
+# Mechanical guard for the layered dependency rule. Complements manual review.
 # Exits 1 on violations, 2 if the source layout cannot be found.
 #
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAIN_SRC="$ROOT/src/main/java"
+RESOURCES="$ROOT/src/main/resources"
+TEMPLATES="$RESOURCES/templates"
 
 if [[ ! -d "$MAIN_SRC" ]]; then
     echo "FAIL: $MAIN_SRC does not exist" >&2
@@ -22,11 +24,13 @@ fi
 BASE_PKG="${BASE#"$MAIN_SRC"/}"
 BASE_PKG="${BASE_PKG//\//.}"
 
-DOMAIN="$BASE/domain"
-APPLICATION="$BASE/application"
-WEB="$BASE/adapter/in/web"
-REST="$BASE/adapter/in/rest"
-PERSISTENCE="$BASE/adapter/out/persistence"
+MODEL="$BASE/model"
+REPOSITORY="$BASE/repository"
+SERVICE="$BASE/service"
+CONTROLLER="$BASE/controller"
+CONFIG="$BASE/config"
+DTO="$BASE/dto"
+EXCEPTION="$BASE/exception"
 
 fail=0
 
@@ -46,74 +50,126 @@ report() {
 echo "Checking ${BASE#"$ROOT"/} (base package ${BASE_PKG})"
 echo
 
-# 1. Domain must be plain Java.
-report "domain imports framework/outer code" \
-    "^[[:space:]]*import[[:space:]]+(org\.springframework|org\.thymeleaf|jakarta\.|com\.fasterxml|org\.hibernate|org\.flywaydb|org\.slf4j|${BASE_PKG}\.(application|adapter|infrastructure))" \
-    "$DOMAIN"
+# 1. Model must be plain JPA + JDK only.
+report "model imports framework/web/layer code" \
+    "^[[:space:]]*import[[:space:]]+(org\\.springframework|org\\.thymeleaf|jakarta\\.servlet|com\\.fasterxml|org\\.flywaydb|org\\.slf4j|${BASE_PKG}\\.(controller|service|repository|dto|exception|config))" \
+    "$MODEL"
 
-report "domain uses framework annotations" \
-    "@(Entity|Table|Id|Column|Transactional|Service|Component|Repository|Autowired|Configuration)\b" \
-    "$DOMAIN"
+report "model reads the wall clock (inject Clock, pass Instant instead)" \
+    "\\b(Instant|LocalDateTime|OffsetDateTime|ZonedDateTime)\\.now\\(\\)" \
+    "$MODEL"
 
-report "domain reads the wall clock (pass Instant/Clock instead)" \
-    "\b(Instant|LocalDateTime|OffsetDateTime|ZonedDateTime)\.now\(\)" \
-    "$DOMAIN"
+# 2. Repository must not see web, service, DTO, controller, or config.
+report "repository imports web/service/dto/controller/config" \
+    "^[[:space:]]*import[[:space:]]+(org\\.springframework\\.web|org\\.thymeleaf|com\\.fasterxml|${BASE_PKG}\\.(controller|service|dto|exception|config))" \
+    "$REPOSITORY"
 
-# 2. Application must not see frameworks, adapters, or infrastructure.
-report "application imports framework/outer code" \
-    "^[[:space:]]*import[[:space:]]+(org\.springframework|org\.thymeleaf|jakarta\.|com\.fasterxml|org\.hibernate|org\.flywaydb|org\.slf4j|${BASE_PKG}\.(adapter|infrastructure))" \
-    "$APPLICATION"
+# 3. Service must not see Spring MVC, Thymeleaf, Jackson, JPA, controller, or config.
+report "service imports framework/web code" \
+    "^[[:space:]]*import[[:space:]]+(org\\.springframework\\.web|org\\.thymeleaf|com\\.fasterxml|${BASE_PKG}\\.(controller|config))" \
+    "$SERVICE"
 
-report "application uses framework annotations" \
-    "@(Entity|Table|Id|Column|Transactional|Service|Component|Repository|Autowired|Configuration)\b" \
-    "$APPLICATION"
+report "service imports Jakarta Persistence (persistence mapping belongs to model/repository)" \
+    "^[[:space:]]*import[[:space:]]+jakarta\\.persistence" \
+    "$SERVICE"
 
-# 3. Inbound adapters must not reach into persistence or outbound ports.
-for dir in "$WEB" "$REST"; do
+# 4. DTOs stay framework-free and never reach another layer.
+report "dto imports Spring/Jackson/JPA/another layer" \
+    "^[[:space:]]*import[[:space:]]+(org\\.springframework|org\\.thymeleaf|com\\.fasterxml|jakarta\\.persistence|${BASE_PKG}\\.(service|repository|controller|exception|config))" \
+    "$DTO"
+
+# 5. Exceptions depend on the JDK only.
+report "exception imports framework or another layer" \
+    "^[[:space:]]*import[[:space:]]+(org\\.springframework|org\\.thymeleaf|com\\.fasterxml|jakarta\\.|${BASE_PKG}\\.(model|repository|service|dto|controller|config))" \
+    "$EXCEPTION"
+
+# 6. Controllers must go through services and must not see entities.
+report "controller imports repository directly" \
+    "^[[:space:]]*import[[:space:]]+${BASE_PKG}\\.repository" \
+    "$CONTROLLER"
+
+report "controller imports JPA entities/persistence" \
+    "^[[:space:]]*import[[:space:]]+(jakarta\\.persistence|${BASE_PKG}\\.model\\.(Project|Task))" \
+    "$CONTROLLER"
+
+report "controller imports Spring Data" \
+    "^[[:space:]]*import[[:space:]]+org\\.springframework\\.data" \
+    "$CONTROLLER"
+
+# 7. No @Autowired anywhere in production code (constructor injection only).
+for dir in "$MODEL" "$REPOSITORY" "$SERVICE" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION"; do
     [[ -d "$dir" ]] || continue
-    label="${dir#"$BASE"/}"
-    report "$label imports persistence internals" \
-        "^[[:space:]]*import[[:space:]]+(.*${BASE_PKG}\.adapter\.out\.persistence|jakarta\.persistence|org\.springframework\.data)" \
-        "$dir"
-
-    report "$label imports outbound ports (controllers use inbound ports only)" \
-        "^[[:space:]]*import[[:space:]]+.*\.application\.port\.out\." \
-        "$dir"
-done
-
-# 4. The two inbound adapters must not depend on each other.
-report "web adapter imports the REST adapter" \
-    "^[[:space:]]*import[[:space:]]+.*${BASE_PKG}\.adapter\.in\.rest" \
-    "$WEB"
-
-report "REST adapter imports the web adapter" \
-    "^[[:space:]]*import[[:space:]]+.*${BASE_PKG}\.adapter\.in\.web" \
-    "$REST"
-
-# 5. Persistence must not depend on an inbound adapter.
-report "persistence adapter imports the web adapter" \
-    "^[[:space:]]*import[[:space:]]+.*${BASE_PKG}\.adapter\.in\.web" \
-    "$PERSISTENCE"
-
-report "persistence adapter imports the REST adapter" \
-    "^[[:space:]]*import[[:space:]]+.*${BASE_PKG}\.adapter\.in\.rest" \
-    "$PERSISTENCE"
-
-# 5. No entity annotation outside the persistence adapter.
-for dir in "$DOMAIN" "$APPLICATION"; do
-    [[ -d "$dir" ]] || continue
-    hits="$(grep -RInE '@(Entity|Table|Id|Column)\b' "$dir" --include='*.java' || true)"
+    hits="$(grep -RInE '@Autowired\\b' "$dir" --include='*.java' || true)"
     if [[ -n "$hits" ]]; then
-        echo "FAIL: JPA annotations outside adapter/out/persistence"
+        echo "FAIL: @Autowired used in src/main (constructor injection only)"
         printf '%s\n' "$hits" | sed 's/^/  /'
         echo
         fail=1
     fi
 done
 
+# 8. @Transactional belongs to services and repository bulk operations, never controllers/config.
+for dir in "$MODEL" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION"; do
+    [[ -d "$dir" ]] || continue
+    hits="$(grep -RInE '@Transactional\\b' "$dir" --include='*.java' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: @Transactional outside service/repository"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+done
+
+# 9. JPA mapping annotations live in model only.
+for dir in "$REPOSITORY" "$SERVICE" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION"; do
+    [[ -d "$dir" ]] || continue
+    hits="$(grep -RInE '@(Entity|Table|Id|Column|Enumerated|ManyToOne|OneToMany|JoinColumn)\\b' "$dir" --include='*.java' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: JPA mapping annotation outside model"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+done
+
+# 10. MVC annotations live in controller only.
+for dir in "$MODEL" "$REPOSITORY" "$SERVICE" "$CONFIG" "$DTO" "$EXCEPTION"; do
+    [[ -d "$dir" ]] || continue
+    hits="$(grep -RInE '@(Controller|RestController|ControllerAdvice|RestControllerAdvice)\\b' "$dir" --include='*.java' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: Spring MVC annotation outside controller"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+done
+
+# 11. Templates must not use unescaped user content.
+if [[ -d "$TEMPLATES" ]]; then
+    hits="$(grep -RIn 'th:utext' "$TEMPLATES" --include='*.html' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: th:utext found (use th:text for user content)"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+fi
+
+# 12. Hibernate must validate the Flyway schema, never generate it.
+if [[ -d "$RESOURCES" ]]; then
+    hits="$(grep -RInE 'ddl-auto:[[:space:]]*(update|create|create-drop)' "$RESOURCES" \
+        --include='*.yml' --include='*.yaml' --include='*.properties' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: unsafe ddl-auto value (use validate; Flyway owns the schema)"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+fi
+
 if [[ $fail -ne 0 ]]; then
     echo "Architecture check failed."
-    echo "Rules: AGENTS.md · docs/architecture/README.md · .opencode/skills/clean-architecture/SKILL.md"
+    echo "Rules: AGENTS.md · docs/architecture/README.md · .opencode/skills/layered-architecture/SKILL.md"
     exit 1
 fi
 

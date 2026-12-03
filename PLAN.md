@@ -3,21 +3,22 @@
 Single source of truth for scope, design, and progress. This document supersedes `kanban-plan.pdf` wherever
 they conflict. Binding rules live in `AGENTS.md`; architecture detail in `docs/architecture/README.md`.
 
-Last refined: 2026-12-01.
+Last refined: 2026-12-02.
 
 ## Status
 
 | Phase | State | Notes |
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
-| 1 — Foundation | ✅ done | Build, datasource, package skeleton, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, and `.env.example` verified |
-| 2 — Domain | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState`, invariants |
-| 3 — Application | ⬜ not started | 12 use cases, two ports, commands, views, errors |
-| 4 — Persistence | ⬜ not started | JPA entities, adapters, mappers, JPQL, migrations |
-| 5 — Web UI | ⬜ not started | Page controllers, forms, templates, fragments, `@ControllerAdvice` |
-| 6 — REST API | ⬜ not started | JSON controllers, request/response DTOs, mapper, `@RestControllerAdvice` |
-| 7 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
-| 8 — Quality | ⬜ not started | Full test pyramid, ArchUnit, ADRs, DoD |
+| 1 — Foundation | ✅ done | Build, datasource, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, `.env.example` verified |
+| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 users + ownership groundwork, architecture guard, docs and skills aligned; no application code |
+| 3 — Model | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities + enums, invariants, constraints |
+| 4 — Repository | ⬜ not started | Spring Data repositories, JPQL, scoped task lookups, repository tests |
+| 5 — Service | ⬜ not started | `ProjectService`, `TaskService`, DTOs, exceptions, service tests |
+| 6 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
+| 7 — REST API | ⬜ not started | JSON `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` |
+| 8 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
+| 9 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
 ### Phase 1 — complete
 
@@ -25,22 +26,41 @@ Last refined: 2026-12-01.
 - [x] Initialize git and commit the project and harness.
 - [x] Ignore `.env` and `.env.local`.
 - [x] Create the OpenCode harness.
-- [x] Keep the Thymeleaf starter and template configuration for the page adapter.
-- [x] Create the layer package skeleton under `com.example.kanban` (`package-info.java` in every target package).
+- [x] Keep the Thymeleaf starter and template configuration for the page controllers.
+- [x] Create the layered package skeleton under `com.example.kanban`
+  (`config`, `controller`, `dto`, `exception`, `model`, `repository`, `service`).
 - [x] Add `V1__create_projects_and_tasks.sql` (see schema below).
 - [x] Add `src/test/resources/application-test.yaml` targeting `kanban_test`.
 - [x] Add the `testcontainers` tag split in `build.gradle`.
 - [x] Add `.env.example`.
 - [x] Gate: `./gradlew check` and `./scripts/verify-architecture.sh` green.
 
-Local environment: `kanban_test` exists and is owned by `kanban_user`; V1 is applied to both databases.
-`contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
+Local environment: `kanban_test` exists and is owned by `kanban_user`; V1, V2, and V3 are applied to both
+databases. `contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
 
-**JPA entities may now be added: V1 already exists, so `ddl-auto: validate` has tables to check against.**
+### Phase 2 — complete (PR #1)
+
+This phase is the architecture and harness change only. It deliberately contains no entities, services,
+controllers, or templates.
+
+- [x] Replace the hexagonal packages with the layered skeleton: `config`, `controller`, `dto`, `exception`,
+      `model`, `repository`, `service`, each with a `package-info.java`.
+- [x] Record the architecture decision in `ADR-0012` (layered architecture) and `ADR-0013` (constructor
+      injection only); mark the superseded ADRs.
+- [x] Align `AGENTS.md`, `PLAN.md`, `docs/architecture/README.md`, `docs/development.md`,
+      `docs/definition-of-done.md`, the skills, commands, and subagents.
+- [x] Add the ERD design at `docs/architecture/ERD.md`.
+- [x] Add `V2__create_users.sql` as Spring Security groundwork (ADR-0014); no `User` entity or security
+      dependency yet; ownership follows in V3.
+- [x] Add `V3__add_project_owner.sql`: `projects.owner_id` references `users(id)` (ADR-0015); no auth or
+      owner-scoped queries yet.
+- [x] Extend `scripts/verify-architecture.sh` to guard every layer, forbid `@Autowired` in `src/main`, and
+      keep JPA/templates/schema rules mechanical.
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew compileJava` are green.
 
 ## 1. Product scope
 
-Two inbound surfaces over one application core:
+Two inbound surfaces over one service layer:
 
 ```
 Pages (Thymeleaf, HTML)                     API (JSON)
@@ -50,20 +70,22 @@ GET /projects                               GET  /api/projects
           └── task: title, description, priority, position, updatedAt
 ```
 
-- Single-user MVP. No authentication or authorization.
+- Single-user MVP. No authentication or authorization yet; the schema records project ownership
+  (`projects.owner_id`) for the future security phase.
 - One project owns exactly one board. A board is a projection of that project's tasks; there is no board table.
 - Every project uses the same four workflow states.
 - Tasks carry a priority, are created in `BACKLOG`, and move between states through an explicit state resource.
-- The MVP ships a server-rendered Thymeleaf UI **and** a JSON REST API. Both call the same 12 use cases.
+- The MVP ships a server-rendered Thymeleaf UI **and** a JSON REST API. Both call the same services.
 - Drag-and-drop, per-board custom states, and priority filters are post-MVP.
 
-## 2. Domain model
+## 2. Domain model (JPA entities)
 
 ### Project
 
 | Attribute | Type | Rules |
-| --- | --- | --- |
-| `id` | `UUID` | Generated by the domain |
+|---|---|---|
+| `id` | `UUID` | Generated by the service (`UUID.randomUUID()`) |
+| `ownerId` | `UUID` | Immutable; the user who owns the project; set on creation |
 | `name` | `String` | Trimmed, non-empty, at most 120 chars; duplicates allowed |
 | `description` | `String` | Optional |
 | `createdAt` | `Instant` | Set on creation |
@@ -72,8 +94,8 @@ GET /projects                               GET  /api/projects
 ### Task
 
 | Attribute | Type | Rules |
-| --- | --- | --- |
-| `id` | `UUID` | Generated by the domain |
+|---|---|---|
+| `id` | `UUID` | Generated by the service (`UUID.randomUUID()`) |
 | `projectId` | `UUID` | Immutable; the task belongs to exactly one project |
 | `title` | `String` | Trimmed, non-empty, at most 150 chars |
 | `description` | `String` | Optional |
@@ -98,85 +120,60 @@ Invariants:
 5. `position >= 0`.
 6. Creating a task or moving it to another state appends it to the end of that state's column.
 7. Moving to the current state is a no-op and does not change `updatedAt`.
-8. `updatedAt` is supplied by the application through an injected `Clock`; the domain never reads the clock.
+8. `updatedAt` is supplied by the service through an injected `Clock`.
 9. A task from another project is indistinguishable from a missing task: both produce a 404.
+10. A project has exactly one owner; a user may own zero or many projects. Tasks inherit ownership through
+    their project and have no owner of their own.
 
-## 3. Use cases
+The `users` table (V2) and `projects.owner_id` (V3) exist in the schema, but no `User` entity or security
+wiring does. Until Spring Security lands, the MVP still lists all projects; owner-scoped queries, cross-owner
+404s, and owner assignment from the authenticated principal are security-phase work (ADR-0014, ADR-0015).
+Never accept `owner_id` from a request DTO; the service resolves the owner.
 
-Twelve use cases. Each has one inbound port; input and output types are plain Java.
+## 3. Services
 
-| Use case | Input | Result | Depends on |
+Twelve service methods. Each takes plain Java input (DTOs or primitives) and returns plain Java output
+(DTOs or void). Page forms and API request records are mapped to these service DTOs by the controllers; the
+service layer never sees Spring MVC, Jackson, or Thymeleaf types.
+
+| Service method | Input | Result | Depends on |
 | --- | --- | --- | --- |
-| `CreateProject` | name, description | `UUID` | `ProjectRepository`, `Clock` |
-| `GetProject` | projectId | `ProjectView` | `ProjectRepository` |
-| `UpdateProject` | projectId, name, description | `ProjectView` | `ProjectRepository`, `Clock` |
-| `DeleteProject` | projectId | void | `ProjectRepository`, `TaskRepository` |
-| `ListProjects` | — | `List<ProjectSummary>` | `ProjectRepository`, `TaskRepository` |
-| `CreateTask` | projectId, title, description, priority | `UUID` | `ProjectRepository`, `TaskRepository`, `Clock` |
-| `GetTask` | projectId, taskId | `TaskView` | `TaskRepository` |
-| `ListTasks` | projectId | `List<TaskView>` | `TaskRepository` |
-| `UpdateTask` | projectId, taskId, title, description, priority | `TaskView` | `TaskRepository`, `Clock` |
-| `DeleteTask` | projectId, taskId | void | `TaskRepository` |
-| `MoveTask` | projectId, taskId, targetState | `TaskView` | `TaskRepository`, `Clock` |
-| `GetBoard` | projectId | `BoardView` | `ProjectRepository`, `TaskRepository` |
-
-Views:
-
-```java
-public record ProjectSummary(UUID id, String name, String description, long taskCount, Instant updatedAt) {}
-public record ProjectView(UUID id, String name, String description, Instant createdAt, Instant updatedAt) {}
-public record TaskView(UUID id, String title, String description,
-                       WorkflowState state, Priority priority, int position, Instant updatedAt) {}
-public record BoardView(UUID projectId, String projectName,
-                        EnumMap<WorkflowState, List<TaskView>> columns) {}
-```
-
-Both inbound adapters read these views. The web adapter turns them into page models; the REST adapter turns
-them into response DTOs. Neither adapter imports the other.
-
-### Outbound ports
-
-```java
-public interface ProjectRepository {
-    Project save(Project project);
-    Optional<Project> findById(UUID id);
-    List<Project> findAllOrderedByName();
-    boolean existsById(UUID id);
-    void deleteById(UUID id);
-}
-
-public interface TaskRepository {
-    Task save(Task task);
-    Optional<Task> findByProjectIdAndId(UUID projectId, UUID taskId);
-    List<Task> findByProjectId(UUID projectId);       // ordered by position ASC
-    int nextPosition(UUID projectId, WorkflowState state);
-    Map<UUID, Long> countByProject();
-    void deleteById(UUID id);
-    void deleteByProjectId(UUID projectId);
-}
-```
-
-Scoping is part of the port contract: there is no unscoped `findById`/`deleteById` path for tasks in the
-application. `GetBoard` groups the project's tasks in memory into an `EnumMap`, preserving enum column order and
-query order within columns.
+| `ProjectService.createProject` | `ProjectRequest` | `CreatedResponse` | `ProjectRepository`, `Clock` |
+| `ProjectService.getProject` | `projectId` | `ProjectResponse` | `ProjectRepository` |
+| `ProjectService.updateProject` | `projectId`, `ProjectRequest` | `ProjectResponse` | `ProjectRepository`, `Clock` |
+| `ProjectService.deleteProject` | `projectId` | void | `ProjectRepository`, `TaskRepository` |
+| `ProjectService.listProjects` | — | `List<ProjectSummaryResponse>` | `ProjectRepository`, `TaskRepository` |
+| `TaskService.createTask` | `projectId`, `TaskRequest` | `CreatedResponse` | `ProjectRepository`, `TaskRepository`, `Clock` |
+| `TaskService.getTask` | `projectId`, `taskId` | `TaskResponse` | `TaskRepository` |
+| `TaskService.listTasks` | `projectId` | `List<TaskResponse>` | `TaskRepository` |
+| `TaskService.updateTask` | `projectId`, `taskId`, `TaskRequest` | `TaskResponse` | `TaskRepository`, `Clock` |
+| `TaskService.deleteTask` | `projectId`, `taskId` | void | `TaskRepository` |
+| `TaskService.moveTask` | `projectId`, `taskId`, `targetState` | `TaskResponse` | `TaskRepository`, `Clock` |
+| `TaskService.getBoard` | `projectId` | `BoardResponse` | `ProjectRepository`, `TaskRepository` |
 
 ### Behaviors
 
-- `CreateTask` verifies the project exists (else `ProjectNotFoundException`), then appends at
+- Services accept request DTOs and return response DTOs; entities never leave the service layer.
+- `createProject` resolves the owner from a current-user source, never from the request body. Until Spring
+  Security is wired, the local single-user profile supplies one development user; the security phase replaces
+  it with the authenticated principal.
+- `createTask` verifies the project exists (else `ProjectNotFoundException`), then appends at
   `nextPosition(projectId, BACKLOG)`.
-- `MoveTask` verifies project + task, no-ops on the same state, otherwise sets the destination state and
-  `nextPosition(projectId, targetState)`, then returns the updated view.
-- `UpdateTask` changes title, description, and priority only. State and position move through `MoveTask`.
-- `UpdateProject`, `UpdateTask`, and `MoveTask` return the updated view. The REST adapter answers `200` with it;
-  the page adapter redirects and ignores it.
-- `DeleteProject` deletes the project's tasks first, then the project, in one transaction. The project list
-  exposes the task count; the UI confirms with it, and API clients use it as they see fit.
-- `ListProjects` loads projects ordered by name and joins task counts from `countByProject()`.
-- `ListTasks` returns the project's tasks ordered by `position`, without grouping.
+- `moveTask` verifies project + task, no-ops on the same state, otherwise sets the destination state and
+  `nextPosition(projectId, targetState)`, then returns the updated response.
+- `updateTask` changes title, description, and priority only. State and position move through `moveTask`.
+- `updateProject`, `updateTask`, and `moveTask` return the updated response. The REST controller answers `200`
+  with it; the page controller redirects and ignores it.
+- `deleteProject` deletes the project's tasks first, then the project, in one `@Transactional` method. The
+  project list exposes the task count; the UI confirms with it, and API clients use it as they see fit.
+- `listProjects` loads projects ordered by name and joins task counts from `countByProject()`.
+- `listTasks` returns the project's tasks ordered by `position`, without grouping.
 
-## 4. Database schema (V1)
+## 4. Database schema (V1 + V2 + V3)
 
-`V1__create_projects_and_tasks.sql`. This is the first migration; there is no V0.
+`V1__create_projects_and_tasks.sql` is the first migration; there is no V0. `V2__create_users.sql` adds the
+`users` table as Spring Security groundwork (ADR-0014). `V3__add_project_owner.sql` links every project to its
+owner (ADR-0015). Never edit an applied migration.
 
 ```sql
 CREATE TABLE projects (
@@ -214,19 +211,62 @@ CREATE INDEX idx_tasks_project_state_position
     ON tasks (project_id, state, position);
 ```
 
+### V2 — users (security groundwork)
+
+`V2__create_users.sql` adds the table Spring Security will use later. `V3` then links each project to its
+owner. No login flow exists. See ADR-0014 and ADR-0015.
+
+```sql
+CREATE TABLE users (
+    id UUID PRIMARY KEY,
+    username VARCHAR(120) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(30) NOT NULL DEFAULT 'USER',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+
+    CONSTRAINT uq_users_username UNIQUE (username),
+    CONSTRAINT chk_users_username_not_blank CHECK (btrim(username) <> ''),
+    CONSTRAINT chk_users_password_hash_not_blank CHECK (btrim(password_hash) <> ''),
+    CONSTRAINT chk_users_role CHECK (role IN ('USER', 'ADMIN'))
+);
+```
+
+### V3 — project ownership
+
+`V3__add_project_owner.sql` links every project to exactly one user. Tasks inherit ownership through their
+project, so `tasks` gets no `owner_id`.
+
+```sql
+ALTER TABLE projects
+    ADD COLUMN owner_id UUID NOT NULL,
+    ADD CONSTRAINT fk_projects_owner
+        FOREIGN KEY (owner_id) REFERENCES users (id) ON DELETE RESTRICT;
+
+CREATE INDEX idx_projects_owner_id ON projects (owner_id);
+```
+
 Notes:
 
-- `ON DELETE RESTRICT` is deliberate. Deletion is explicit in the application; direct SQL cannot silently wipe
+- `ON DELETE RESTRICT` is deliberate. Deletion is explicit in the service; direct SQL cannot silently wipe
   a board.
 - No `UNIQUE (project_id, state, position)`: append-to-end plus future reordering allows gaps.
-- `priority` and `state` are stored as strings; enum ordinals are forbidden.
-- `TaskJpaEntity` stores `projectId` as a `UUID` column, not a `@ManyToOne`; the MVP does not need a JPA
+- `priority` and `state` are stored as enum names (`@Enumerated(EnumType.STRING)`); ordinals are forbidden.
+- `Task` stores `projectId` as a `UUID` column, not a `@ManyToOne` association; the MVP does not need a JPA
   association and avoids lazy-loading leaks.
+- `users` owns `projects` (1:N): `projects.owner_id` is `NOT NULL` and references `users(id)`. Tasks inherit
+  ownership and have no `owner_id`. Ownership is recorded now; auth and owner-scoped queries are security-phase
+  work (ADR-0015).
+- No Spring Security dependency, `User` entity, or login flow yet; `password_hash` stores encoded passwords
+  only. `role` is `USER` or `ADMIN` and `enabled` allows an account to be disabled without deleting it.
+- The projects table is empty before Phase 5, so V3 adds `owner_id` as `NOT NULL` without a back-fill. A
+  development user row is needed before the first project is created.
 
 ## 5. Web UI (Thymeleaf)
 
-Server-rendered HTML in `adapter/in/web`. Mutations use POST-redirect-GET because HTML forms cannot send
-`PUT` or `DELETE`; the JSON API keeps the full verb set.
+Server-rendered HTML in `controller` (`@Controller` classes). Mutations use POST-redirect-GET because HTML
+forms cannot send `PUT` or `DELETE`; the JSON API keeps the full verb set.
 
 ### Pages and templates
 
@@ -245,31 +285,31 @@ templates/
     └── 404.html
 ```
 
-- `projects.html` iterates `ProjectSummary` items and shows an empty state when none exist.
-- `board.html` renders four columns from `BoardView.columns`, an `EnumMap` in enum order.
+- `projects.html` iterates `ProjectSummaryResponse` items and shows an empty state when none exist.
+- `board.html` renders four columns from `BoardResponse.columns`, a `Map` in enum order.
 - `task-card.html` shows title, short description, priority badge, updated date, edit/move/delete controls.
-- `task-modal.html` is shared by create and edit; opened by a model flag after a validation failure.
-- Do not sort in templates. Column order comes from the `EnumMap`; card order comes from `position`.
+- `task-modal.html` is shared by create and edit; opened by a model flag after validation failure.
+- Do not sort in templates. Column order comes from the `Map` (enum order); card order comes from `position`.
 - No business rules in templates. Escape user content with `th:text`; `th:utext` is forbidden.
 
 ### Page routes
 
-| Method | Path | Use case | Result |
+| Method | Path | Service method | Result |
 | --- | --- | --- | --- |
 | GET | `/` | — | redirect to `/projects` |
-| GET | `/projects` | `ListProjects` | `projects` view |
-| POST | `/projects` | `CreateProject` | redirect to `/projects` |
-| POST | `/projects/{projectId}` | `UpdateProject` | redirect to `/projects` |
-| POST | `/projects/{projectId}/delete` | `DeleteProject` | redirect to `/projects` |
-| GET | `/projects/{projectId}/board` | `GetBoard` | `board` view |
-| POST | `/projects/{projectId}/tasks` | `CreateTask` | redirect to the board |
-| POST | `/projects/{projectId}/tasks/{taskId}` | `UpdateTask` | redirect to the board |
-| POST | `/projects/{projectId}/tasks/{taskId}/state` | `MoveTask` | redirect to the board |
-| POST | `/projects/{projectId}/tasks/{taskId}/delete` | `DeleteTask` | redirect to the board |
+| GET | `/projects` | `listProjects` | `projects` view |
+| POST | `/projects` | `createProject` | redirect to `/projects` |
+| POST | `/projects/{projectId}` | `updateProject` | redirect to `/projects` |
+| POST | `/projects/{projectId}/delete` | `deleteProject` | redirect to `/projects` |
+| GET | `/projects/{projectId}/board` | `getBoard` | `board` view |
+| POST | `/projects/{projectId}/tasks` | `createTask` | redirect to the board |
+| POST | `/projects/{projectId}/tasks/{taskId}` | `updateTask` | redirect to the board |
+| POST | `/projects/{projectId}/tasks/{taskId}/state` | `moveTask` | redirect to the board |
+| POST | `/projects/{projectId}/tasks/{taskId}/delete` | `deleteTask` | redirect to the board |
 
 Every task route includes the project id. Never build a task-only URL.
 
-### Form DTOs (`adapter/in/web/form`)
+### Form DTOs (`dto`)
 
 ```java
 public record ProjectForm(@NotBlank @Size(max = 120) String name, String description) {}
@@ -281,26 +321,30 @@ public record MoveTaskForm(@NotNull WorkflowState state) {}
 - `@Valid @ModelAttribute` plus `BindingResult`; on failure re-render the page with the modal open and the
   entered values preserved (`th:field`).
 - `description` is optional. Unknown enum values on a select cannot occur; a hand-crafted request gets a 400.
-- The web adapter maps forms to commands and views to page models in `WebMapper`.
+- The controller maps forms to service calls; services return DTOs for the page model. The controller never
+  sees or maps JPA entities.
 
 ### Page model contract
 
-- `projects` view: `List<ProjectSummary>`, plus a create form and the project being edited.
-- `board` view: `BoardView`, plus create/edit task forms and the selected task.
+- `projects` view: `List<ProjectSummaryResponse>`, plus a create form and the project being edited.
+- `board` view: `BoardResponse`, plus create/edit task forms and the selected task.
 - Modal state flags: `openProjectModal`, `openTaskModal`.
-- No JPA entities, no Spring types, no Thymeleaf types in the application views.
+- No JPA entities, no Spring types, no Thymeleaf types in page model attributes.
 
 ### Page error handling
 
-`PageExceptionHandler` is a `@ControllerAdvice` scoped to the page controllers only:
+`PageExceptionHandler` is a `@ControllerAdvice` scoped to the page controllers with `assignableTypes`:
 
 - `ProjectNotFoundException` / `TaskNotFoundException` → `404` with the `error/404` view.
-- `InvalidProjectException` / `InvalidTaskException` → `400` with the `error/400` view.
-- Field validation is handled in the controller with `BindingResult`, not by the advice.
+- Malformed or unreadable request input → `400` with the `error/400` view.
+- Field validation is handled by `BindingResult`, not by the advice.
 
 Scoping matters: `spring.mvc.problemdetails.enabled` is on for the API, so an unscoped `@RestControllerAdvice`
-would answer a browser request with JSON. The REST advice is limited to `adapter/in/rest`; the page advice is
-limited to the page controller types.
+would answer a browser request with JSON. Because page and REST controllers share the `controller` package,
+`basePackages` cannot distinguish them: scope each advice with `assignableTypes` instead.
+
+- Page advice: `assignableTypes = {ProjectPageController.class, BoardPageController.class}`.
+- REST advice: `assignableTypes = {ProjectController.class, TaskController.class, BoardController.class}`.
 
 ### Static assets
 
@@ -322,20 +366,20 @@ limited to the page controller types.
 
 Base path `/api`. Resources are plural nouns; state changes use a sub-resource, never a verb in the path.
 
-| Method | Path | Use case | Success | Body |
+| Method | Path | Service method | Success | Body |
 | --- | --- | --- | --- | --- |
-| GET | `/api/projects` | `ListProjects` | 200 | `ProjectSummaryResponse[]` |
-| POST | `/api/projects` | `CreateProject` | 201 + `Location` | `CreatedResponse` |
-| GET | `/api/projects/{projectId}` | `GetProject` | 200 | `ProjectResponse` |
-| PUT | `/api/projects/{projectId}` | `UpdateProject` | 200 | `ProjectResponse` |
-| DELETE | `/api/projects/{projectId}` | `DeleteProject` | 204 | — |
-| GET | `/api/projects/{projectId}/board` | `GetBoard` | 200 | `BoardResponse` |
-| GET | `/api/projects/{projectId}/tasks` | `ListTasks` | 200 | `TaskResponse[]` |
-| POST | `/api/projects/{projectId}/tasks` | `CreateTask` | 201 + `Location` | `CreatedResponse` |
-| GET | `/api/projects/{projectId}/tasks/{taskId}` | `GetTask` | 200 | `TaskResponse` |
-| PUT | `/api/projects/{projectId}/tasks/{taskId}` | `UpdateTask` | 200 | `TaskResponse` |
-| PUT | `/api/projects/{projectId}/tasks/{taskId}/state` | `MoveTask` | 200 | `TaskResponse` |
-| DELETE | `/api/projects/{projectId}/tasks/{taskId}` | `DeleteTask` | 204 | — |
+| GET | `/api/projects` | `listProjects` | 200 | `ProjectSummaryResponse[]` |
+| POST | `/api/projects` | `createProject` | 201 + `Location` | `CreatedResponse` |
+| GET | `/api/projects/{projectId}` | `getProject` | 200 | `ProjectResponse` |
+| PUT | `/api/projects/{projectId}` | `updateProject` | 200 | `ProjectResponse` |
+| DELETE | `/api/projects/{projectId}` | `deleteProject` | 204 | — |
+| GET | `/api/projects/{projectId}/board` | `getBoard` | 200 | `BoardResponse` |
+| GET | `/api/projects/{projectId}/tasks` | `listTasks` | 200 | `TaskResponse[]` |
+| POST | `/api/projects/{projectId}/tasks` | `createTask` | 201 + `Location` | `CreatedResponse` |
+| GET | `/api/projects/{projectId}/tasks/{taskId}` | `getTask` | 200 | `TaskResponse` |
+| PUT | `/api/projects/{projectId}/tasks/{taskId}` | `updateTask` | 200 | `TaskResponse` |
+| PUT | `/api/projects/{projectId}/tasks/{taskId}/state` | `moveTask` | 200 | `TaskResponse` |
+| DELETE | `/api/projects/{projectId}/tasks/{taskId}` | `deleteTask` | 204 | — |
 
 Conventions:
 
@@ -352,7 +396,7 @@ Conventions:
 - No pagination in the MVP. No API version prefix; `/api` is the contract for now.
 - CORS is not configured until a browser client exists.
 
-### Request DTOs (`adapter/in/rest/request`)
+### Request DTOs (`dto`)
 
 ```java
 public record CreateProjectRequest(@NotBlank @Size(max = 120) String name, String description) {}
@@ -364,7 +408,7 @@ public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title, String 
 public record MoveTaskRequest(@NotNull WorkflowState state) {}
 ```
 
-### Response DTOs (`adapter/in/rest/response`)
+### Response DTOs (`dto`)
 
 ```java
 public record CreatedResponse(UUID id) {}
@@ -378,11 +422,12 @@ public record BoardResponse(UUID projectId, String projectName,
                             Map<WorkflowState, List<TaskResponse>> columns) {}
 ```
 
-The REST adapter maps application views to these DTOs; application and domain never import Jackson.
+Services map entities to these DTOs; controllers never import JPA entities, and services never import Jackson.
 
 ### Error format (RFC 9457)
 
-`RestExceptionHandler`, a `@RestControllerAdvice` scoped to `adapter/in/rest`, returns `ProblemDetail`:
+`RestExceptionHandler`, a `@RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class,
+BoardController.class})`, returns `ProblemDetail`:
 
 ```json
 {
@@ -399,25 +444,25 @@ Validation errors add an `errors` array of `{ "field": "...", "message": "..." }
 
 ## 7. JPQL query inventory
 
-All JPQL lives in `adapter/out/persistence` Spring Data interfaces. Derived queries are fine for equality
-lookups; explicit JPQL is used for ordering, aggregation, and max position.
+All JPQL lives in `repository` Spring Data interfaces. Derived queries are fine for equality lookups;
+explicit JPQL is used for ordering, aggregation, and max position.
 
 ```java
-// ProjectJpaRepository
-@Query("SELECT p FROM ProjectJpaEntity p ORDER BY LOWER(p.name), p.name")
-List<ProjectJpaEntity> findAllOrdered();
+// ProjectRepository
+@Query("SELECT p FROM Project p ORDER BY LOWER(p.name), p.name")
+List<Project> findAllOrderedByName();
 
-// TaskJpaRepository
+// TaskRepository
 @Query("""
-       SELECT t FROM TaskJpaEntity t
+       SELECT t FROM Task t
        WHERE t.projectId = :projectId
        ORDER BY t.position ASC
        """)
-List<TaskJpaEntity> findAllForProject(@Param("projectId") UUID projectId);
+List<Task> findAllForProject(@Param("projectId") UUID projectId);
 
 @Query("""
        SELECT COALESCE(MAX(t.position), -1) + 1
-       FROM TaskJpaEntity t
+       FROM Task t
        WHERE t.projectId = :projectId AND t.state = :state
        """)
 int nextPosition(@Param("projectId") UUID projectId,
@@ -425,17 +470,18 @@ int nextPosition(@Param("projectId") UUID projectId,
 
 @Query("""
        SELECT t.projectId AS projectId, COUNT(t) AS total
-       FROM TaskJpaEntity t
+       FROM Task t
        GROUP BY t.projectId
        """)
 List<ProjectTaskCount> countByProject();
 
 @Modifying
-@Query("DELETE FROM TaskJpaEntity t WHERE t.projectId = :projectId")
+@Transactional
+@Query("DELETE FROM Task t WHERE t.projectId = :projectId")
 void deleteByProjectId(@Param("projectId") UUID projectId);
 ```
 
-`ProjectTaskCount` is an adapter-local interface projection:
+`ProjectTaskCount` is a repository-local interface projection:
 
 ```java
 interface ProjectTaskCount {
@@ -445,7 +491,7 @@ interface ProjectTaskCount {
 ```
 
 Rules: JPQL only, native SQL only for PostgreSQL-specific behavior with a written reason; no queries in
-domain/application; no `SELECT *`; no entity leakage outside the adapter.
+service/controller; no `SELECT *`; no entity leakage outside `repository`/`model`.
 
 ## 8. Roadmap and gates
 
@@ -453,13 +499,14 @@ One phase per change set. A phase is done only when the deliverable and gate pas
 
 | Phase | Deliverable | Gate |
 | --- | --- | --- |
-| 2 — Domain | `Project`, `Task`, `Priority`, `WorkflowState`, invariants, domain exceptions | Domain unit tests without Spring |
-| 3 — Application | 12 ports/services/commands/views/errors, transaction-free | Mockito tests for every use case |
-| 4 — Persistence | `ProjectJpaEntity`, `TaskJpaEntity`, Spring Data repos, adapters, mappers, JPQL | `kanban_test` or Testcontainers integration tests |
-| 5 — Web UI | `ProjectPageController`, `BoardPageController`, form DTOs, `WebMapper`, templates, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
-| 6 — REST API | `ProjectController`, `TaskController`, `BoardController`, request/response DTOs, `RestMapper`, `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
-| 7 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented `/api` routes |
-| 8 — Quality | Complete test pyramid, ArchUnit, ADRs, docs | `./gradlew check`, arch guard, DoD |
+| 2 — Architecture & harness | Layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 schema groundwork, architecture guard, aligned docs/skills | `./scripts/verify-architecture.sh` + `./gradlew compileJava` |
+| 3 — Model | `Project` (with `ownerId`), `Task`, `Priority`, `WorkflowState` JPA entities + enums | Model tests; schema validation |
+| 4 — Repository | `ProjectRepository`, `TaskRepository`, JPQL, scoped lookups | Repository/persistence tests |
+| 5 — Service | `ProjectService`, `TaskService`, request/response DTOs, exceptions | Service tests with mocked repositories |
+| 6 — Web UI | Page controllers, form DTOs, templates, fragments, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
+| 7 — REST API | `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
+| 8 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented `/api` routes |
+| 9 — Quality | Complete test pyramid, ADRs, docs | `./gradlew check`, arch guard, DoD |
 
 Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 
@@ -470,12 +517,14 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Topic | Decision |
 | --- | --- |
 | Base package | `com.example.kanban` |
+| Layered packages | `config`, `controller`, `dto`, `exception`, `model`, `repository`, `service` |
 | Integration tests | Local `kanban_test` by default; Testcontainers tagged and excluded |
-| Transactions | `TransactionTemplate` decorators in infrastructure; no `@Transactional` on services |
+| Transactions | `@Transactional` on service methods; no `TransactionTemplate` decorators |
+| DI style | Constructor injection; no `@Autowired` on fields or constructors |
 | Optimistic locking | Deferred; documented, not half-implemented |
-| Timestamps | Injected `Clock`; `Instant` passed into domain |
-| Board ordering | `EnumMap` columns; cards by `position` |
-| Boundary enforcement | ArchUnit + `scripts/verify-architecture.sh` |
+| Timestamps | Injected `Clock`; `Instant.now(clock)` / `clock.instant()` in services |
+| Board ordering | Enum-order columns; cards by `position` |
+| Boundary enforcement | `scripts/verify-architecture.sh` |
 | Reordering | Append-to-end only in MVP |
 
 ### Multi-project, UI, and REST refinement
@@ -486,18 +535,21 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Board storage | No board table; projection over project tasks |
 | Workflow states | Global enum shared by all projects |
 | Task project reference | Immutable `projectId` stored as a UUID column; no JPA association |
-| Scoping | All task ports and routes are project-scoped; cross-project access is 404 |
+| Scoping | All task service methods and routes are project-scoped; cross-project access is 404 |
 | Positions | Per `(projectId, state)`; append-to-end; gaps allowed |
 | Priority | `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, string + check constraint, no ordering/filtering |
 | Project fields | Name + optional description + timestamps; duplicate names allowed |
 | Project ordering | `LOWER(name), name` |
-| Project deletion | Explicit cascade: delete tasks then project in one transaction; FK `RESTRICT`; the list exposes the count |
+| Project deletion | Explicit cascade: delete tasks then project in one `@Transactional` method; FK `RESTRICT`; the list exposes the count |
 | Project list counts | One grouped JPQL count query, not N+1 |
-| Inbound adapters | Two: `adapter/in/web` for Thymeleaf pages, `adapter/in/rest` for `/api` JSON; shared core; neither imports the other |
+| Controllers | Two styles in `controller`: `@Controller` (Thymeleaf pages) and `@RestController` (`/api` JSON); both call services |
+| DTO boundary | Services accept request DTOs and return response DTOs; entities never leave the service layer |
 | Web routing | POST-redirect-GET; page mutations are POST because HTML forms cannot send `PUT`/`DELETE` |
 | API style | Resource-oriented `/api` paths, standard verbs, `Location` on create, RFC 9457 errors |
-| Error handling | Two package-scoped advices: page views for the web adapter, `ProblemDetail` for the REST adapter |
+| Error handling | Two `assignableTypes`-scoped advices: page views for page controllers, `ProblemDetail` for REST controllers |
 | API versioning | Deferred; `/api` is the MVP contract |
+| Users table | `users` exists in V2; no security dependency, login, or user CRUD yet (ADR-0014) |
+| Project ownership | `projects.owner_id` references `users`; one owner per project, zero-to-many projects per user; tasks inherit ownership; owner-scoped queries and cross-owner 404 are security-phase work (ADR-0015) |
 
 ### Deltas from `kanban-plan.pdf`
 
@@ -506,15 +558,19 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 - Interface: the server-rendered UI is kept, and a JSON REST API is added beside it under `/api`.
 - Routes: the single `/board` becomes page routes plus `/api/projects` and `/api/projects/{id}/board`.
 - Schema: `tasks` alone becomes `projects` + `tasks` with `project_id` and `priority`.
-- Use cases: seven task use cases plus five project use cases; 12 total.
+- Service methods: seven task service methods plus five project service methods; 12 total.
+- Architecture: Clean Architecture/Ports & Adapters replaced by Spring Boot Layered Architecture (ADR-0012),
+  with constructor injection only (ADR-0013).
+- DTO boundary: services return DTOs; controllers never see JPA entities.
 - Tests: add project isolation, cascade-deletion, page rendering, and REST status/error coverage.
 
 ## 10. Testing summary
 
-1. **Domain** — project/task factories, blank name/title, priority required, negative position, move semantics.
-2. **Application** — every use case with mocked ports; cross-project lookup returns not found; cascade order;
-   count aggregation; same-state no-op; updated views returned by update/move.
-3. **Persistence** — both tables, FK, checks, enum strings, per-project positions, JPQL ordering/counts.
+1. **Model** — entity field mapping, enum string persistence, constraint validation.
+2. **Service** — every service method with mocked repositories; cross-project lookup returns not found;
+   cascade order; count aggregation; same-state no-op; updated responses returned by update/move.
+3. **Persistence** — the three tables, both FKs, checks, unique username, ownership, enum strings,
+   per-project positions, JPQL ordering/counts.
 4. **Web** — view names, model attributes, redirects, rendered fragments, validation re-render, 404 page,
    `th:text` escaping.
 5. **REST** — status codes, `Location`, JSON bodies, enum names, validation 400, missing/cross-project 404,
@@ -525,7 +581,10 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
 ## 11. Definition of done (MVP)
 
 - App starts on Java 25 and connects to PostgreSQL.
-- Flyway creates `projects` and `tasks`; Hibernate validates.
+- Flyway creates `users`, `projects`, and `tasks`, with `projects.owner_id` referencing `users`; Hibernate
+  validates.
+- Every project has exactly one owner; a user may own zero or many projects, and tasks inherit ownership.
+  Verify: `flyway_schema_history` has V3; an insert without `owner_id` or with an unknown owner is rejected.
 - `GET /projects` renders every project with its task count and last update.
 - `GET /projects/{id}/board` renders that project's four columns.
 - Every project's board is independent; a task never appears on another project's board.
@@ -535,19 +594,23 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
 - Positions are isolated per project and state.
 - Cross-project task access returns 404 on both surfaces.
 - `GET /api/projects` lists every project; `GET /api/projects/{id}/board` returns the board as JSON.
-- The REST API supports all 12 use cases with `201` + `Location`, `204`, and RFC 9457 `ProblemDetail`.
-- Domain and application tests run without Spring.
+- The REST API supports all 12 service methods with `201` + `Location`, `204`, and RFC 9457 `ProblemDetail`.
+- Service tests run with mocked repositories (no Spring context needed for pure logic).
+- Services return DTOs; controllers never import or return JPA entities.
+- No `@Autowired` in `src/main`; constructor injection is used everywhere.
 - Persistence, web, and REST integration tests pass.
-- No framework dependency leaks into `domain` or `application`.
+- `docs/architecture/README.md`, `docs/architecture/ERD.md`, and the ADRs match the code.
 - `./gradlew check` and `./scripts/verify-architecture.sh` are green.
 
 Detailed checklist: `docs/definition-of-done.md`.
 
 ## 12. Out of scope
 
-Authentication/users, multiple boards per project, per-board workflow states, drag-and-drop, priority
-ordering/filtering, due dates, labels, comments, activity history, notifications, API versioning, pagination,
-CORS, project name uniqueness, archiving, soft delete. Design so they remain addable.
+Authentication/authorization enforcement, user management, and owner-scoped queries/cross-owner 404 behavior
+(the `users` table and `projects.owner_id` are groundwork), multiple boards per project, per-board workflow
+states, drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history,
+notifications, API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so
+they remain addable.
 
 ## 13. Working agreement
 

@@ -54,3 +54,8 @@ MVP.
 - `@Enumerated(EnumType.STRING)` on the entity.
 - Persistence tests assert all four names are accepted and unknown values are rejected.
 - Reviewers reject priority-based ordering.
+
+## Implementation note (2026-12-02)
+
+The enum now lives in `com.example.kanban.model`; services default omitted priorities to `MEDIUM` before
+saving. The decision is unchanged.
