@@ -1,7 +1,9 @@
 # Kanban Board — Entity Relationship Diagram
 
-The schema has three tables: `users`, `projects`, and `tasks`. `users` is Spring Security groundwork added by
-`V2`; it is not linked to projects or tasks yet (see [ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md)).
+The schema has three tables: `users`, `projects`, and `tasks`. A user owns zero or many projects; every
+project has exactly one owner (`projects.owner_id`, added by `V3`). Tasks inherit ownership through their
+project and have no `owner_id` of their own. `users` is Spring Security groundwork (see
+[ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) and [ADR-0015](ADR-0015-project-ownership.md)).
 Each project owns exactly one implicit board (a projection of its tasks); there is no separate board table. The
 JPA entities in `com.example.kanban.model` map one-to-one to their tables; the `User` entity is deferred until
 the security phase.
@@ -10,7 +12,8 @@ the security phase.
 
 ```mermaid
 erDiagram
-    PROJECTS ||--o{ TASKS : "owns"
+    USERS ||--o{ PROJECTS : "owns"
+    PROJECTS ||--o{ TASKS : "contains"
 
     USERS {
         uuid id PK "application-generated UUID"
@@ -24,6 +27,7 @@ erDiagram
 
     PROJECTS {
         uuid id PK "application-generated UUID"
+        uuid owner_id FK "NOT NULL, immutable, references users.id"
         varchar name "NOT NULL, trimmed non-empty, max 120"
         text description "nullable"
         timestamptz created_at "NOT NULL, set on creation"
@@ -47,8 +51,8 @@ erDiagram
 
 ### `users`
 
-Spring Security groundwork (V2). No entity, repository, or login flow exists yet, and no project or task
-references a user.
+Spring Security groundwork (V2) and owner of projects (V3). No `User` entity, repository, or login flow exists
+yet; ownership is recorded and enforced by the FK, but not yet used to scope queries.
 
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
@@ -65,6 +69,7 @@ references a user.
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
 | `id` | `UUID` | NO | PRIMARY KEY | Application-generated UUID |
+| `owner_id` | `UUID` | NO | FK → `users(id)` ON DELETE RESTRICT | Immutable; the user who owns the project |
 | `name` | `VARCHAR(120)` | NO | `CHECK (btrim(name) <> '')` | Trimmed, non-empty; duplicates allowed |
 | `description` | `TEXT` | YES | — | Optional |
 | `created_at` | `TIMESTAMPTZ` | NO | — | Set on creation |
@@ -91,17 +96,19 @@ references a user.
 | `users_pkey` | `id` | UNIQUE | Primary key |
 | `uq_users_username` | `username` | UNIQUE | One account per login name |
 | `projects_pkey` | `id` | UNIQUE | Primary key |
+| `idx_projects_owner_id` | `owner_id` | B-tree | Owner-scoped project lookups |
 | `tasks_pkey` | `id` | UNIQUE | Primary key |
 | `idx_tasks_project_state_position` | `(project_id, state, position)` | B-tree | Per-column ordering |
 
 ## Relationships
 
+- **users → projects (1:N)** — A user owns zero or many projects; every project has exactly one owner. The FK
+  `owner_id` is `NOT NULL`. Ownership is recorded now; owner-scoped queries and cross-owner 404 arrive with the
+  security phase.
 - **projects → tasks (1:N)** — A project owns zero or more tasks. The FK `project_id` is `NOT NULL`, so every
-  task belongs to exactly one project.
-- **users (no relationship yet)** — The `users` table is intentionally unlinked. Ownership of projects and
-  tasks is a future ADR and migration; the MVP stays single-user.
-- **ON DELETE RESTRICT** — A project cannot be deleted while it still has tasks. The application deletes
-  tasks first, then the project, inside one transaction (`ProjectService.deleteProject`).
+  task belongs to exactly one project. Tasks inherit ownership through their project; they have no `owner_id`.
+- **ON DELETE RESTRICT** — A user cannot be deleted while they own projects, and a project cannot be deleted
+  while it still has tasks. Both deletions are explicit in the application.
 - **No board table** — The board is a projection of a project's tasks grouped by `state`.
 
 ## Enum and role storage
@@ -129,8 +136,9 @@ constraint and the Java type must change together:
 
 ## Source
 
-Schema: `src/main/resources/db/migration/V1__create_projects_and_tasks.sql` and
-`V2__create_users.sql`.
+Schema: `src/main/resources/db/migration/V1__create_projects_and_tasks.sql`,
+`V2__create_users.sql`, and `V3__add_project_owner.sql`.
 Decisions: [ADR-0012](ADR-0012-layered-architecture.md) (layers),
 [ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users),
+[ADR-0015](ADR-0015-project-ownership.md) (ownership),
 [ADR-0007](ADR-0007-project-owns-board.md) (board ownership).

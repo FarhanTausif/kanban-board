@@ -78,3 +78,9 @@ Deliberately **not** part of this decision:
 - `ddl-auto` stays `validate`; Hibernate still owns no schema.
 - `docs/architecture/ERD.md` documents `users`, its indexes, and the absence of ownership foreign keys.
 - Review rejects a Spring Security dependency, login flow, or `owner_id` column without a superseding ADR.
+
+## Implementation note (2026-12-03)
+
+The ownership deferral in this ADR is superseded by [ADR-0015](ADR-0015-project-ownership.md):
+`projects.owner_id` is now `NOT NULL` and references `users(id)`. The rest of this record stands — there is
+still no Spring Security wiring, login flow, or user management.

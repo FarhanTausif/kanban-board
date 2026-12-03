@@ -6,8 +6,9 @@ and HTTP are details around a layered service core.
 
 **Diagrams:** the entity relationship diagram is in [ERD.md](ERD.md). Decisions are in
 [ADR-0012](ADR-0012-layered-architecture.md) (layered architecture),
-[ADR-0013](ADR-0013-constructor-injection.md) (constructor injection), and
-[ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork).
+[ADR-0013](ADR-0013-constructor-injection.md) (constructor injection),
+[ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork), and
+[ADR-0015](ADR-0015-project-ownership.md) (project ownership).
 
 ## Layers
 
@@ -211,6 +212,14 @@ REST-enforced:
 25. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`.
 26. JSON only; no cookies, CSRF, or CORS in the MVP.
 
+Ownership (schema-enforced, V3):
+
+- Every project has exactly one owner: `projects.owner_id` is `NOT NULL` and references `users(id)`.
+- A user may own zero or many projects; deleting a user with projects is blocked by `ON DELETE RESTRICT`.
+- Tasks inherit ownership through their project and have no `owner_id`.
+- Owner-scoped queries and cross-owner 404 behavior are deferred to the security phase (ADR-0015); the MVP
+  still lists all projects until then.
+
 ## Cross-cutting concerns
 
 | Concern | Mechanism | ADR |
@@ -229,7 +238,7 @@ REST-enforced:
 | Pages | `@Controller` + POST-redirect-GET + scoped advice | 0011, 0012 |
 | REST contract | `@RestController`, `/api`, status codes, `Location` | 0010, 0011 |
 | Errors | page advice → error views; REST advice → `ProblemDetail` | 0011, 0012 |
-| Users schema | `users` table in V2; no security wiring or ownership yet | 0014 |
+| Users schema | `users` table in V2; `projects.owner_id` in V3; no security wiring or owner scoping yet | 0014, 0015 |
 | Boundary enforcement | `scripts/verify-architecture.sh` | 0012 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
 
@@ -251,12 +260,13 @@ REST-enforced:
 | [0012](ADR-0012-layered-architecture.md) | Spring Boot Layered Architecture | accepted |
 | [0013](ADR-0013-constructor-injection.md) | Constructor injection only | accepted |
 | [0014](ADR-0014-users-table-ahead-of-spring-security.md) | Users table ahead of Spring Security | accepted |
+| [0015](ADR-0015-project-ownership.md) | Projects belong to a user | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
-API versioning, pagination, CORS, Spring Security and multi-user ownership (the `users` table is groundwork
-only), a SPA or mobile client over the same API, multiple boards per project, per-board workflow states,
-drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications, archiving. Each
-needs an ADR and must not bend the dependency rule.
+API versioning, pagination, CORS, Spring Security and multi-user authorization (ownership is already recorded
+by `projects.owner_id`), a SPA or mobile client over the same API, multiple boards per project, per-board
+workflow states, drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications,
+archiving. Each needs an ADR and must not bend the dependency rule.
