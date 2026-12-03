@@ -39,3 +39,7 @@ out/
 ### Local environment ###
 .env
 .env.local
+
+### Local harness ###
+.opencode
+opencode.jsonc
