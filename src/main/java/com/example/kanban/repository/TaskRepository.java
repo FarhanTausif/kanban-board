@@ -1,0 +1,54 @@
+package com.example.kanban.repository;
+
+import com.example.kanban.model.Task;
+import com.example.kanban.model.WorkflowState;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Task access is always project-scoped; there is deliberately no global lookup by id.
+ */
+public interface TaskRepository extends JpaRepository<Task, UUID> {
+
+    Optional<Task> findByProjectIdAndId(UUID projectId, UUID id);
+
+    @Query("""
+           SELECT t FROM Task t
+           WHERE t.projectId = :projectId
+           ORDER BY t.position ASC
+           """)
+    List<Task> findAllForProject(@Param("projectId") UUID projectId);
+
+    @Query("""
+           SELECT COALESCE(MAX(t.position), -1) + 1
+           FROM Task t
+           WHERE t.projectId = :projectId AND t.state = :state
+           """)
+    int nextPosition(@Param("projectId") UUID projectId, @Param("state") WorkflowState state);
+
+    @Query("""
+           SELECT t.projectId AS projectId, COUNT(t) AS total
+           FROM Task t
+           GROUP BY t.projectId
+           """)
+    List<ProjectTaskCount> countByProject();
+
+    @Modifying
+    @Transactional
+    @Query("DELETE FROM Task t WHERE t.projectId = :projectId")
+    void deleteByProjectId(@Param("projectId") UUID projectId);
+
+    interface ProjectTaskCount {
+
+        UUID getProjectId();
+
+        long getTotal();
+    }
+}

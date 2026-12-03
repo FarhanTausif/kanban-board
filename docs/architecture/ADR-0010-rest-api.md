@@ -46,7 +46,7 @@ static UI, no redirects, and no form posts in the MVP.
 - The MVP ships no human-facing UI; a client must be built separately.
 - CORS, authentication, and API versioning become explicit future work.
 - JSON payloads are less accessible out of the box than server-rendered pages.
-- The API contract must be documented and kept in sync (OpenAPI in Phase 6).
+- The API contract must be documented and kept in sync (OpenAPI in Phase 5).
 
 **Neutral / follow-up**
 

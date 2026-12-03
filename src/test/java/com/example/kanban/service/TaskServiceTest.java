@@ -1,0 +1,256 @@
+package com.example.kanban.service;
+
+import com.example.kanban.dto.BoardResponse;
+import com.example.kanban.dto.CreatedResponse;
+import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.TaskRequest;
+import com.example.kanban.dto.TaskResponse;
+import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.model.Priority;
+import com.example.kanban.model.Project;
+import com.example.kanban.model.Task;
+import com.example.kanban.model.WorkflowState;
+import com.example.kanban.repository.ProjectRepository;
+import com.example.kanban.repository.TaskRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class TaskServiceTest {
+
+    private static final UUID OWNER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID TASK_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final Instant CREATED_AT = Instant.parse("2026-01-01T09:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-02-01T09:00:00Z");
+
+    @Mock
+    private ProjectRepository projectRepository;
+
+    @Mock
+    private TaskRepository taskRepository;
+
+    private TaskService taskService;
+
+    @BeforeEach
+    void setUp() {
+        taskService = new TaskService(projectRepository, taskRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    @Test
+    void createTaskAppendsToBacklogAndDefaultsPriorityToMedium() {
+        when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
+        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(4);
+
+        CreatedResponse response = taskService.createTask(PROJECT_ID,
+                new TaskRequest("  Write tests  ", "Description", null));
+
+        ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
+        verify(taskRepository).save(saved.capture());
+        Task task = saved.getValue();
+        assertThat(task.getId()).isEqualTo(response.id());
+        assertThat(task.getProjectId()).isEqualTo(PROJECT_ID);
+        assertThat(task.getTitle()).isEqualTo("Write tests");
+        assertThat(task.getDescription()).isEqualTo("Description");
+        assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
+        assertThat(task.getPriority()).isEqualTo(Priority.MEDIUM);
+        assertThat(task.getPosition()).isEqualTo(4);
+        assertThat(task.getCreatedAt()).isEqualTo(NOW);
+        assertThat(task.getUpdatedAt()).isEqualTo(NOW);
+    }
+
+    @Test
+    void createTaskKeepsTheRequestedPriority() {
+        when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
+        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(0);
+
+        taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, Priority.URGENT));
+
+        ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
+        verify(taskRepository).save(saved.capture());
+        assertThat(saved.getValue().getPriority()).isEqualTo(Priority.URGENT);
+    }
+
+    @Test
+    void createTaskThrowsWhenTheProjectIsMissing() {
+        when(projectRepository.existsById(PROJECT_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null)))
+                .isInstanceOf(ProjectNotFoundException.class);
+        verify(taskRepository, never()).nextPosition(any(), any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void createTaskRejectsBlankTitle() {
+        when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
+        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(0);
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("  ", null, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void getTaskUsesTheProjectScopedLookup() {
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID))
+                .thenReturn(Optional.of(task(TASK_ID, WorkflowState.BACKLOG, 1, CREATED_AT)));
+
+        TaskResponse response = taskService.getTask(PROJECT_ID, TASK_ID);
+
+        assertThat(response.id()).isEqualTo(TASK_ID);
+        assertThat(response.projectId()).isEqualTo(PROJECT_ID);
+        assertThat(response.state()).isEqualTo(WorkflowState.BACKLOG);
+        assertThat(response.priority()).isEqualTo(Priority.MEDIUM);
+        assertThat(response.position()).isEqualTo(1);
+    }
+
+    @Test
+    void getTaskThrowsWhenTheTaskIsInAnotherProjectOrMissing() {
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.getTask(PROJECT_ID, TASK_ID))
+                .isInstanceOf(TaskNotFoundException.class);
+    }
+
+    @Test
+    void listTasksKeepsRepositoryOrder() {
+        when(taskRepository.findAllForProject(PROJECT_ID)).thenReturn(List.of(
+                task(UUID.randomUUID(), WorkflowState.BACKLOG, 0, CREATED_AT),
+                task(UUID.randomUUID(), WorkflowState.BACKLOG, 1, CREATED_AT)));
+
+        List<TaskResponse> tasks = taskService.listTasks(PROJECT_ID);
+
+        assertThat(tasks).extracting(TaskResponse::position).containsExactly(0, 1);
+    }
+
+    @Test
+    void updateTaskChangesOnlyEditableFields() {
+        Task task = task(TASK_ID, WorkflowState.REVIEW, 2, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+
+        TaskResponse response = taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("  Renamed  ", "New description", Priority.HIGH));
+
+        assertThat(response.title()).isEqualTo("Renamed");
+        assertThat(response.description()).isEqualTo("New description");
+        assertThat(response.priority()).isEqualTo(Priority.HIGH);
+        assertThat(response.state()).isEqualTo(WorkflowState.REVIEW);
+        assertThat(response.position()).isEqualTo(2);
+        assertThat(response.updatedAt()).isEqualTo(NOW);
+        verify(taskRepository).save(task);
+    }
+
+    @Test
+    void updateTaskWithNullPriorityKeepsTheCurrentPriority() {
+        Task task = task(TASK_ID, WorkflowState.REVIEW, 2, CREATED_AT);
+        task.setPriority(Priority.LOW);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+
+        TaskResponse response = taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("Renamed", null, null));
+
+        assertThat(response.priority()).isEqualTo(Priority.LOW);
+    }
+
+    @Test
+    void deleteTaskDeletesTheScopedTask() {
+        Task task = task(TASK_ID, WorkflowState.DONE, 0, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+
+        taskService.deleteTask(PROJECT_ID, TASK_ID);
+
+        verify(taskRepository).delete(task);
+    }
+
+    @Test
+    void movingToTheCurrentStateIsANoOp() {
+        Task task = task(TASK_ID, WorkflowState.BACKLOG, 2, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+
+        TaskResponse response = taskService.moveTask(PROJECT_ID, TASK_ID,
+                new MoveTaskRequest(WorkflowState.BACKLOG));
+
+        assertThat(response.state()).isEqualTo(WorkflowState.BACKLOG);
+        assertThat(response.updatedAt()).isEqualTo(CREATED_AT);
+        verify(taskRepository, never()).nextPosition(any(), any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void movingToAnotherStateAppendsToThatColumn() {
+        Task task = task(TASK_ID, WorkflowState.BACKLOG, 0, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.REVIEW)).thenReturn(5);
+
+        TaskResponse response = taskService.moveTask(PROJECT_ID, TASK_ID,
+                new MoveTaskRequest(WorkflowState.REVIEW));
+
+        assertThat(response.state()).isEqualTo(WorkflowState.REVIEW);
+        assertThat(response.position()).isEqualTo(5);
+        assertThat(response.updatedAt()).isEqualTo(NOW);
+        verify(taskRepository).save(task);
+    }
+
+    @Test
+    void getBoardGroupsTasksIntoEnumOrderedColumns() {
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        Task backlogFirst = task(UUID.randomUUID(), WorkflowState.BACKLOG, 0, CREATED_AT);
+        Task done = task(UUID.randomUUID(), WorkflowState.DONE, 0, CREATED_AT);
+        Task backlogSecond = task(UUID.randomUUID(), WorkflowState.BACKLOG, 1, CREATED_AT);
+        when(taskRepository.findAllForProject(PROJECT_ID)).thenReturn(List.of(backlogFirst, done, backlogSecond));
+
+        BoardResponse board = taskService.getBoard(PROJECT_ID);
+
+        assertThat(board.projectId()).isEqualTo(PROJECT_ID);
+        assertThat(board.projectName()).isEqualTo("Board");
+        assertThat(board.columns().keySet())
+                .containsExactly(WorkflowState.BACKLOG, WorkflowState.IN_PROGRESS, WorkflowState.REVIEW,
+                        WorkflowState.DONE);
+        assertThat(board.columns().get(WorkflowState.BACKLOG))
+                .extracting(TaskResponse::id)
+                .containsExactly(backlogFirst.getId(), backlogSecond.getId());
+        assertThat(board.columns().get(WorkflowState.IN_PROGRESS)).isEmpty();
+        assertThat(board.columns().get(WorkflowState.REVIEW)).isEmpty();
+        assertThat(board.columns().get(WorkflowState.DONE))
+                .extracting(TaskResponse::id)
+                .containsExactly(done.getId());
+    }
+
+    @Test
+    void getBoardThrowsWhenTheProjectIsMissing() {
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.getBoard(PROJECT_ID))
+                .isInstanceOf(ProjectNotFoundException.class);
+        verifyNoInteractions(taskRepository);
+    }
+
+    private Project project() {
+        return new Project(PROJECT_ID, OWNER_ID, "Board", null, CREATED_AT, CREATED_AT);
+    }
+
+    private Task task(UUID id, WorkflowState state, int position, Instant updatedAt) {
+        return new Task(id, PROJECT_ID, "Task", null, state, Priority.MEDIUM, position, CREATED_AT, updatedAt);
+    }
+}
