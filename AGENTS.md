@@ -14,7 +14,7 @@ Mockito · Testcontainers (optional, Docker required).
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard |
-| 2 — Backend | 🚧 in progress | `Project`/`Task` model, repositories + JPQL, services, DTOs, local user provider, tests |
+| 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, services, DTOs, local user provider, tests |
 | 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
 | 4 — REST API | ⬜ not started | JSON `@RestController` classes, DTOs, scoped `@RestControllerAdvice` |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |

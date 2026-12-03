@@ -11,7 +11,7 @@ Last refined: 2026-12-02.
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard, docs and skills aligned |
-| 2 — Backend | 🚧 in progress | `Project`/`Task` model, repositories + JPQL, `ProjectService`/`TaskService`, DTOs, exceptions, local user provider, model/repository/service tests |
+| 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, `ProjectService`/`TaskService`, DTOs, exceptions, `CurrentUserProvider` + local user bootstrap, 37 model/repository/service tests |
 | 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
 | 4 — REST API | ⬜ not started | JSON `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
@@ -51,17 +51,17 @@ databases. `contextLoads` runs under `@ActiveProfiles("test")`, so tests never t
 Absorbs the former Phase 3 (model), Phase 4 (repository), and Phase 5 (service) into one backend phase. It
 contains no page templates or REST controllers; those are Phases 3 and 4.
 
-- [ ] `model.WorkflowState` and `model.Priority` enums.
-- [ ] `model.Project` (`ownerId` immutable) and `model.Task` JPA entities with explicit column mappings.
-- [ ] `AppConfig` with the `Clock` bean and the `CurrentUserProvider` bean; `LocalUserProperties`,
+- [x] `model.WorkflowState` and `model.Priority` enums.
+- [x] `model.Project` (`ownerId` immutable) and `model.Task` JPA entities with explicit column mappings.
+- [x] `AppConfig` with the `Clock` bean and the `CurrentUserProvider` bean; `LocalUserProperties`,
   `LocalCurrentUserProvider`, and `LocalUserBootstrap` (ADR-0016).
-- [ ] `ProjectRepository` and `TaskRepository` with JPQL ordering, scoped lookups, `nextPosition`,
+- [x] `ProjectRepository` and `TaskRepository` with JPQL ordering, scoped lookups, `nextPosition`,
   `countByProject`, and `deleteByProjectId`.
-- [ ] `ProjectService`, `TaskService`, request/response DTOs, and `ProjectNotFoundException` /
+- [x] `ProjectService`, `TaskService`, request/response DTOs, and `ProjectNotFoundException` /
   `TaskNotFoundException`; owner resolution through `CurrentUserProvider`.
-- [ ] Model unit tests, persistence tests against `kanban_test` with a local-user fixture, and Mockito
+- [x] Model unit tests, persistence tests against `kanban_test` with a local-user fixture, and Mockito
   service tests.
-- [ ] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
 
 ## 1. Product scope
 

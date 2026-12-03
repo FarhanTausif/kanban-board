@@ -17,3 +17,8 @@ spring:
 
   thymeleaf:
     cache: false
+
+kanban:
+  local-user:
+    # Tests insert the same fixed user through LocalUserFixture; never seed implicitly.
+    enabled: false

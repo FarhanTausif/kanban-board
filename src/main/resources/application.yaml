@@ -25,3 +25,10 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+
+kanban:
+  local-user:
+    # One configured owner until Spring Security lands (ADR-0016). Disable in any real deployment.
+    enabled: true
+    id: ${KANBAN_LOCAL_USER_ID:00000000-0000-0000-0000-000000000001}
+    username: ${KANBAN_LOCAL_USER_USERNAME:local-user}
