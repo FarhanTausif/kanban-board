@@ -74,7 +74,7 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 
 ## Manual smoke test
 
-After Phases 6/7, with the app running.
+After the Web UI and REST API phases, with the app running.
 
 ### Pages
 

@@ -11,7 +11,7 @@ unlinked, deferring project/task ownership. That leaves the schema unable to ans
 question: whose board is this? In a Kanban board, one user can have zero, one, or many projects, and a project
 is not shared between users.
 
-The project has no application code yet (`PLAN.md` Phases 3-9), so no `projects` rows exist. This is the
+The project had no application code when this decision was written, so no `projects` rows exist. This is the
 cheapest moment to model ownership; adding a nullable column now and tightening it later would require a
 back-fill and a second migration. Spring Security is still out of MVP scope, so only the schema relationship
 is decided here, not authentication or authorization behavior.
@@ -71,5 +71,5 @@ We will model a one-to-many ownership relationship from users to projects:
 
 - Schema: `src/main/resources/db/migration/V3__add_project_owner.sql`; `V1` and `V2` are never edited.
 - `docs/architecture/ERD.md` shows `USERS ||--o{ PROJECTS` and `projects.owner_id`.
-- Service tests must create a user before creating a project once Phase 5 exists.
+- Persistence tests must create a user before creating a project; service tests mock the repositories.
 - Review rejects `owner_id` on `tasks`, nullable project owners, or request DTOs that accept an owner id.

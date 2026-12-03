@@ -10,17 +10,14 @@ Last refined: 2026-12-02.
 | Phase | State | Notes |
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
-| 1 — Foundation | ✅ done | Build, datasource, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, `.env.example` verified |
-| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 users + ownership groundwork, architecture guard, docs and skills aligned; no application code |
-| 3 — Model | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities + enums, invariants, constraints |
-| 4 — Repository | ⬜ not started | Spring Data repositories, JPQL, scoped task lookups, repository tests |
-| 5 — Service | ⬜ not started | `ProjectService`, `TaskService`, DTOs, exceptions, service tests |
-| 6 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
-| 7 — REST API | ⬜ not started | JSON `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` |
-| 8 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
-| 9 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
+| 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard, docs and skills aligned |
+| 2 — Backend | 🚧 in progress | `Project`/`Task` model, repositories + JPQL, `ProjectService`/`TaskService`, DTOs, exceptions, local user provider, model/repository/service tests |
+| 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
+| 4 — REST API | ⬜ not started | JSON `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` |
+| 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
+| 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
-### Phase 1 — complete
+### Phase 0–1 — complete (environment, foundation, architecture; PR #1)
 
 - [x] Rename the base package to `com.example.kanban`.
 - [x] Initialize git and commit the project and harness.
@@ -33,30 +30,38 @@ Last refined: 2026-12-02.
 - [x] Add `src/test/resources/application-test.yaml` targeting `kanban_test`.
 - [x] Add the `testcontainers` tag split in `build.gradle`.
 - [x] Add `.env.example`.
-- [x] Gate: `./gradlew check` and `./scripts/verify-architecture.sh` green.
-
-Local environment: `kanban_test` exists and is owned by `kanban_user`; V1, V2, and V3 are applied to both
-databases. `contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
-
-### Phase 2 — complete (PR #1)
-
-This phase is the architecture and harness change only. It deliberately contains no entities, services,
-controllers, or templates.
-
-- [x] Replace the hexagonal packages with the layered skeleton: `config`, `controller`, `dto`, `exception`,
-      `model`, `repository`, `service`, each with a `package-info.java`.
+- [x] Replace the hexagonal packages with the layered skeleton; each layer keeps a `package-info.java`.
 - [x] Record the architecture decision in `ADR-0012` (layered architecture) and `ADR-0013` (constructor
       injection only); mark the superseded ADRs.
 - [x] Align `AGENTS.md`, `PLAN.md`, `docs/architecture/README.md`, `docs/development.md`,
       `docs/definition-of-done.md`, the skills, commands, and subagents.
 - [x] Add the ERD design at `docs/architecture/ERD.md`.
-- [x] Add `V2__create_users.sql` as Spring Security groundwork (ADR-0014); no `User` entity or security
-      dependency yet; ownership follows in V3.
-- [x] Add `V3__add_project_owner.sql`: `projects.owner_id` references `users(id)` (ADR-0015); no auth or
-      owner-scoped queries yet.
+- [x] Add `V2__create_users.sql` as Spring Security groundwork (ADR-0014).
+- [x] Add `V3__add_project_owner.sql`: `projects.owner_id` references `users(id)` (ADR-0015).
+- [x] Record `ADR-0016`: one configured local user until Spring Security.
 - [x] Extend `scripts/verify-architecture.sh` to guard every layer, forbid `@Autowired` in `src/main`, and
       keep JPA/templates/schema rules mechanical.
-- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew compileJava` are green.
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` are green.
+
+Local environment: `kanban_test` exists and is owned by `kanban_user`; V1, V2, and V3 are applied to both
+databases. `contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
+
+### Phase 2 — Backend (this change set)
+
+Absorbs the former Phase 3 (model), Phase 4 (repository), and Phase 5 (service) into one backend phase. It
+contains no page templates or REST controllers; those are Phases 3 and 4.
+
+- [ ] `model.WorkflowState` and `model.Priority` enums.
+- [ ] `model.Project` (`ownerId` immutable) and `model.Task` JPA entities with explicit column mappings.
+- [ ] `AppConfig` with the `Clock` bean and the `CurrentUserProvider` bean; `LocalUserProperties`,
+  `LocalCurrentUserProvider`, and `LocalUserBootstrap` (ADR-0016).
+- [ ] `ProjectRepository` and `TaskRepository` with JPQL ordering, scoped lookups, `nextPosition`,
+  `countByProject`, and `deleteByProjectId`.
+- [ ] `ProjectService`, `TaskService`, request/response DTOs, and `ProjectNotFoundException` /
+  `TaskNotFoundException`; owner resolution through `CurrentUserProvider`.
+- [ ] Model unit tests, persistence tests against `kanban_test` with a local-user fixture, and Mockito
+  service tests.
+- [ ] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
 
 ## 1. Product scope
 
@@ -501,14 +506,12 @@ One phase per change set. A phase is done only when the deliverable and gate pas
 
 | Phase | Deliverable | Gate |
 | --- | --- | --- |
-| 2 — Architecture & harness | Layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 schema groundwork, architecture guard, aligned docs/skills | `./scripts/verify-architecture.sh` + `./gradlew compileJava` |
-| 3 — Model | `Project` (with `ownerId`), `Task`, `Priority`, `WorkflowState` JPA entities + enums | Model tests; schema validation |
-| 4 — Repository | `ProjectRepository`, `TaskRepository`, JPQL, scoped lookups | Repository/persistence tests |
-| 5 — Service | `ProjectService`, `TaskService`, request/response DTOs, exceptions | Service tests with mocked repositories |
-| 6 — Web UI | Page controllers, form DTOs, templates, fragments, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
-| 7 — REST API | `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
-| 8 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented `/api` routes |
-| 9 — Quality | Complete test pyramid, ADRs, docs | `./gradlew check`, arch guard, DoD |
+| 1 — Foundation & architecture | Build, layered packages, ADR-0012–0016, ERD, V1–V3 schema, architecture guard, aligned docs/skills | `./scripts/verify-architecture.sh` + `./gradlew check` |
+| 2 — Backend | `Project` (with `ownerId`), `Task`, enums, `ProjectRepository`, `TaskRepository`, JPQL, `ProjectService`, `TaskService`, DTOs, exceptions, local user | Model + repository + service tests; schema validation |
+| 3 — Web UI | Page controllers, form DTOs, templates, fragments, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
+| 4 — REST API | `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
+| 5 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented `/api` routes |
+| 6 — Quality | Complete test pyramid, ADRs, docs | `./gradlew check`, arch guard, DoD |
 
 Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 

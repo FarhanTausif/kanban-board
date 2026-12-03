@@ -134,7 +134,7 @@ optional, deferred, or "will do later".
 - [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md`.
 - [ ] `docs/architecture/README.md` matches the actual package map and both route sets.
 - [ ] `docs/architecture/ERD.md` matches the V1 + V2 + V3 schema and the `model` package.
-- [ ] `docs/api/openapi.yaml` matches the implemented `/api` routes and schemas (Phase 7).
+- [ ] `docs/api/openapi.yaml` matches the implemented `/api` routes and schemas (Phase 5).
 - [ ] `docs/development.md` reproduces a working environment from scratch, including the page walkthrough and
       curl examples.
 - [ ] `PLAN.md` status reflects reality.
