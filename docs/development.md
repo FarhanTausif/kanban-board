@@ -29,7 +29,7 @@ Never commit `.env` or real credentials. `.env` is ignored by git.
 ## Database
 
 The current machine already has `kanban_db`, `kanban_test`, the `kanban_user` role, and a Flyway history table
-with `V1` applied. To make the setup reproducible on a new machine:
+with `V1` and `V2` applied. To make the setup reproducible on a new machine:
 
 ```bash
 ./scripts/dev-db.sh
@@ -62,7 +62,7 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 - API base: <http://localhost:8080/api/projects> (404 until the REST controllers exist).
 - Board JSON: `http://localhost:8080/api/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
-- Hikari connects to `kanban_db`; Flyway applies `V1` (`projects` + `tasks`) on startup.
+- Hikari connects to `kanban_db`; Flyway applies `V1` (`projects` + `tasks`) and `V2` (`users`) on startup.
 - Architecture: `docs/architecture/README.md`; schema diagram: `docs/architecture/ERD.md`.
 
 ## Manual smoke test
@@ -169,7 +169,7 @@ src/main/java/com/example/kanban
 └── service                      # ProjectService, TaskService
 src/main/resources
 ├── application.yaml
-├── db/migration                 # Flyway (V1: projects + tasks)
+├── db/migration                 # Flyway (V1: projects + tasks, V2: users)
 ├── static                       # css, js, vendored Bootstrap
 └── templates                    # projects.html, board.html, fragments, error
 src/test/java/com/example/kanban
@@ -188,8 +188,9 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | `password authentication failed for user "postgres"` in `dev-db.sh` | The superuser uses peer auth, not a password | `sudo -u postgres psql -c "CREATE DATABASE kanban_test OWNER kanban_user;"` |
 | Tests fail connecting to `kanban_test` | Test database missing | `sudo -u postgres createdb -O kanban_user kanban_test` |
 | `Schema-validation: missing table "tasks"` | Entity added before V1, or the migration never ran | Check `flyway_schema_history`; do not add entities before the migration |
-| Flyway checksum mismatch | An applied migration was edited | Revert it; add `V2__...` instead |
+| Flyway checksum mismatch | An applied migration was edited | Revert it; add `V3__...` instead |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
+| `users` table exists but nothing can log in | Expected: V2 is security groundwork only | Do not add Spring Security without a superseding ADR (ADR-0014) |
 | Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
 | Tasks leak into another project | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |

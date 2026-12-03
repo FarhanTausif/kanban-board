@@ -5,8 +5,9 @@ Layered Architecture application. The core rule: **source dependencies point inw
 and HTTP are details around a layered service core.
 
 **Diagrams:** the entity relationship diagram is in [ERD.md](ERD.md). Decisions are in
-[ADR-0012](ADR-0012-layered-architecture.md) (layered architecture) and
-[ADR-0013](ADR-0013-constructor-injection.md) (constructor injection).
+[ADR-0012](ADR-0012-layered-architecture.md) (layered architecture),
+[ADR-0013](ADR-0013-constructor-injection.md) (constructor injection), and
+[ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork).
 
 ## Layers
 
@@ -228,6 +229,7 @@ REST-enforced:
 | Pages | `@Controller` + POST-redirect-GET + scoped advice | 0011, 0012 |
 | REST contract | `@RestController`, `/api`, status codes, `Location` | 0010, 0011 |
 | Errors | page advice → error views; REST advice → `ProblemDetail` | 0011, 0012 |
+| Users schema | `users` table in V2; no security wiring or ownership yet | 0014 |
 | Boundary enforcement | `scripts/verify-architecture.sh` | 0012 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
 
@@ -248,11 +250,13 @@ REST-enforced:
 | [0011](ADR-0011-hybrid-delivery.md) | Thymeleaf UI plus JSON REST API over one service layer | accepted |
 | [0012](ADR-0012-layered-architecture.md) | Spring Boot Layered Architecture | accepted |
 | [0013](ADR-0013-constructor-injection.md) | Constructor injection only | accepted |
+| [0014](ADR-0014-users-table-ahead-of-spring-security.md) | Users table ahead of Spring Security | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
-API versioning, pagination, CORS, authentication/users, a SPA or mobile client over the same API, multiple
-boards per project, per-board workflow states, drag-and-drop, priority filters, due dates, labels, comments,
-activity history, notifications, archiving. Each needs an ADR and must not bend the dependency rule.
+API versioning, pagination, CORS, Spring Security and multi-user ownership (the `users` table is groundwork
+only), a SPA or mobile client over the same API, multiple boards per project, per-board workflow states,
+drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications, archiving. Each
+needs an ADR and must not bend the dependency rule.

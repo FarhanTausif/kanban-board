@@ -11,7 +11,7 @@ Last refined: 2026-12-02.
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation | ✅ done | Build, datasource, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, `.env.example` verified |
-| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013, ERD, architecture guard, docs and skills aligned; no application code |
+| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013/0014, ERD, V2 `users` groundwork, architecture guard, docs and skills aligned; no application code |
 | 3 — Model | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities + enums, invariants, constraints |
 | 4 — Repository | ⬜ not started | Spring Data repositories, JPQL, scoped task lookups, repository tests |
 | 5 — Service | ⬜ not started | `ProjectService`, `TaskService`, DTOs, exceptions, service tests |
@@ -35,7 +35,7 @@ Last refined: 2026-12-02.
 - [x] Add `.env.example`.
 - [x] Gate: `./gradlew check` and `./scripts/verify-architecture.sh` green.
 
-Local environment: `kanban_test` exists and is owned by `kanban_user`; V1 is applied to both databases.
+Local environment: `kanban_test` exists and is owned by `kanban_user`; V1 and V2 are applied to both databases.
 `contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
 
 ### Phase 2 — complete (PR #1)
@@ -50,6 +50,8 @@ controllers, or templates.
 - [x] Align `AGENTS.md`, `PLAN.md`, `docs/architecture/README.md`, `docs/development.md`,
       `docs/definition-of-done.md`, the skills, commands, and subagents.
 - [x] Add the ERD design at `docs/architecture/ERD.md`.
+- [x] Add `V2__create_users.sql` as Spring Security groundwork (ADR-0014); no `User` entity, security
+      dependency, or ownership column yet.
 - [x] Extend `scripts/verify-architecture.sh` to guard every layer, forbid `@Autowired` in `src/main`, and
       keep JPA/templates/schema rules mechanical.
 - [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew compileJava` are green.
@@ -117,6 +119,10 @@ Invariants:
 8. `updatedAt` is supplied by the service through an injected `Clock`.
 9. A task from another project is indistinguishable from a missing task: both produce a 404.
 
+The `users` table (V2) has no entity or service in the MVP. When Spring Security is added, its entity, role
+enum, and lookup rules get their own phase and ADR; do not add `owner_id` to `projects` or `tasks` before the
+ownership model is decided (ADR-0014).
+
 ## 3. Services
 
 Twelve service methods. Each takes plain Java input (DTOs or primitives) and returns plain Java output
@@ -153,9 +159,10 @@ service layer never sees Spring MVC, Jackson, or Thymeleaf types.
 - `listProjects` loads projects ordered by name and joins task counts from `countByProject()`.
 - `listTasks` returns the project's tasks ordered by `position`, without grouping.
 
-## 4. Database schema (V1)
+## 4. Database schema (V1 + V2)
 
-`V1__create_projects_and_tasks.sql`. This is the first migration; there is no V0.
+`V1__create_projects_and_tasks.sql` is the first migration; there is no V0. `V2__create_users.sql` adds the
+`users` table as Spring Security groundwork (ADR-0014). Never edit an applied migration.
 
 ```sql
 CREATE TABLE projects (
@@ -193,6 +200,28 @@ CREATE INDEX idx_tasks_project_state_position
     ON tasks (project_id, state, position);
 ```
 
+### V2 — users (security groundwork)
+
+`V2__create_users.sql` adds the table Spring Security will use later. It is not linked to projects or tasks
+yet, and no login flow exists. See ADR-0014.
+
+```sql
+CREATE TABLE users (
+    id UUID PRIMARY KEY,
+    username VARCHAR(120) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(30) NOT NULL DEFAULT 'USER',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+
+    CONSTRAINT uq_users_username UNIQUE (username),
+    CONSTRAINT chk_users_username_not_blank CHECK (btrim(username) <> ''),
+    CONSTRAINT chk_users_password_hash_not_blank CHECK (btrim(password_hash) <> ''),
+    CONSTRAINT chk_users_role CHECK (role IN ('USER', 'ADMIN'))
+);
+```
+
 Notes:
 
 - `ON DELETE RESTRICT` is deliberate. Deletion is explicit in the service; direct SQL cannot silently wipe
@@ -201,6 +230,10 @@ Notes:
 - `priority` and `state` are stored as enum names (`@Enumerated(EnumType.STRING)`); ordinals are forbidden.
 - `Task` stores `projectId` as a `UUID` column, not a `@ManyToOne` association; the MVP does not need a JPA
   association and avoids lazy-loading leaks.
+- `users` is groundwork only: no `owner_id` foreign keys, no `User` entity, and no Spring Security dependency
+  yet. Multi-user ownership needs its own ADR and migration (ADR-0014).
+- `password_hash` stores encoded passwords only; plaintext is forbidden. `role` is `USER` or `ADMIN` and
+  `enabled` allows an account to be disabled without deleting it.
 
 ## 5. Web UI (Thymeleaf)
 
@@ -487,6 +520,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | API style | Resource-oriented `/api` paths, standard verbs, `Location` on create, RFC 9457 errors |
 | Error handling | Two `assignableTypes`-scoped advices: page views for page controllers, `ProblemDetail` for REST controllers |
 | API versioning | Deferred; `/api` is the MVP contract |
+| Users table | `users` exists in V2 as Spring Security groundwork; no security dependency, login, user CRUD, or ownership yet (ADR-0014) |
 
 ### Deltas from `kanban-plan.pdf`
 
@@ -506,7 +540,8 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 1. **Model** — entity field mapping, enum string persistence, constraint validation.
 2. **Service** — every service method with mocked repositories; cross-project lookup returns not found;
    cascade order; count aggregation; same-state no-op; updated responses returned by update/move.
-3. **Persistence** — both tables, FK, checks, enum strings, per-project positions, JPQL ordering/counts.
+3. **Persistence** — the three tables, FK, checks, unique username, enum strings, per-project positions, JPQL
+   ordering/counts.
 4. **Web** — view names, model attributes, redirects, rendered fragments, validation re-render, 404 page,
    `th:text` escaping.
 5. **REST** — status codes, `Location`, JSON bodies, enum names, validation 400, missing/cross-project 404,
@@ -517,7 +552,7 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
 ## 11. Definition of done (MVP)
 
 - App starts on Java 25 and connects to PostgreSQL.
-- Flyway creates `projects` and `tasks`; Hibernate validates.
+- Flyway creates `users`, `projects`, and `tasks`; Hibernate validates.
 - `GET /projects` renders every project with its task count and last update.
 - `GET /projects/{id}/board` renders that project's four columns.
 - Every project's board is independent; a task never appears on another project's board.
@@ -539,7 +574,8 @@ Detailed checklist: `docs/definition-of-done.md`.
 
 ## 12. Out of scope
 
-Authentication/users, multiple boards per project, per-board workflow states, drag-and-drop, priority
+Authentication/authorization enforcement, user management, and project/task ownership (the `users` table is
+groundwork only), multiple boards per project, per-board workflow states, drag-and-drop, priority
 ordering/filtering, due dates, labels, comments, activity history, notifications, API versioning, pagination,
 CORS, project name uniqueness, archiving, soft delete. Design so they remain addable.
 

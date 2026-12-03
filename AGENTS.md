@@ -14,7 +14,7 @@ Mockito · Testcontainers (optional, Docker required).
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation | ✅ done | Build, datasource, layered package skeleton, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, `.env.example` verified |
-| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013, ERD, architecture guard, docs and skills aligned; no application code |
+| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013/0014, ERD, V2 `users` groundwork, architecture guard, docs and skills aligned; no application code |
 | 3 — Model | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities + enums, invariants, constraints |
 | 4 — Repository | ⬜ not started | Spring Data repositories, JPQL queries, scoped lookups, repository tests |
 | 5 — Service | ⬜ not started | `ProjectService`, `TaskService`, DTOs, exceptions, service tests |
@@ -99,6 +99,9 @@ Rules:
   JPA entities; page model attributes and JSON bodies contain DTOs only.
 - **Schema:** Flyway only. `ddl-auto: validate`; never `create`, `create-drop`, or `update`. Never edit an
   applied migration — add a new one.
+- **Users:** the `users` table exists in V2 as Spring Security groundwork (ADR-0014). Do not add Spring
+  Security, login, user CRUD, or `owner_id` on projects/tasks without a superseding ADR; the MVP stays
+  single-user. Never store plaintext passwords; `password_hash` holds encoded values only.
 - **IDs:** UUIDs generated in the service layer (`UUID.randomUUID()`), not by the database.
 - **Time:** inject `java.time.Clock` into services; use `clock.instant()` where a timestamp is needed.
 - **States:** persisted as enum names (`EnumType.STRING`), never ordinals. The DB `CHECK` constraint and the
@@ -143,7 +146,8 @@ This project is also a Spring learning vehicle. Prefer explicit, idiomatic Sprin
 
 ## Out of scope for the MVP
 
-Authentication/users, multiple boards per project, per-board workflow states, drag-and-drop, priority
+Authentication/authorization enforcement, user management, and project/task ownership (the `users` table is
+groundwork only), multiple boards per project, per-board workflow states, drag-and-drop, priority
 ordering/filtering, due dates, labels, comments, activity history, notifications, API versioning, pagination,
 CORS, project name uniqueness, archiving, soft delete. Design so they can be added, but do not build them.
 

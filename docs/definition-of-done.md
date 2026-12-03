@@ -7,8 +7,8 @@ optional, deferred, or "will do later".
 
 - [ ] Application starts on Java 25 and connects to PostgreSQL.
       Verify: `./gradlew bootRun`, startup logs show Hikari + Flyway.
-- [ ] Flyway creates `projects` and `tasks`, and `ddl-auto: validate` passes with both entities.
-      Verify: `./gradlew test`; `flyway_schema_history` has V1.
+- [ ] Flyway creates `users`, `projects`, and `tasks`, and `ddl-auto: validate` passes with both entities.
+      Verify: `./gradlew test`; `flyway_schema_history` has V1 and V2.
 - [ ] `GET /projects` renders every project with name, description, task count, and last update.
       Verify: MockMvc page test with two projects + manual walkthrough.
 - [ ] `GET /api/projects` returns the same list as JSON.
@@ -93,7 +93,7 @@ optional, deferred, or "will do later".
       Verify: JSON assertions on `state`, `priority`, `updatedAt`.
 - [ ] The REST advice never handles page controllers; a browser never receives `ProblemDetail`.
       Verify: `@RestControllerAdvice(assignableTypes = ...)` + a page 404 rendering test.
-- [ ] No pagination, version prefix, CORS, or authentication in the MVP.
+- [ ] No pagination, version prefix, CORS, or authentication in the MVP; the `users` table is groundwork only.
       Verify: review; these are documented as out of scope.
 
 ## Architecture
@@ -116,6 +116,9 @@ optional, deferred, or "will do later".
 - [ ] Services map entities to DTOs; controllers never see entities; `model` imports neither Thymeleaf nor
       Jackson.
       Verify: arch guard + review.
+- [ ] The `users` table exists via V2 with a unique username and role check; no Spring Security dependency and
+      no ownership column exist yet.
+      Verify: `flyway_schema_history` has V2; review `build.gradle` and `V2__create_users.sql`.
 - [ ] No `@Autowired` in `src/main`; constructor injection only.
       Verify: `./scripts/verify-architecture.sh` + review.
 
@@ -125,7 +128,7 @@ optional, deferred, or "will do later".
 - [ ] `./scripts/verify-architecture.sh` is green.
 - [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md`.
 - [ ] `docs/architecture/README.md` matches the actual package map and both route sets.
-- [ ] `docs/architecture/ERD.md` matches the V1 schema and the `model` package.
+- [ ] `docs/architecture/ERD.md` matches the V1 + V2 schema and the `model` package.
 - [ ] `docs/api/openapi.yaml` matches the implemented `/api` routes and schemas (Phase 7).
 - [ ] `docs/development.md` reproduces a working environment from scratch, including the page walkthrough and
       curl examples.
@@ -145,6 +148,7 @@ optional, deferred, or "will do later".
 | No archive/undo for project deletion | ADR-0009 |
 | Two delivery surfaces; only `/api` is a REST contract | ADR-0011 |
 | Page mutations use POST-redirect-GET; no CSRF because there is no Spring Security | ADR-0011 |
+| `users` table is Spring Security groundwork; no login or ownership yet | ADR-0014 |
 | No API versioning, pagination, or CORS yet | ADR-0010, ADR-0011 |
 
 ## Verification commands
