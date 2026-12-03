@@ -128,7 +128,8 @@ Invariants:
 The `users` table (V2) and `projects.owner_id` (V3) exist in the schema, but no `User` entity or security
 wiring does. Until Spring Security lands, the MVP still lists all projects; owner-scoped queries, cross-owner
 404s, and owner assignment from the authenticated principal are security-phase work (ADR-0014, ADR-0015).
-Never accept `owner_id` from a request DTO; the service resolves the owner.
+Never accept `owner_id` from a request DTO; the service resolves the owner through `CurrentUserProvider`
+(ADR-0016).
 
 ## 3. Services
 
@@ -155,8 +156,8 @@ service layer never sees Spring MVC, Jackson, or Thymeleaf types.
 
 - Services accept request DTOs and return response DTOs; entities never leave the service layer.
 - `createProject` resolves the owner from a current-user source, never from the request body. Until Spring
-  Security is wired, the local single-user profile supplies one development user; the security phase replaces
-  it with the authenticated principal.
+  Security is wired, `CurrentUserProvider` returns the configured local user, seeded by `LocalUserBootstrap`
+  outside the test profile (ADR-0016); the security phase replaces it with the authenticated principal.
 - `createTask` verifies the project exists (else `ProjectNotFoundException`), then appends at
   `nextPosition(projectId, BACKLOG)`.
 - `moveTask` verifies project + task, no-ops on the same state, otherwise sets the destination state and
@@ -260,8 +261,9 @@ Notes:
   work (ADR-0015).
 - No Spring Security dependency, `User` entity, or login flow yet; `password_hash` stores encoded passwords
   only. `role` is `USER` or `ADMIN` and `enabled` allows an account to be disabled without deleting it.
-- The projects table is empty before Phase 5, so V3 adds `owner_id` as `NOT NULL` without a back-fill. A
-  development user row is needed before the first project is created.
+- The projects table is empty before the backend phase, so V3 adds `owner_id` as `NOT NULL` without a
+  back-fill. `LocalUserBootstrap` seeds the configured local user before the first project is created
+  (ADR-0016); the test profile disables the bootstrap and fixtures insert the same user.
 
 ## 5. Web UI (Thymeleaf)
 
@@ -550,6 +552,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | API versioning | Deferred; `/api` is the MVP contract |
 | Users table | `users` exists in V2; no security dependency, login, or user CRUD yet (ADR-0014) |
 | Project ownership | `projects.owner_id` references `users`; one owner per project, zero-to-many projects per user; tasks inherit ownership; owner-scoped queries and cross-owner 404 are security-phase work (ADR-0015) |
+| Local user | Fixed configured UUID behind `CurrentUserProvider`; dev bootstrap seeds it outside tests; no production seed migration or `User` entity (ADR-0016) |
 
 ### Deltas from `kanban-plan.pdf`
 
@@ -585,6 +588,8 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
   validates.
 - Every project has exactly one owner; a user may own zero or many projects, and tasks inherit ownership.
   Verify: `flyway_schema_history` has V3; an insert without `owner_id` or with an unknown owner is rejected.
+- Project creation resolves its owner from `CurrentUserProvider`, not from a request body. In the MVP that is
+  the configured local user seeded by `LocalUserBootstrap` (ADR-0016).
 - `GET /projects` renders every project with its task count and last update.
 - `GET /projects/{id}/board` renders that project's four columns.
 - Every project's board is independent; a task never appears on another project's board.

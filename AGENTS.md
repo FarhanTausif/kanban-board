@@ -107,6 +107,11 @@ Rules:
 - **Ownership:** every project has exactly one owner via `projects.owner_id` (V3, ADR-0015); a user may own
   zero or many projects. Tasks inherit ownership through their project and get no `owner_id`. Owner-scoped
   queries and cross-owner 404 behavior are security-phase work; never take `owner_id` from a request DTO.
+  The service resolves the owner through `CurrentUserProvider`.
+- **Local user:** until Spring Security, `LocalCurrentUserProvider` supplies one configured user
+  (`kanban.local-user.id`) and `LocalUserBootstrap` seeds it outside the test profile with an unusable
+  `'!'` password marker. No production seed migration; disable the bootstrap in any real deployment
+  (ADR-0016).
 - **IDs:** UUIDs generated in the service layer (`UUID.randomUUID()`), not by the database.
 - **Time:** inject `java.time.Clock` into services; use `clock.instant()` where a timestamp is needed.
 - **States:** persisted as enum names (`EnumType.STRING`), never ordinals. The DB `CHECK` constraint and the

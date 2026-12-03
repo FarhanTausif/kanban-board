@@ -17,6 +17,9 @@
 | `KANBAN_DB_PASSWORD` | **yes** | — | Application DB password; no default in YAML |
 | `KANBAN_DB_NAME` | no | `kanban_db` | Main database |
 | `KANBAN_TEST_DB_NAME` | no | `kanban_test` | Test database |
+| `KANBAN_LOCAL_USER_ID` | no | `00000000-0000-0000-0000-000000000001` | Owner id used by the MVP until Spring Security (ADR-0016) |
+| `KANBAN_LOCAL_USER_USERNAME` | no | `local-user` | Username of the seeded local user |
+| `KANBAN_LOCAL_USER_ENABLED` | no | `true` | Set `false` to stop seeding the local user; tests always disable it |
 | `PGSUPERUSER` / `PGPASSWORD` | only for `dev-db.sh` | — | Admin credentials used to create role/databases (`PGSUPERPASSWORD` also accepted) |
 
 ```bash
@@ -64,6 +67,9 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 - Config: `src/main/resources/application.yaml`.
 - Hikari connects to `kanban_db`; Flyway applies `V1` (`projects` + `tasks`), `V2` (`users`), and `V3`
   (`projects.owner_id`) on startup.
+- `LocalUserBootstrap` seeds the configured local user (`kanban.local-user.id`) before the first project is
+  created, so `projects.owner_id` is always satisfied. The bootstrap is idempotent and disabled in the test
+  profile; there is no seed migration. See ADR-0016.
 - Architecture: `docs/architecture/README.md`; schema diagram: `docs/architecture/ERD.md`.
 
 ## Manual smoke test
@@ -161,7 +167,7 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 ```
 src/main/java/com/example/kanban
 ├── KanbanBoardApplication
-├── config                       # Clock bean, wiring
+├── config                       # Clock + CurrentUserProvider wiring, local user bootstrap
 ├── controller                   # @Controller pages + @RestController /api + advices
 ├── dto                          # request/response records and page forms
 ├── exception                    # ProjectNotFoundException, TaskNotFoundException
@@ -192,7 +198,8 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | Flyway checksum mismatch | An applied migration was edited | Revert it; add `V4__...` instead |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
 | `users` table exists but nothing can log in | Expected: V2 is security groundwork only | Do not add Spring Security without a superseding ADR (ADR-0014) |
-| Project insert fails with `owner_id` null or FK violation | Every project needs an owner user | Create a user first; `owner_id` references `users(id)` (ADR-0015) |
+| Project insert fails with `owner_id` null or FK violation | The local user is missing and the bootstrap is disabled | Enable `kanban.local-user.enabled` or insert the configured user; `owner_id` references `users(id)` (ADR-0015, ADR-0016) |
+| Local user is not created on startup | `kanban.local-user.enabled: false` or the username is taken by another id | Check the property and `users` rows; the bootstrap uses `ON CONFLICT DO NOTHING` |
 | Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
 | Tasks leak into another project | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
