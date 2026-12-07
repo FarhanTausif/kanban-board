@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -51,8 +52,8 @@ public class Task {
     protected Task() {
     }
 
-    public Task(UUID id, UUID projectId, String title, String description, WorkflowState state,
-                Priority priority, int position, Instant createdAt, Instant updatedAt) {
+    private Task(UUID id, UUID projectId, String title, String description, WorkflowState state,
+                 Priority priority, int position, Instant createdAt, Instant updatedAt) {
         this.id = id;
         this.projectId = projectId;
         this.title = title;
@@ -62,6 +63,88 @@ public class Task {
         this.position = position;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+    }
+
+    /**
+     * New tasks are built through the builder; creation policy (id, workflow state, position, timestamps)
+     * stays in the service layer, so the builder assigns values only.
+     */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public static final class Builder {
+
+        private UUID id;
+        private UUID projectId;
+        private String title;
+        private String description;
+        private WorkflowState state;
+        private Priority priority;
+        private Integer position;
+        private Instant createdAt;
+        private Instant updatedAt;
+
+        private Builder() {
+        }
+
+        public Builder id(UUID id) {
+            this.id = id;
+            return this;
+        }
+
+        public Builder projectId(UUID projectId) {
+            this.projectId = projectId;
+            return this;
+        }
+
+        public Builder title(String title) {
+            this.title = title;
+            return this;
+        }
+
+        public Builder description(String description) {
+            this.description = description;
+            return this;
+        }
+
+        public Builder state(WorkflowState state) {
+            this.state = state;
+            return this;
+        }
+
+        public Builder priority(Priority priority) {
+            this.priority = priority;
+            return this;
+        }
+
+        public Builder position(int position) {
+            this.position = position;
+            return this;
+        }
+
+        public Builder createdAt(Instant createdAt) {
+            this.createdAt = createdAt;
+            return this;
+        }
+
+        public Builder updatedAt(Instant updatedAt) {
+            this.updatedAt = updatedAt;
+            return this;
+        }
+
+        public Task build() {
+            return new Task(
+                    Objects.requireNonNull(id, "id"),
+                    Objects.requireNonNull(projectId, "projectId"),
+                    Objects.requireNonNull(title, "title"),
+                    description,
+                    Objects.requireNonNull(state, "state"),
+                    Objects.requireNonNull(priority, "priority"),
+                    Objects.requireNonNull(position, "position"),
+                    Objects.requireNonNull(createdAt, "createdAt"),
+                    Objects.requireNonNull(updatedAt, "updatedAt"));
+        }
     }
 
     public UUID getId() {

@@ -126,7 +126,15 @@ class TaskRepositoryTest {
     }
 
     private Task task(Project project, String title, WorkflowState state, Priority priority, int position) {
-        return new Task(UUID.randomUUID(), project.getId(), title, null, state, priority, position,
-                CREATED_AT, CREATED_AT);
+        return Task.builder()
+                .id(UUID.randomUUID())
+                .projectId(project.getId())
+                .title(title)
+                .state(state)
+                .priority(priority)
+                .position(position)
+                .createdAt(CREATED_AT)
+                .updatedAt(CREATED_AT)
+                .build();
     }
 }

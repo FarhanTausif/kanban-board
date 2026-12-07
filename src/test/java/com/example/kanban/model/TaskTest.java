@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TaskTest {
 
@@ -15,9 +16,8 @@ class TaskTest {
     private static final Instant UPDATED_AT = Instant.parse("2026-01-02T10:00:00Z");
 
     @Test
-    void constructorStoresAllFields() {
-        Task task = new Task(ID, PROJECT_ID, "Write tests", "Description", WorkflowState.BACKLOG,
-                Priority.HIGH, 3, CREATED_AT, UPDATED_AT);
+    void builderStoresAllFields() {
+        Task task = fullBuilder().build();
 
         assertThat(task.getId()).isEqualTo(ID);
         assertThat(task.getProjectId()).isEqualTo(PROJECT_ID);
@@ -31,9 +31,43 @@ class TaskTest {
     }
 
     @Test
+    void builderAcceptsANullDescription() {
+        Task task = fullBuilder().description(null).build();
+
+        assertThat(task.getDescription()).isNull();
+    }
+
+    @Test
+    void builderRejectsMissingRequiredFields() {
+        assertThatThrownBy(() -> fullBuilder().id(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("id");
+        assertThatThrownBy(() -> fullBuilder().projectId(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("projectId");
+        assertThatThrownBy(() -> fullBuilder().title(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("title");
+        assertThatThrownBy(() -> fullBuilder().state(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("state");
+        assertThatThrownBy(() -> fullBuilder().priority(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("priority");
+        assertThatThrownBy(() -> builderWithoutPosition().build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("position");
+        assertThatThrownBy(() -> fullBuilder().createdAt(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("createdAt");
+        assertThatThrownBy(() -> fullBuilder().updatedAt(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("updatedAt");
+    }
+
+    @Test
     void mutableFieldsCanBeUpdated() {
-        Task task = new Task(ID, PROJECT_ID, "Write tests", "Description", WorkflowState.BACKLOG,
-                Priority.HIGH, 3, CREATED_AT, UPDATED_AT);
+        Task task = fullBuilder().build();
         Instant later = Instant.parse("2026-01-03T10:00:00Z");
 
         task.setTitle("Ship it");
@@ -50,5 +84,30 @@ class TaskTest {
         assertThat(task.getPosition()).isZero();
         assertThat(task.getUpdatedAt()).isEqualTo(later);
         assertThat(task.getCreatedAt()).isEqualTo(CREATED_AT);
+    }
+
+    private Task.Builder fullBuilder() {
+        return Task.builder()
+                .id(ID)
+                .projectId(PROJECT_ID)
+                .title("Write tests")
+                .description("Description")
+                .state(WorkflowState.BACKLOG)
+                .priority(Priority.HIGH)
+                .position(3)
+                .createdAt(CREATED_AT)
+                .updatedAt(UPDATED_AT);
+    }
+
+    private Task.Builder builderWithoutPosition() {
+        return Task.builder()
+                .id(ID)
+                .projectId(PROJECT_ID)
+                .title("Write tests")
+                .description("Description")
+                .state(WorkflowState.BACKLOG)
+                .priority(Priority.HIGH)
+                .createdAt(CREATED_AT)
+                .updatedAt(UPDATED_AT);
     }
 }

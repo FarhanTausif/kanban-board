@@ -43,16 +43,17 @@ public class TaskService {
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         int position = taskRepository.nextPosition(projectId, WorkflowState.BACKLOG);
         Instant now = clock.instant();
-        Task task = new Task(
-                UUID.randomUUID(),
-                projectId,
-                Text.required(request.title(), "title"),
-                request.description(),
-                WorkflowState.BACKLOG,
-                priority,
-                position,
-                now,
-                now);
+        Task task = Task.builder()
+                .id(UUID.randomUUID())
+                .projectId(projectId)
+                .title(Text.required(request.title(), "title"))
+                .description(request.description())
+                .state(WorkflowState.BACKLOG)
+                .priority(priority)
+                .position(position)
+                .createdAt(now)
+                .updatedAt(now)
+                .build();
         taskRepository.save(task);
         return new CreatedResponse(task.getId());
     }

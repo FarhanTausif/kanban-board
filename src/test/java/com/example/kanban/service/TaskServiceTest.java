@@ -251,6 +251,15 @@ class TaskServiceTest {
     }
 
     private Task task(UUID id, WorkflowState state, int position, Instant updatedAt) {
-        return new Task(id, PROJECT_ID, "Task", null, state, Priority.MEDIUM, position, CREATED_AT, updatedAt);
+        return Task.builder()
+                .id(id)
+                .projectId(PROJECT_ID)
+                .title("Task")
+                .state(state)
+                .priority(Priority.MEDIUM)
+                .position(position)
+                .createdAt(CREATED_AT)
+                .updatedAt(updatedAt)
+                .build();
     }
 }
