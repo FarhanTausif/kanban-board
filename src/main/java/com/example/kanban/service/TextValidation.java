@@ -4,12 +4,15 @@ package com.example.kanban.service;
  * Text invariants shared by the services. Controllers validate input as well, but the service is the last
  * boundary for both delivery surfaces.
  */
-final class Text {
+final class TextValidation {
 
-    private Text() {
+    private TextValidation() {
     }
 
-    static String required(String value, String field) {
+    /**
+     * Returns the trimmed value, or throws when it is null or blank.
+     */
+    static String requireNonBlank(String value, String field) {
         if (value == null || value.isBlank()) {
             throw new IllegalArgumentException(field + " must not be blank");
         }

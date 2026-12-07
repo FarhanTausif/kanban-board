@@ -40,7 +40,7 @@ public class TaskService {
         int position = taskRepository.nextPosition(projectId, WorkflowState.BACKLOG);
         Task task = Task.builder()
                 .projectId(projectId)
-                .title(Text.required(request.title(), "title"))
+                .title(TextValidation.requireNonBlank(request.title(), "title"))
                 .description(request.description())
                 .state(WorkflowState.BACKLOG)
                 .priority(priority)
@@ -63,7 +63,7 @@ public class TaskService {
     @Transactional
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
         Task task = findTask(projectId, taskId);
-        task.setTitle(Text.required(request.title(), "title"));
+        task.setTitle(TextValidation.requireNonBlank(request.title(), "title"));
         task.setDescription(request.description());
         if (request.priority() != null) {
             task.setPriority(request.priority());

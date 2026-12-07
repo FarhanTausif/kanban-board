@@ -34,7 +34,7 @@ public class ProjectService {
     public CreatedResponse createProject(ProjectRequest request) {
         Project project = new Project(
                 currentUserProvider.currentUserId(),
-                Text.required(request.name(), "name"),
+                TextValidation.requireNonBlank(request.name(), "name"),
                 request.description());
         Project saved = projectRepository.save(project);
         return new CreatedResponse(saved.getId());
@@ -47,7 +47,7 @@ public class ProjectService {
     @Transactional
     public ProjectResponse updateProject(UUID projectId, ProjectRequest request) {
         Project project = findProject(projectId);
-        project.setName(Text.required(request.name(), "name"));
+        project.setName(TextValidation.requireNonBlank(request.name(), "name"));
         project.setDescription(request.description());
         project.touch();
         projectRepository.save(project);
