@@ -10,9 +10,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,8 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class ProjectRepositoryTest {
-
-    private static final Instant CREATED_AT = Instant.parse("2026-01-02T10:00:00Z");
 
     private final ProjectRepository projectRepository;
     private final JdbcTemplate jdbcTemplate;
@@ -49,21 +46,23 @@ class ProjectRepositoryTest {
     }
 
     @Test
-    void roundTripsAllFields() {
+    void roundTripsAllFieldsAndGeneratesIdAndTimestamps() {
         Project saved = projectRepository.saveAndFlush(
-                new Project(UUID.randomUUID(), LocalUserFixture.LOCAL_USER_ID, "Board", "Description",
-                        CREATED_AT, CREATED_AT));
+                new Project(LocalUserFixture.LOCAL_USER_ID, "Board", "Description"));
 
         Project found = projectRepository.findById(saved.getId()).orElseThrow();
 
+        assertThat(saved.getId()).isNotNull();
         assertThat(found.getOwnerId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
         assertThat(found.getName()).isEqualTo("Board");
         assertThat(found.getDescription()).isEqualTo("Description");
-        assertThat(found.getCreatedAt()).isEqualTo(CREATED_AT);
-        assertThat(found.getUpdatedAt()).isEqualTo(CREATED_AT);
+        assertThat(found.getCreatedAt()).isNotNull();
+        assertThat(found.getCreatedAt().truncatedTo(ChronoUnit.MICROS))
+                .isEqualTo(saved.getCreatedAt().truncatedTo(ChronoUnit.MICROS));
+        assertThat(found.getUpdatedAt()).isEqualTo(found.getCreatedAt());
     }
 
     private Project project(String name) {
-        return new Project(UUID.randomUUID(), LocalUserFixture.LOCAL_USER_ID, name, null, CREATED_AT, CREATED_AT);
+        return projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID, name, null));
     }
 }

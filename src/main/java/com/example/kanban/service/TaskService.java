@@ -16,8 +16,6 @@ import com.example.kanban.repository.TaskRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -29,12 +27,10 @@ public class TaskService {
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
-    private final Clock clock;
 
-    public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository, Clock clock) {
+    public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
-        this.clock = clock;
     }
 
     @Transactional
@@ -42,20 +38,16 @@ public class TaskService {
         requireProject(projectId);
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         int position = taskRepository.nextPosition(projectId, WorkflowState.BACKLOG);
-        Instant now = clock.instant();
         Task task = Task.builder()
-                .id(UUID.randomUUID())
                 .projectId(projectId)
                 .title(Text.required(request.title(), "title"))
                 .description(request.description())
                 .state(WorkflowState.BACKLOG)
                 .priority(priority)
                 .position(position)
-                .createdAt(now)
-                .updatedAt(now)
                 .build();
-        taskRepository.save(task);
-        return new CreatedResponse(task.getId());
+        Task saved = taskRepository.save(task);
+        return new CreatedResponse(saved.getId());
     }
 
     @Transactional(readOnly = true)
@@ -78,7 +70,7 @@ public class TaskService {
         if (request.priority() != null) {
             task.setPriority(request.priority());
         }
-        task.setUpdatedAt(clock.instant());
+        task.touch();
         taskRepository.save(task);
         return toResponse(task);
     }
@@ -97,7 +89,7 @@ public class TaskService {
         }
         task.setState(targetState);
         task.setPosition(taskRepository.nextPosition(projectId, targetState));
-        task.setUpdatedAt(clock.instant());
+        task.touch();
         taskRepository.save(task);
         return toResponse(task);
     }

@@ -2,6 +2,8 @@ package com.example.kanban.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -17,6 +19,7 @@ import java.util.UUID;
 public class Project {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false, columnDefinition = "uuid")
     private UUID id;
 
@@ -38,13 +41,12 @@ public class Project {
     protected Project() {
     }
 
-    public Project(UUID id, UUID ownerId, String name, String description, Instant createdAt, Instant updatedAt) {
-        this.id = id;
+    public Project(UUID ownerId, String name, String description) {
         this.ownerId = ownerId;
         this.name = name;
         this.description = description;
-        this.createdAt = createdAt;
-        this.updatedAt = updatedAt;
+        this.createdAt = Instant.now();
+        this.updatedAt = this.createdAt;
     }
 
     public UUID getId() {
@@ -79,7 +81,10 @@ public class Project {
         return updatedAt;
     }
 
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
+    /**
+     * Refreshes {@code updatedAt}; the entity owns its timestamps (ADR-0017).
+     */
+    public void touch() {
+        this.updatedAt = Instant.now();
     }
 }

@@ -8,8 +8,9 @@ and HTTP are details around a layered service core.
 [ADR-0012](ADR-0012-layered-architecture.md) (layered architecture),
 [ADR-0013](ADR-0013-constructor-injection.md) (constructor injection),
 [ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork),
-[ADR-0015](ADR-0015-project-ownership.md) (project ownership), and
-[ADR-0016](ADR-0016-single-local-user.md) (one local user until Spring Security).
+[ADR-0015](ADR-0015-project-ownership.md) (project ownership),
+[ADR-0016](ADR-0016-single-local-user.md) (one local user until Spring Security), and
+[ADR-0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) (generated ids, entity-owned timestamps).
 
 ## Layers
 
@@ -183,7 +184,8 @@ Service-enforced:
 3. A task always has exactly one project and one state.
 4. Priority is never null; `MEDIUM` is the default.
 5. Position is `>= 0`.
-6. `updatedAt` is set from `clock.instant()`, never from `Instant.now()` inside the service.
+6. `createdAt` and `updatedAt` are set by the entity (`Instant.now()` in the constructor, `touch()` on
+   mutation); services never read the wall clock.
 7. Moving to the same state is a no-op and does not change `updatedAt`.
 8. Services map entities to DTOs; entities never leave the service layer.
 
@@ -231,8 +233,8 @@ Ownership (schema-enforced, V3):
 | --- | --- | --- |
 | Layering | Packages with inward dependencies | 0012 |
 | Transactions | `@Transactional` on service methods | 0012 |
-| Time | Injected `Clock`, `Instant` from clock in services | 0001 (historical), 0012 |
-| IDs | `UUID.randomUUID()` in service layer | 0012 |
+| Time | Entity-owned timestamps: constructors use `Instant.now()`, `touch()` refreshes `updatedAt`; `Clock` only for non-entity time | 0017 |
+| IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)` | 0017 |
 | Dependency injection | Constructor injection; no `@Autowired` in `src/main` | 0013 |
 | Schema | Flyway migrations; Hibernate `validate` | 0004 (historical), 0012 |
 | Project/board model | Project entity; board is a projection | 0007 |
@@ -268,6 +270,7 @@ Ownership (schema-enforced, V3):
 | [0014](ADR-0014-users-table-ahead-of-spring-security.md) | Users table ahead of Spring Security | accepted |
 | [0015](ADR-0015-project-ownership.md) | Projects belong to a user | accepted |
 | [0016](ADR-0016-single-local-user.md) | One local user until Spring Security | accepted |
+| [0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) | Hibernate-generated ids and entity-owned timestamps | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 

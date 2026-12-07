@@ -55,16 +55,21 @@ report "model imports framework/web/layer code" \
     "^[[:space:]]*import[[:space:]]+(org\\.springframework|org\\.thymeleaf|jakarta\\.servlet|com\\.fasterxml|org\\.flywaydb|org\\.slf4j|${BASE_PKG}\\.(controller|service|repository|dto|exception|config))" \
     "$MODEL"
 
-report "model reads the wall clock (inject Clock, pass Instant instead)" \
+# 2. Wall-clock reads belong to model entities; services and controllers must not read the clock themselves.
+report "service reads the wall clock (entities own timestamps, ADR-0017)" \
     "\\b(Instant|LocalDateTime|OffsetDateTime|ZonedDateTime)\\.now\\(\\)" \
-    "$MODEL"
+    "$SERVICE"
 
-# 2. Repository must not see web, service, DTO, controller, or config.
+report "controller reads the wall clock (entities own timestamps, ADR-0017)" \
+    "\\b(Instant|LocalDateTime|OffsetDateTime|ZonedDateTime)\\.now\\(\\)" \
+    "$CONTROLLER"
+
+# 3. Repository must not see web, service, DTO, controller, or config.
 report "repository imports web/service/dto/controller/config" \
     "^[[:space:]]*import[[:space:]]+(org\\.springframework\\.web|org\\.thymeleaf|com\\.fasterxml|${BASE_PKG}\\.(controller|service|dto|exception|config))" \
     "$REPOSITORY"
 
-# 3. Service must not see Spring MVC, Thymeleaf, Jackson, JPA, controller, or config.
+# 4. Service must not see Spring MVC, Thymeleaf, Jackson, JPA, controller, or config.
 report "service imports framework/web code" \
     "^[[:space:]]*import[[:space:]]+(org\\.springframework\\.web|org\\.thymeleaf|com\\.fasterxml|${BASE_PKG}\\.(controller|config))" \
     "$SERVICE"
@@ -73,17 +78,17 @@ report "service imports Jakarta Persistence (persistence mapping belongs to mode
     "^[[:space:]]*import[[:space:]]+jakarta\\.persistence" \
     "$SERVICE"
 
-# 4. DTOs stay framework-free and never reach another layer.
+# 5. DTOs stay framework-free and never reach another layer.
 report "dto imports Spring/Jackson/JPA/another layer" \
     "^[[:space:]]*import[[:space:]]+(org\\.springframework|org\\.thymeleaf|com\\.fasterxml|jakarta\\.persistence|${BASE_PKG}\\.(service|repository|controller|exception|config))" \
     "$DTO"
 
-# 5. Exceptions depend on the JDK only.
+# 6. Exceptions depend on the JDK only.
 report "exception imports framework or another layer" \
     "^[[:space:]]*import[[:space:]]+(org\\.springframework|org\\.thymeleaf|com\\.fasterxml|jakarta\\.|${BASE_PKG}\\.(model|repository|service|dto|controller|config))" \
     "$EXCEPTION"
 
-# 6. Controllers must go through services and must not see entities.
+# 7. Controllers must go through services and must not see entities.
 report "controller imports repository directly" \
     "^[[:space:]]*import[[:space:]]+${BASE_PKG}\\.repository" \
     "$CONTROLLER"
@@ -96,7 +101,7 @@ report "controller imports Spring Data" \
     "^[[:space:]]*import[[:space:]]+org\\.springframework\\.data" \
     "$CONTROLLER"
 
-# 7. No @Autowired anywhere in production code (constructor injection only).
+# 8. No @Autowired anywhere in production code (constructor injection only).
 for dir in "$MODEL" "$REPOSITORY" "$SERVICE" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION"; do
     [[ -d "$dir" ]] || continue
     hits="$(grep -RInE '@Autowired\\b' "$dir" --include='*.java' || true)"
@@ -108,7 +113,7 @@ for dir in "$MODEL" "$REPOSITORY" "$SERVICE" "$CONTROLLER" "$CONFIG" "$DTO" "$EX
     fi
 done
 
-# 8. @Transactional belongs to services and repository bulk operations, never controllers/config.
+# 9. @Transactional belongs to services and repository bulk operations, never controllers/config.
 for dir in "$MODEL" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION"; do
     [[ -d "$dir" ]] || continue
     hits="$(grep -RInE '@Transactional\\b' "$dir" --include='*.java' || true)"
@@ -120,7 +125,7 @@ for dir in "$MODEL" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION"; do
     fi
 done
 
-# 9. JPA mapping annotations live in model only.
+# 10. JPA mapping annotations live in model only.
 for dir in "$REPOSITORY" "$SERVICE" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION"; do
     [[ -d "$dir" ]] || continue
     hits="$(grep -RInE '@(Entity|Table|Id|Column|Enumerated|ManyToOne|OneToMany|JoinColumn)\\b' "$dir" --include='*.java' || true)"
@@ -132,7 +137,7 @@ for dir in "$REPOSITORY" "$SERVICE" "$CONTROLLER" "$CONFIG" "$DTO" "$EXCEPTION";
     fi
 done
 
-# 10. MVC annotations live in controller only.
+# 11. MVC annotations live in controller only.
 for dir in "$MODEL" "$REPOSITORY" "$SERVICE" "$CONFIG" "$DTO" "$EXCEPTION"; do
     [[ -d "$dir" ]] || continue
     hits="$(grep -RInE '@(Controller|RestController|ControllerAdvice|RestControllerAdvice)\\b' "$dir" --include='*.java' || true)"
@@ -144,7 +149,7 @@ for dir in "$MODEL" "$REPOSITORY" "$SERVICE" "$CONFIG" "$DTO" "$EXCEPTION"; do
     fi
 done
 
-# 11. Templates must not use unescaped user content.
+# 12. Templates must not use unescaped user content.
 if [[ -d "$TEMPLATES" ]]; then
     hits="$(grep -RIn 'th:utext' "$TEMPLATES" --include='*.html' || true)"
     if [[ -n "$hits" ]]; then
@@ -155,7 +160,7 @@ if [[ -d "$TEMPLATES" ]]; then
     fi
 fi
 
-# 12. Hibernate must validate the Flyway schema, never generate it.
+# 13. Hibernate must validate the Flyway schema, never generate it.
 if [[ -d "$RESOURCES" ]]; then
     hits="$(grep -RInE 'ddl-auto:[[:space:]]*(update|create|create-drop)' "$RESOURCES" \
         --include='*.yml' --include='*.yaml' --include='*.properties' || true)"

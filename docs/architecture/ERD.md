@@ -16,7 +16,7 @@ erDiagram
     PROJECTS ||--o{ TASKS : "contains"
 
     USERS {
-        uuid id PK "application-generated UUID"
+        uuid id PK "configured UUID (local user bootstrap)"
         varchar username "NOT NULL, unique, trimmed non-empty, max 120"
         varchar password_hash "NOT NULL, encoded hash only, max 255"
         varchar role "USER / ADMIN, default USER"
@@ -26,7 +26,7 @@ erDiagram
     }
 
     PROJECTS {
-        uuid id PK "application-generated UUID"
+        uuid id PK "Hibernate-generated UUID"
         uuid owner_id FK "NOT NULL, immutable, references users.id"
         varchar name "NOT NULL, trimmed non-empty, max 120"
         text description "nullable"
@@ -35,7 +35,7 @@ erDiagram
     }
 
     TASKS {
-        uuid id PK "application-generated UUID"
+        uuid id PK "Hibernate-generated UUID"
         uuid project_id FK "NOT NULL, immutable, references projects.id"
         varchar title "NOT NULL, trimmed non-empty, max 150"
         text description "nullable"
@@ -56,7 +56,7 @@ yet; ownership is recorded and enforced by the FK, but not yet used to scope que
 
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
-| `id` | `UUID` | NO | PRIMARY KEY | Application-generated UUID |
+| `id` | `UUID` | NO | PRIMARY KEY | Configured UUID (`kanban.local-user.id`); no `User` entity yet |
 | `username` | `VARCHAR(120)` | NO | `UNIQUE`, `CHECK (btrim(username) <> '')` | Login identifier; case-sensitive |
 | `password_hash` | `VARCHAR(255)` | NO | `CHECK (btrim(password_hash) <> '')` | Encoded hash only; never plaintext |
 | `role` | `VARCHAR(30)` | NO | `CHECK (role IN ('USER', 'ADMIN')) DEFAULT 'USER'` | Mapped to `ROLE_*` by Spring Security |
@@ -68,7 +68,7 @@ yet; ownership is recorded and enforced by the FK, but not yet used to scope que
 
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
-| `id` | `UUID` | NO | PRIMARY KEY | Application-generated UUID |
+| `id` | `UUID` | NO | PRIMARY KEY | Hibernate-generated UUID (`@GeneratedValue`) |
 | `owner_id` | `UUID` | NO | FK → `users(id)` ON DELETE RESTRICT | Immutable; the user who owns the project |
 | `name` | `VARCHAR(120)` | NO | `CHECK (btrim(name) <> '')` | Trimmed, non-empty; duplicates allowed |
 | `description` | `TEXT` | YES | — | Optional |
@@ -79,7 +79,7 @@ yet; ownership is recorded and enforced by the FK, but not yet used to scope que
 
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
-| `id` | `UUID` | NO | PRIMARY KEY | Application-generated UUID |
+| `id` | `UUID` | NO | PRIMARY KEY | Hibernate-generated UUID (`@GeneratedValue`) |
 | `project_id` | `UUID` | NO | FK → `projects(id)` ON DELETE RESTRICT | Immutable; project-scoped |
 | `title` | `VARCHAR(150)` | NO | `CHECK (btrim(title) <> '')` | Trimmed, non-empty |
 | `description` | `TEXT` | YES | — | Optional |

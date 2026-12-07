@@ -13,6 +13,7 @@ import com.example.kanban.model.Task;
 import com.example.kanban.model.WorkflowState;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.support.TestEntities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,9 +21,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -42,7 +42,6 @@ class TaskServiceTest {
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID TASK_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final Instant CREATED_AT = Instant.parse("2026-01-01T09:00:00Z");
-    private static final Instant NOW = Instant.parse("2026-02-01T09:00:00Z");
 
     @Mock
     private ProjectRepository projectRepository;
@@ -54,7 +53,9 @@ class TaskServiceTest {
 
     @BeforeEach
     void setUp() {
-        taskService = new TaskService(projectRepository, taskRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+        taskService = new TaskService(projectRepository, taskRepository);
+        lenient().when(taskRepository.save(any(Task.class)))
+                .thenAnswer(invocation -> TestEntities.withId(invocation.getArgument(0), TASK_ID));
     }
 
     @Test
@@ -62,12 +63,15 @@ class TaskServiceTest {
         when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
         when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(4);
 
+        Instant before = Instant.now();
         CreatedResponse response = taskService.createTask(PROJECT_ID,
                 new TaskRequest("  Write tests  ", "Description", null));
+        Instant after = Instant.now();
 
         ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
         verify(taskRepository).save(saved.capture());
         Task task = saved.getValue();
+        assertThat(response.id()).isEqualTo(TASK_ID);
         assertThat(task.getId()).isEqualTo(response.id());
         assertThat(task.getProjectId()).isEqualTo(PROJECT_ID);
         assertThat(task.getTitle()).isEqualTo("Write tests");
@@ -75,8 +79,8 @@ class TaskServiceTest {
         assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
         assertThat(task.getPriority()).isEqualTo(Priority.MEDIUM);
         assertThat(task.getPosition()).isEqualTo(4);
-        assertThat(task.getCreatedAt()).isEqualTo(NOW);
-        assertThat(task.getUpdatedAt()).isEqualTo(NOW);
+        assertThat(task.getCreatedAt()).isBetween(before, after);
+        assertThat(task.getUpdatedAt()).isEqualTo(task.getCreatedAt());
     }
 
     @Test
@@ -149,15 +153,17 @@ class TaskServiceTest {
         Task task = task(TASK_ID, WorkflowState.REVIEW, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
 
+        Instant before = Instant.now();
         TaskResponse response = taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("  Renamed  ", "New description", Priority.HIGH));
+        Instant after = Instant.now();
 
         assertThat(response.title()).isEqualTo("Renamed");
         assertThat(response.description()).isEqualTo("New description");
         assertThat(response.priority()).isEqualTo(Priority.HIGH);
         assertThat(response.state()).isEqualTo(WorkflowState.REVIEW);
         assertThat(response.position()).isEqualTo(2);
-        assertThat(response.updatedAt()).isEqualTo(NOW);
+        assertThat(response.updatedAt()).isBetween(before, after);
         verify(taskRepository).save(task);
     }
 
@@ -203,12 +209,14 @@ class TaskServiceTest {
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.REVIEW)).thenReturn(5);
 
+        Instant before = Instant.now();
         TaskResponse response = taskService.moveTask(PROJECT_ID, TASK_ID,
                 new MoveTaskRequest(WorkflowState.REVIEW));
+        Instant after = Instant.now();
 
         assertThat(response.state()).isEqualTo(WorkflowState.REVIEW);
         assertThat(response.position()).isEqualTo(5);
-        assertThat(response.updatedAt()).isEqualTo(NOW);
+        assertThat(response.updatedAt()).isBetween(before, after);
         verify(taskRepository).save(task);
     }
 
@@ -247,19 +255,18 @@ class TaskServiceTest {
     }
 
     private Project project() {
-        return new Project(PROJECT_ID, OWNER_ID, "Board", null, CREATED_AT, CREATED_AT);
+        Project project = new Project(OWNER_ID, "Board", null);
+        return TestEntities.withAudit(project, PROJECT_ID, CREATED_AT, CREATED_AT);
     }
 
     private Task task(UUID id, WorkflowState state, int position, Instant updatedAt) {
-        return Task.builder()
-                .id(id)
+        Task task = Task.builder()
                 .projectId(PROJECT_ID)
                 .title("Task")
                 .state(state)
                 .priority(Priority.MEDIUM)
                 .position(position)
-                .createdAt(CREATED_AT)
-                .updatedAt(updatedAt)
                 .build();
+        return TestEntities.withAudit(task, id, CREATED_AT, updatedAt);
     }
 }

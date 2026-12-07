@@ -31,14 +31,14 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
-    private final Clock clock;
+    private final CurrentUserProvider currentUserProvider;
 
     public ProjectService(ProjectRepository projectRepository,
                           TaskRepository taskRepository,
-                          Clock clock) {
+                          CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
-        this.clock = clock;
+        this.currentUserProvider = currentUserProvider;
     }
 }
 ```

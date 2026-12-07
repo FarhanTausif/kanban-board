@@ -4,6 +4,8 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
@@ -20,6 +22,7 @@ import java.util.UUID;
 public class Task {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false, columnDefinition = "uuid")
     private UUID id;
 
@@ -52,45 +55,32 @@ public class Task {
     protected Task() {
     }
 
-    private Task(UUID id, UUID projectId, String title, String description, WorkflowState state,
-                 Priority priority, int position, Instant createdAt, Instant updatedAt) {
-        this.id = id;
+    private Task(UUID projectId, String title, String description, WorkflowState state,
+                 Priority priority, int position) {
         this.projectId = projectId;
         this.title = title;
         this.description = description;
         this.state = state;
         this.priority = priority;
         this.position = position;
-        this.createdAt = createdAt;
-        this.updatedAt = updatedAt;
+        this.createdAt = Instant.now();
+        this.updatedAt = this.createdAt;
     }
 
-    /**
-     * New tasks are built through the builder; creation policy (id, workflow state, position, timestamps)
-     * stays in the service layer, so the builder assigns values only.
-     */
     public static Builder builder() {
         return new Builder();
     }
 
     public static final class Builder {
 
-        private UUID id;
         private UUID projectId;
         private String title;
         private String description;
         private WorkflowState state;
         private Priority priority;
         private Integer position;
-        private Instant createdAt;
-        private Instant updatedAt;
 
         private Builder() {
-        }
-
-        public Builder id(UUID id) {
-            this.id = id;
-            return this;
         }
 
         public Builder projectId(UUID projectId) {
@@ -123,27 +113,14 @@ public class Task {
             return this;
         }
 
-        public Builder createdAt(Instant createdAt) {
-            this.createdAt = createdAt;
-            return this;
-        }
-
-        public Builder updatedAt(Instant updatedAt) {
-            this.updatedAt = updatedAt;
-            return this;
-        }
-
         public Task build() {
             return new Task(
-                    Objects.requireNonNull(id, "id"),
                     Objects.requireNonNull(projectId, "projectId"),
                     Objects.requireNonNull(title, "title"),
                     description,
                     Objects.requireNonNull(state, "state"),
                     Objects.requireNonNull(priority, "priority"),
-                    Objects.requireNonNull(position, "position"),
-                    Objects.requireNonNull(createdAt, "createdAt"),
-                    Objects.requireNonNull(updatedAt, "updatedAt"));
+                    Objects.requireNonNull(position, "position"));
         }
     }
 
@@ -203,7 +180,10 @@ public class Task {
         return updatedAt;
     }
 
-    public void setUpdatedAt(Instant updatedAt) {
-        this.updatedAt = updatedAt;
+    /**
+     * Refreshes {@code updatedAt}; the entity owns its timestamps (ADR-0017).
+     */
+    public void touch() {
+        this.updatedAt = Instant.now();
     }
 }

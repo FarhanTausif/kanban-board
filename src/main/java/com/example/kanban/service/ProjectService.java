@@ -11,8 +11,6 @@ import com.example.kanban.repository.TaskRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,28 +22,22 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
     private final CurrentUserProvider currentUserProvider;
-    private final Clock clock;
 
     public ProjectService(ProjectRepository projectRepository, TaskRepository taskRepository,
-                          CurrentUserProvider currentUserProvider, Clock clock) {
+                          CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
         this.currentUserProvider = currentUserProvider;
-        this.clock = clock;
     }
 
     @Transactional
     public CreatedResponse createProject(ProjectRequest request) {
-        Instant now = clock.instant();
         Project project = new Project(
-                UUID.randomUUID(),
                 currentUserProvider.currentUserId(),
                 Text.required(request.name(), "name"),
-                request.description(),
-                now,
-                now);
-        projectRepository.save(project);
-        return new CreatedResponse(project.getId());
+                request.description());
+        Project saved = projectRepository.save(project);
+        return new CreatedResponse(saved.getId());
     }
 
     @Transactional(readOnly = true)
@@ -58,7 +50,7 @@ public class ProjectService {
         Project project = findProject(projectId);
         project.setName(Text.required(request.name(), "name"));
         project.setDescription(request.description());
-        project.setUpdatedAt(clock.instant());
+        project.touch();
         projectRepository.save(project);
         return toResponse(project);
     }

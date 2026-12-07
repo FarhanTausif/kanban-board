@@ -13,7 +13,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -24,8 +23,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Transactional
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class TaskRepositoryTest {
-
-    private static final Instant CREATED_AT = Instant.parse("2026-01-02T10:00:00Z");
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
@@ -40,6 +37,17 @@ class TaskRepositoryTest {
     @BeforeEach
     void seedLocalUser() {
         LocalUserFixture.insert(jdbcTemplate);
+    }
+
+    @Test
+    void assignsIdAndCreationTimestampsOnPersist() {
+        Project project = project("Board");
+
+        Task saved = taskRepository.saveAndFlush(task(project, "Task", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
+
+        assertThat(saved.getId()).isNotNull();
+        assertThat(saved.getCreatedAt()).isNotNull();
+        assertThat(saved.getUpdatedAt()).isEqualTo(saved.getCreatedAt());
     }
 
     @Test
@@ -121,20 +129,16 @@ class TaskRepositoryTest {
     }
 
     private Project project(String name) {
-        return projectRepository.saveAndFlush(
-                new Project(UUID.randomUUID(), LocalUserFixture.LOCAL_USER_ID, name, null, CREATED_AT, CREATED_AT));
+        return projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID, name, null));
     }
 
     private Task task(Project project, String title, WorkflowState state, Priority priority, int position) {
         return Task.builder()
-                .id(UUID.randomUUID())
                 .projectId(project.getId())
                 .title(title)
                 .state(state)
                 .priority(priority)
                 .position(position)
-                .createdAt(CREATED_AT)
-                .updatedAt(CREATED_AT)
                 .build();
     }
 }

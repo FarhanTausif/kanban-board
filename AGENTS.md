@@ -109,8 +109,11 @@ Rules:
   (`kanban.local-user.id`) and `LocalUserBootstrap` seeds it outside the test profile with an unusable
   `'!'` password marker. No production seed migration; disable the bootstrap in any real deployment
   (ADR-0016).
-- **IDs:** UUIDs generated in the service layer (`UUID.randomUUID()`), not by the database.
-- **Time:** inject `java.time.Clock` into services; use `clock.instant()` where a timestamp is needed.
+- **IDs:** UUIDs are assigned by Hibernate through `@GeneratedValue(strategy = GenerationType.UUID)` on the
+  `@Id` field. Services never generate or accept ids (ADR-0017).
+- **Time:** entities own their timestamps. Constructors set `createdAt` and `updatedAt` from `Instant.now()`;
+  `touch()` refreshes `updatedAt` on mutation. `java.time.Clock` is injected only where non-entity time is
+  needed, such as `LocalUserBootstrap` (ADR-0017).
 - **States:** persisted as enum names (`EnumType.STRING`), never ordinals. The DB `CHECK` constraint and the
   enum must change together.
 - **Projects own boards.** One implicit board per project; there is no board table or board entity.
@@ -178,3 +181,5 @@ they can be added, but do not build them.
 4. Update the status table only after the gate passes.
 5. If code and plan disagree, stop and record the decision in an ADR.
 6. Keep this file, `PLAN.md`, and the skills consistent; stale instructions are bugs.
+7. Never commit, amend, or rewrite history unless the user explicitly asks for it in that turn. Leave changes
+   in the working tree (staged or unstaged) for the user to review and commit themselves.

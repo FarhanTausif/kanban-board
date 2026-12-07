@@ -8,6 +8,7 @@ import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.model.Project;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.support.TestEntities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,9 +17,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,25 +54,29 @@ class ProjectServiceTest {
 
     @BeforeEach
     void setUp() {
-        projectService = new ProjectService(projectRepository, taskRepository, currentUserProvider,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+        projectService = new ProjectService(projectRepository, taskRepository, currentUserProvider);
+        lenient().when(projectRepository.save(any(Project.class)))
+                .thenAnswer(invocation -> TestEntities.withId(invocation.getArgument(0), PROJECT_ID));
     }
 
     @Test
     void createProjectResolvesOwnerFromProviderAndTrimsName() {
         when(currentUserProvider.currentUserId()).thenReturn(OWNER_ID);
 
+        Instant before = Instant.now();
         CreatedResponse response = projectService.createProject(new ProjectRequest("  Board  ", "Description"));
+        Instant after = Instant.now();
 
         ArgumentCaptor<Project> saved = ArgumentCaptor.forClass(Project.class);
         verify(projectRepository).save(saved.capture());
         Project project = saved.getValue();
+        assertThat(response.id()).isEqualTo(PROJECT_ID);
         assertThat(project.getId()).isEqualTo(response.id());
         assertThat(project.getOwnerId()).isEqualTo(OWNER_ID);
         assertThat(project.getName()).isEqualTo("Board");
         assertThat(project.getDescription()).isEqualTo("Description");
-        assertThat(project.getCreatedAt()).isEqualTo(NOW);
-        assertThat(project.getUpdatedAt()).isEqualTo(NOW);
+        assertThat(project.getCreatedAt()).isBetween(before, after);
+        assertThat(project.getUpdatedAt()).isEqualTo(project.getCreatedAt());
     }
 
     @Test
@@ -108,13 +112,15 @@ class ProjectServiceTest {
         Project project = project();
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
 
+        Instant before = Instant.now();
         ProjectResponse response = projectService.updateProject(PROJECT_ID,
                 new ProjectRequest("  Renamed  ", "New description"));
+        Instant after = Instant.now();
 
         assertThat(response.name()).isEqualTo("Renamed");
         assertThat(response.description()).isEqualTo("New description");
         assertThat(response.createdAt()).isEqualTo(NOW.minusSeconds(60));
-        assertThat(response.updatedAt()).isEqualTo(NOW);
+        assertThat(response.updatedAt()).isBetween(before, after);
         verify(projectRepository).save(project);
     }
 
@@ -167,6 +173,7 @@ class ProjectServiceTest {
     }
 
     private Project project(UUID id, String name) {
-        return new Project(id, OWNER_ID, name, "Description", NOW.minusSeconds(60), NOW);
+        Project project = new Project(OWNER_ID, name, "Description");
+        return TestEntities.withAudit(project, id, NOW.minusSeconds(60), NOW);
     }
 }
