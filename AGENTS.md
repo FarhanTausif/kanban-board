@@ -92,8 +92,10 @@ Rules:
   setters, or constructors — rely on Spring's constructor-based dependency injection (a single constructor is
   autowired by default). Test classes may use `@Autowired` only for MockMvc, or constructor injection with
   `@TestConstructor`.
-- **Transactions:** `@Transactional` on service methods (write transactions for mutations, read-only for
-  queries). No `TransactionTemplate` decorators, no transactions on controllers.
+- **Transactions:** `@Transactional` on service methods that mutate or perform more than one repository read;
+  use `readOnly = true` for multi-read queries. A single repository read (`findById`, `findAll`, scoped
+  lookups) needs no service annotation because Spring Data's repository method is already read-only
+  transactional. No `TransactionTemplate` decorators, no transactions on controllers.
 - **DTO boundary:** services accept request DTOs and return response DTOs. Controllers never import or return
   JPA entities; page model attributes and JSON bodies contain DTOs only.
 - **Schema:** Flyway only. `ddl-auto: validate`; never `create`, `create-drop`, or `update`. Never edit an

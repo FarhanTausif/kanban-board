@@ -525,7 +525,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Base package | `com.example.kanban` |
 | Layered packages | `config`, `controller`, `dto`, `exception`, `model`, `repository`, `service` |
 | Integration tests | Local `kanban_test` by default; Testcontainers tagged and excluded |
-| Transactions | `@Transactional` on service methods; no `TransactionTemplate` decorators |
+| Transactions | `@Transactional` on service mutations and multi-read queries; single repository reads rely on Spring Data's read-only repository transaction |
 | DI style | Constructor injection; no `@Autowired` on fields or constructors |
 | Optimistic locking | Deferred; documented, not half-implemented |
 | IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)`; services never generate ids |

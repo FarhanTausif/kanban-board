@@ -232,7 +232,7 @@ Ownership (schema-enforced, V3):
 | Concern | Mechanism | ADR |
 | --- | --- | --- |
 | Layering | Packages with inward dependencies | 0012 |
-| Transactions | `@Transactional` on service methods | 0012 |
+| Transactions | `@Transactional` on service mutations and multi-read queries; single reads rely on Spring Data | 0012 |
 | Time | Entity-owned timestamps: constructors use `Instant.now()`, `touch()` refreshes `updatedAt`; `Clock` only for non-entity time | 0017 |
 | IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)` | 0017 |
 | Dependency injection | Constructor injection; no `@Autowired` in `src/main` | 0013 |

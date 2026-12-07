@@ -50,12 +50,10 @@ public class TaskService {
         return new CreatedResponse(saved.getId());
     }
 
-    @Transactional(readOnly = true)
     public TaskResponse getTask(UUID projectId, UUID taskId) {
         return toResponse(findTask(projectId, taskId));
     }
 
-    @Transactional(readOnly = true)
     public List<TaskResponse> listTasks(UUID projectId) {
         return taskRepository.findAllForProject(projectId).stream()
                 .map(this::toResponse)

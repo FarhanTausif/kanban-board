@@ -40,7 +40,6 @@ public class ProjectService {
         return new CreatedResponse(saved.getId());
     }
 
-    @Transactional(readOnly = true)
     public ProjectResponse getProject(UUID projectId) {
         return toResponse(findProject(projectId));
     }
