@@ -60,9 +60,9 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 ./gradlew bootRun
 ```
 
-- UI: <http://localhost:8080/projects> (404 until the page controllers exist).
-- Project board: `http://localhost:8080/projects/{projectId}/board`.
-- API base: <http://localhost:8080/api/projects> (404 until the REST controllers exist).
+- UI: <http://localhost:8080/projects> (404 until phase 3 adds the page controllers).
+- Project board: `http://localhost:8080/projects/{projectId}/board` (phase 3).
+- API base: <http://localhost:8080/api/projects>.
 - Board JSON: `http://localhost:8080/api/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
 - Hikari connects to `kanban_db`; Flyway applies `V1` (`projects` + `tasks`), `V2` (`users`), and `V3`
@@ -74,7 +74,7 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 
 ## Manual smoke test
 
-After the Web UI and REST API phases, with the app running.
+The JSON API works now; the page walkthrough applies once phase 3 lands. With the app running:
 
 ### Pages
 

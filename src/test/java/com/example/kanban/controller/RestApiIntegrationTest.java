@@ -1,0 +1,123 @@
+package com.example.kanban.controller;
+
+import com.example.kanban.support.LocalUserFixture;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * One full-path test: real controllers, services, repositories, Flyway schema, and Jackson over the test
+ * database. The slice tests cover the HTTP contract in detail; this proves the pieces are wired together.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class RestApiIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void seedLocalUser() {
+        LocalUserFixture.insert(jdbcTemplate);
+    }
+
+    @Test
+    void projectAndTaskLifecycleRunsThroughTheRealServiceLayer() throws Exception {
+        String projectId = idFrom(mockMvc.perform(post("/api/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Integration", "description": "Full path"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").exists())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/projects"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", hasItem(projectId)))
+                .andExpect(jsonPath("$[?(@.id == '" + projectId + "')].name", hasItem("Integration")));
+
+        String taskId = idFrom(mockMvc.perform(post("/api/projects/{projectId}/tasks", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Write the API", "priority": "HIGH"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/projects/{projectId}/board", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.projectName").value("Integration"))
+                .andExpect(jsonPath("$.columns.BACKLOG[0].id").value(taskId))
+                .andExpect(jsonPath("$.columns.BACKLOG[0].priority").value("HIGH"));
+
+        mockMvc.perform(put("/api/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"state": "DONE"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("DONE"))
+                .andExpect(jsonPath("$.position").value(0));
+
+        mockMvc.perform(delete("/api/projects/{projectId}", projectId))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/projects/{projectId}", projectId))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    @Test
+    void taskFromAnotherProjectIsReportedAsMissing() throws Exception {
+        String firstProjectId = createProject("First");
+        String secondProjectId = createProject("Second");
+        String taskId = idFrom(mockMvc.perform(post("/api/projects/{projectId}/tasks", firstProjectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Scoped task"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/projects/{projectId}/tasks/{taskId}", secondProjectId, taskId))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
+    }
+
+    private String createProject(String name) throws Exception {
+        return idFrom(mockMvc.perform(post("/api/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\": \"" + name + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+    }
+
+    private static String idFrom(String location) {
+        assertThat(location).as("Location header").isNotNull();
+        return location.substring(location.lastIndexOf('/') + 1);
+    }
+}

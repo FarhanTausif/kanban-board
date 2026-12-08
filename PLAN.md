@@ -3,7 +3,7 @@
 Single source of truth for scope, design, and progress. This document supersedes `kanban-plan.pdf` wherever
 they conflict. Binding rules live in `AGENTS.md`; architecture detail in `docs/architecture/README.md`.
 
-Last refined: 2026-12-02.
+Last refined: 2026-12-08.
 
 ## Status
 
@@ -13,7 +13,7 @@ Last refined: 2026-12-02.
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard, docs and skills aligned |
 | 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, `ProjectService`/`TaskService`, DTOs, exceptions, `CurrentUserProvider` + local user bootstrap, 37 model/repository/service tests |
 | 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
-| 4 — REST API | ⬜ not started | JSON `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` |
+| 4 — REST API | ✅ done | `ProjectController`/`TaskController`/`BoardController`, 4 request DTOs, scoped `RestExceptionHandler`, 24 MockMvc slice tests + 2 full-path tests; delivered before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
@@ -46,7 +46,7 @@ Last refined: 2026-12-02.
 Local environment: `kanban_test` exists and is owned by `kanban_user`; V1, V2, and V3 are applied to both
 databases. `contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
 
-### Phase 2 — Backend (this change set)
+### Phase 2 — Backend
 
 Absorbs the former Phase 3 (model), Phase 4 (repository), and Phase 5 (service) into one backend phase. It
 contains no page templates or REST controllers; those are Phases 3 and 4.
@@ -62,6 +62,26 @@ contains no page templates or REST controllers; those are Phases 3 and 4.
 - [x] Model unit tests, persistence tests against `kanban_test` with a local-user fixture, and Mockito
   service tests.
 - [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
+
+### Phase 4 — REST API (this change set, delivered before phase 3)
+
+The services and DTOs from phase 2 are the whole contract, so the API needed no phase 3 work:
+
+- [x] `ProjectController` (`/api/projects`), `TaskController` (`/api/projects/{projectId}/tasks`), and
+  `BoardController` (`/api/projects/{projectId}/board`); every method makes one service call.
+- [x] `CreateProjectRequest`, `UpdateProjectRequest`, `CreateTaskRequest`, `UpdateTaskRequest`; existing
+  `MoveTaskRequest` reused. Controllers map them to the service `ProjectRequest`/`TaskRequest`.
+- [x] `RestExceptionHandler`, scoped with `assignableTypes` and ordered first: 404 for missing or
+  cross-project resources, 400 with an `errors` array for validation, 400 for unreadable bodies. A 415 or a
+  non-UUID path segment falls through to Spring Boot's own `ProblemDetail` handling.
+- [x] `201` with `Location` and `{ "id": … }` on create, `204` on delete, `200` on reads and updates.
+- [x] 24 `@WebMvcTest` slice tests with mocked services, plus 2 full-path tests over the real service layer,
+  repositories, Flyway schema, and local-user fixture.
+- [x] Fixed `TaskService.moveTask` to read `nextPosition` before changing the task's state; Hibernate's
+  auto-flush made the moving task count itself and land at `max + 2`.
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
+
+Phase 3 (Web UI) is next and stays a separate change set.
 
 ## 1. Product scope
 
@@ -504,6 +524,9 @@ service/controller; no `SELECT *`; no entity leakage outside `repository`/`model
 ## 8. Roadmap and gates
 
 One phase per change set. A phase is done only when the deliverable and gate pass.
+
+Delivery order: phase 4 (REST API) shipped before phase 3 (Web UI). The numbers stay and each phase remains its
+own change set; neither gate depends on the other because both call the same service layer.
 
 | Phase | Deliverable | Gate |
 | --- | --- | --- |

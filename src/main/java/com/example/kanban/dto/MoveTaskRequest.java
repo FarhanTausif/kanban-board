@@ -1,6 +1,11 @@
 package com.example.kanban.dto;
 
 import com.example.kanban.model.WorkflowState;
+import jakarta.validation.constraints.NotNull;
 
-public record MoveTaskRequest(WorkflowState state) {
+/**
+ * JSON body for {@code PUT /api/projects/{projectId}/tasks/{taskId}/state}. Moving to the current state is a
+ * no-op.
+ */
+public record MoveTaskRequest(@NotNull WorkflowState state) {
 }

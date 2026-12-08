@@ -16,7 +16,7 @@ Mockito · Testcontainers (optional, Docker required).
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard |
 | 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, services, DTOs, local user provider, tests |
 | 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
-| 4 — REST API | ⬜ not started | JSON `@RestController` classes, DTOs, scoped `@RestControllerAdvice` |
+| 4 — REST API | ✅ done | `/api` JSON controllers, 4 request DTOs, scoped `RestExceptionHandler`, 24 slice tests + 2 full-path tests; shipped before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
@@ -126,8 +126,9 @@ Rules:
 - **Project deletion:** explicit application-level cascade (tasks first, then project) in one `@Transactional`
   service method; the FK is `ON DELETE RESTRICT`; the UI confirms with the task count, and the API exposes it
   on the list.
-- **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. Reordering is
-  post-MVP.
+- **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. A move reads
+  `nextPosition` before changing the task's state, because a JPQL read auto-flushes pending changes. Reordering
+  is post-MVP.
 - **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages; `@RestController` serves
   JSON under `/api`. Both call services only.
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
@@ -137,7 +138,10 @@ Rules:
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
   validation, `404` for missing or cross-project resources, `415` for an unsupported media type.
 - **Errors:** two advices in `controller`, each scoped with `assignableTypes`: the page advice renders
-  `error/400`/`error/404`, the REST advice returns RFC 9457 `ProblemDetail`. Neither leaks stack traces or SQL.
+  `error/400`/`error/404`, the REST advice returns RFC 9457 `ProblemDetail`. The REST advice is ordered first
+  (`@Order(Ordered.HIGHEST_PRECEDENCE)`) so its handlers win over Boot's general `ProblemDetailsExceptionHandler`;
+  framework failures it does not declare fall through to Boot and still use `application/problem+json`. Neither
+  advice leaks stack traces or SQL.
 - **Validation:** `@Valid` form and request DTOs. The service maps request DTOs to entities and entities to
   response DTOs; controllers map HTTP input to DTOs and DTOs to page models.
 

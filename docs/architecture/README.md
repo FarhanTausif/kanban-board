@@ -159,7 +159,8 @@ PUT /api/projects/{p}/tasks/{t}/state
   → TaskService.moveTask (write @Transactional)
   → TaskRepository.findByProjectIdAndId(p, t)   (else 404)
   → no-op if state unchanged
-  → nextPosition(p, targetState) + task.setState/setPosition/setUpdatedAt
+  → nextPosition(p, targetState) before task.setState/setPosition/setUpdatedAt
+    (a JPQL read auto-flushes, so changing state first would make the task count itself)
   → save
   ← 200, TaskResponse
 ```
@@ -192,7 +193,8 @@ Service-enforced:
 Application-enforced:
 
 9. Cross-project task access is reported as missing (404).
-10. New/moved tasks append to the end of the destination column.
+10. New/moved tasks append to the end of the destination column. A move reads the destination position before
+    it changes the task's state, because Hibernate flushes pending changes before a JPQL query.
 11. Positions are scoped per `(project, state)`.
 12. Project deletion removes its tasks first, then the project, in one `@Transactional` method.
 13. Board columns are ordered by enum; cards by `position`.
@@ -215,6 +217,9 @@ REST-enforced:
 24. Create returns `201` + `Location`; delete returns `204`; updates return `200`.
 25. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`.
 26. JSON only; no cookies, CSRF, or CORS in the MVP.
+27. The scoped REST advice is ordered first so its handlers win over Boot's general `ProblemDetailsExceptionHandler`;
+    framework failures it does not declare (415, non-UUID path segment, unmapped path) fall through to Boot and
+    still use `application/problem+json`.
 
 Ownership (schema-enforced, V3):
 
