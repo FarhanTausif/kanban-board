@@ -94,6 +94,9 @@ optional, deferred, or "will do later".
       Verify: JSON assertions on `state`, `priority`, `updatedAt`.
 - [ ] The REST advice never handles page controllers; a browser never receives `ProblemDetail`.
       Verify: `@RestControllerAdvice(assignableTypes = ...)` + a page 404 rendering test.
+- [ ] Project creation resolves its owner from `CurrentUserProvider`, never from the request body, and a
+      fresh database gets the configured local user before the first project is created.
+      Verify: service test with a mocked provider; startup log or `users` row; request DTOs have no owner field.
 - [ ] No pagination, version prefix, CORS, or authentication in the MVP; `users` and `projects.owner_id` are
       schema groundwork, and owner-scoped queries are deferred.
       Verify: review; these are documented as out of scope.
@@ -131,7 +134,7 @@ optional, deferred, or "will do later".
 - [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md`.
 - [ ] `docs/architecture/README.md` matches the actual package map and both route sets.
 - [ ] `docs/architecture/ERD.md` matches the V1 + V2 + V3 schema and the `model` package.
-- [ ] `docs/api/openapi.yaml` matches the implemented `/api` routes and schemas (Phase 7).
+- [ ] `docs/api/openapi.yaml` matches the implemented `/api` routes and schemas (Phase 5).
 - [ ] `docs/development.md` reproduces a working environment from scratch, including the page walkthrough and
       curl examples.
 - [ ] `PLAN.md` status reflects reality.
@@ -152,6 +155,7 @@ optional, deferred, or "will do later".
 | Page mutations use POST-redirect-GET; no CSRF because there is no Spring Security | ADR-0011 |
 | `users` table is Spring Security groundwork; no login or user CRUD yet | ADR-0014 |
 | Projects belong to exactly one user; tasks inherit ownership | ADR-0015 |
+| One configured local user supplies the owner until Spring Security | ADR-0016 |
 | No API versioning, pagination, or CORS yet | ADR-0010, ADR-0011 |
 
 ## Verification commands

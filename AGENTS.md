@@ -13,15 +13,12 @@ Mockito · Testcontainers (optional, Docker required).
 | Phase | State | Notes |
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
-| 1 — Foundation | ✅ done | Build, datasource, layered package skeleton, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, `.env.example` verified |
-| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 users + ownership groundwork, architecture guard, docs and skills aligned; no application code |
-| 3 — Model | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities + enums, invariants, constraints |
-| 4 — Repository | ⬜ not started | Spring Data repositories, JPQL queries, scoped lookups, repository tests |
-| 5 — Service | ⬜ not started | `ProjectService`, `TaskService`, DTOs, exceptions, service tests |
-| 6 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
-| 7 — REST API | ⬜ not started | JSON `@RestController` classes, DTOs, scoped `@RestControllerAdvice` |
-| 8 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
-| 9 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
+| 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard |
+| 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, services, DTOs, local user provider, tests |
+| 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
+| 4 — REST API | ⬜ not started | JSON `@RestController` classes, DTOs, scoped `@RestControllerAdvice` |
+| 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
+| 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
 ## Commands
 
@@ -95,8 +92,10 @@ Rules:
   setters, or constructors — rely on Spring's constructor-based dependency injection (a single constructor is
   autowired by default). Test classes may use `@Autowired` only for MockMvc, or constructor injection with
   `@TestConstructor`.
-- **Transactions:** `@Transactional` on service methods (write transactions for mutations, read-only for
-  queries). No `TransactionTemplate` decorators, no transactions on controllers.
+- **Transactions:** `@Transactional` on service methods that mutate or perform more than one repository read;
+  use `readOnly = true` for multi-read queries. A single repository read (`findById`, `findAll`, scoped
+  lookups) needs no service annotation because Spring Data's repository method is already read-only
+  transactional. No `TransactionTemplate` decorators, no transactions on controllers.
 - **DTO boundary:** services accept request DTOs and return response DTOs. Controllers never import or return
   JPA entities; page model attributes and JSON bodies contain DTOs only.
 - **Schema:** Flyway only. `ddl-auto: validate`; never `create`, `create-drop`, or `update`. Never edit an
@@ -107,8 +106,16 @@ Rules:
 - **Ownership:** every project has exactly one owner via `projects.owner_id` (V3, ADR-0015); a user may own
   zero or many projects. Tasks inherit ownership through their project and get no `owner_id`. Owner-scoped
   queries and cross-owner 404 behavior are security-phase work; never take `owner_id` from a request DTO.
-- **IDs:** UUIDs generated in the service layer (`UUID.randomUUID()`), not by the database.
-- **Time:** inject `java.time.Clock` into services; use `clock.instant()` where a timestamp is needed.
+  The service resolves the owner through `CurrentUserProvider`.
+- **Local user:** until Spring Security, `LocalCurrentUserProvider` supplies one configured user
+  (`kanban.local-user.id`) and `LocalUserBootstrap` seeds it outside the test profile with an unusable
+  `'!'` password marker. No production seed migration; disable the bootstrap in any real deployment
+  (ADR-0016).
+- **IDs:** UUIDs are assigned by Hibernate through `@GeneratedValue(strategy = GenerationType.UUID)` on the
+  `@Id` field. Services never generate or accept ids (ADR-0017).
+- **Time:** entities own their timestamps. Constructors set `createdAt` and `updatedAt` from `Instant.now()`;
+  `touch()` refreshes `updatedAt` on mutation. `java.time.Clock` is injected only where non-entity time is
+  needed, such as `LocalUserBootstrap` (ADR-0017).
 - **States:** persisted as enum names (`EnumType.STRING`), never ordinals. The DB `CHECK` constraint and the
   enum must change together.
 - **Projects own boards.** One implicit board per project; there is no board table or board entity.
@@ -176,3 +183,5 @@ they can be added, but do not build them.
 4. Update the status table only after the gate passes.
 5. If code and plan disagree, stop and record the decision in an ADR.
 6. Keep this file, `PLAN.md`, and the skills consistent; stale instructions are bugs.
+7. Never commit, amend, or rewrite history unless the user explicitly asks for it in that turn. Leave changes
+   in the working tree (staged or unstaged) for the user to review and commit themselves.

@@ -10,17 +10,14 @@ Last refined: 2026-12-02.
 | Phase | State | Notes |
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
-| 1 — Foundation | ✅ done | Build, datasource, git, harness, Thymeleaf + REST starters, V1 schema, test profile, tag split, `.env.example` verified |
-| 2 — Architecture & harness | ✅ done | PR #1: layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 users + ownership groundwork, architecture guard, docs and skills aligned; no application code |
-| 3 — Model | ⬜ not started | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities + enums, invariants, constraints |
-| 4 — Repository | ⬜ not started | Spring Data repositories, JPQL, scoped task lookups, repository tests |
-| 5 — Service | ⬜ not started | `ProjectService`, `TaskService`, DTOs, exceptions, service tests |
-| 6 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
-| 7 — REST API | ⬜ not started | JSON `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` |
-| 8 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
-| 9 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
+| 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard, docs and skills aligned |
+| 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, `ProjectService`/`TaskService`, DTOs, exceptions, `CurrentUserProvider` + local user bootstrap, 37 model/repository/service tests |
+| 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
+| 4 — REST API | ⬜ not started | JSON `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` |
+| 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
+| 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
-### Phase 1 — complete
+### Phase 0–1 — complete (environment, foundation, architecture; PR #1)
 
 - [x] Rename the base package to `com.example.kanban`.
 - [x] Initialize git and commit the project and harness.
@@ -33,30 +30,38 @@ Last refined: 2026-12-02.
 - [x] Add `src/test/resources/application-test.yaml` targeting `kanban_test`.
 - [x] Add the `testcontainers` tag split in `build.gradle`.
 - [x] Add `.env.example`.
-- [x] Gate: `./gradlew check` and `./scripts/verify-architecture.sh` green.
-
-Local environment: `kanban_test` exists and is owned by `kanban_user`; V1, V2, and V3 are applied to both
-databases. `contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
-
-### Phase 2 — complete (PR #1)
-
-This phase is the architecture and harness change only. It deliberately contains no entities, services,
-controllers, or templates.
-
-- [x] Replace the hexagonal packages with the layered skeleton: `config`, `controller`, `dto`, `exception`,
-      `model`, `repository`, `service`, each with a `package-info.java`.
+- [x] Replace the hexagonal packages with the layered skeleton; each layer keeps a `package-info.java`.
 - [x] Record the architecture decision in `ADR-0012` (layered architecture) and `ADR-0013` (constructor
       injection only); mark the superseded ADRs.
 - [x] Align `AGENTS.md`, `PLAN.md`, `docs/architecture/README.md`, `docs/development.md`,
       `docs/definition-of-done.md`, the skills, commands, and subagents.
 - [x] Add the ERD design at `docs/architecture/ERD.md`.
-- [x] Add `V2__create_users.sql` as Spring Security groundwork (ADR-0014); no `User` entity or security
-      dependency yet; ownership follows in V3.
-- [x] Add `V3__add_project_owner.sql`: `projects.owner_id` references `users(id)` (ADR-0015); no auth or
-      owner-scoped queries yet.
+- [x] Add `V2__create_users.sql` as Spring Security groundwork (ADR-0014).
+- [x] Add `V3__add_project_owner.sql`: `projects.owner_id` references `users(id)` (ADR-0015).
+- [x] Record `ADR-0016`: one configured local user until Spring Security.
 - [x] Extend `scripts/verify-architecture.sh` to guard every layer, forbid `@Autowired` in `src/main`, and
       keep JPA/templates/schema rules mechanical.
-- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew compileJava` are green.
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` are green.
+
+Local environment: `kanban_test` exists and is owned by `kanban_user`; V1, V2, and V3 are applied to both
+databases. `contextLoads` runs under `@ActiveProfiles("test")`, so tests never touch `kanban_db`.
+
+### Phase 2 — Backend (this change set)
+
+Absorbs the former Phase 3 (model), Phase 4 (repository), and Phase 5 (service) into one backend phase. It
+contains no page templates or REST controllers; those are Phases 3 and 4.
+
+- [x] `model.WorkflowState` and `model.Priority` enums.
+- [x] `model.Project` (`ownerId` immutable) and `model.Task` JPA entities with explicit column mappings.
+- [x] `AppConfig` with the `Clock` bean and the `CurrentUserProvider` bean; `LocalUserProperties`,
+  `LocalCurrentUserProvider`, and `LocalUserBootstrap` (ADR-0016).
+- [x] `ProjectRepository` and `TaskRepository` with JPQL ordering, scoped lookups, `nextPosition`,
+  `countByProject`, and `deleteByProjectId`.
+- [x] `ProjectService`, `TaskService`, request/response DTOs, and `ProjectNotFoundException` /
+  `TaskNotFoundException`; owner resolution through `CurrentUserProvider`.
+- [x] Model unit tests, persistence tests against `kanban_test` with a local-user fixture, and Mockito
+  service tests.
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
 
 ## 1. Product scope
 
@@ -84,7 +89,7 @@ GET /projects                               GET  /api/projects
 
 | Attribute | Type | Rules |
 |---|---|---|
-| `id` | `UUID` | Generated by the service (`UUID.randomUUID()`) |
+| `id` | `UUID` | Assigned by Hibernate (`@GeneratedValue(strategy = GenerationType.UUID)`) |
 | `ownerId` | `UUID` | Immutable; the user who owns the project; set on creation |
 | `name` | `String` | Trimmed, non-empty, at most 120 chars; duplicates allowed |
 | `description` | `String` | Optional |
@@ -95,7 +100,7 @@ GET /projects                               GET  /api/projects
 
 | Attribute | Type | Rules |
 |---|---|---|
-| `id` | `UUID` | Generated by the service (`UUID.randomUUID()`) |
+| `id` | `UUID` | Assigned by Hibernate (`@GeneratedValue(strategy = GenerationType.UUID)`) |
 | `projectId` | `UUID` | Immutable; the task belongs to exactly one project |
 | `title` | `String` | Trimmed, non-empty, at most 150 chars |
 | `description` | `String` | Optional |
@@ -120,7 +125,8 @@ Invariants:
 5. `position >= 0`.
 6. Creating a task or moving it to another state appends it to the end of that state's column.
 7. Moving to the current state is a no-op and does not change `updatedAt`.
-8. `updatedAt` is supplied by the service through an injected `Clock`.
+8. `createdAt` and `updatedAt` are set by the entity: the constructor uses `Instant.now()` and `touch()`
+   refreshes `updatedAt` on mutation (ADR-0017).
 9. A task from another project is indistinguishable from a missing task: both produce a 404.
 10. A project has exactly one owner; a user may own zero or many projects. Tasks inherit ownership through
     their project and have no owner of their own.
@@ -128,7 +134,8 @@ Invariants:
 The `users` table (V2) and `projects.owner_id` (V3) exist in the schema, but no `User` entity or security
 wiring does. Until Spring Security lands, the MVP still lists all projects; owner-scoped queries, cross-owner
 404s, and owner assignment from the authenticated principal are security-phase work (ADR-0014, ADR-0015).
-Never accept `owner_id` from a request DTO; the service resolves the owner.
+Never accept `owner_id` from a request DTO; the service resolves the owner through `CurrentUserProvider`
+(ADR-0016).
 
 ## 3. Services
 
@@ -138,25 +145,25 @@ service layer never sees Spring MVC, Jackson, or Thymeleaf types.
 
 | Service method | Input | Result | Depends on |
 | --- | --- | --- | --- |
-| `ProjectService.createProject` | `ProjectRequest` | `CreatedResponse` | `ProjectRepository`, `Clock` |
+| `ProjectService.createProject` | `ProjectRequest` | `CreatedResponse` | `ProjectRepository` |
 | `ProjectService.getProject` | `projectId` | `ProjectResponse` | `ProjectRepository` |
-| `ProjectService.updateProject` | `projectId`, `ProjectRequest` | `ProjectResponse` | `ProjectRepository`, `Clock` |
+| `ProjectService.updateProject` | `projectId`, `ProjectRequest` | `ProjectResponse` | `ProjectRepository` |
 | `ProjectService.deleteProject` | `projectId` | void | `ProjectRepository`, `TaskRepository` |
 | `ProjectService.listProjects` | — | `List<ProjectSummaryResponse>` | `ProjectRepository`, `TaskRepository` |
-| `TaskService.createTask` | `projectId`, `TaskRequest` | `CreatedResponse` | `ProjectRepository`, `TaskRepository`, `Clock` |
+| `TaskService.createTask` | `projectId`, `TaskRequest` | `CreatedResponse` | `ProjectRepository`, `TaskRepository` |
 | `TaskService.getTask` | `projectId`, `taskId` | `TaskResponse` | `TaskRepository` |
 | `TaskService.listTasks` | `projectId` | `List<TaskResponse>` | `TaskRepository` |
-| `TaskService.updateTask` | `projectId`, `taskId`, `TaskRequest` | `TaskResponse` | `TaskRepository`, `Clock` |
+| `TaskService.updateTask` | `projectId`, `taskId`, `TaskRequest` | `TaskResponse` | `TaskRepository` |
 | `TaskService.deleteTask` | `projectId`, `taskId` | void | `TaskRepository` |
-| `TaskService.moveTask` | `projectId`, `taskId`, `targetState` | `TaskResponse` | `TaskRepository`, `Clock` |
+| `TaskService.moveTask` | `projectId`, `taskId`, `targetState` | `TaskResponse` | `TaskRepository` |
 | `TaskService.getBoard` | `projectId` | `BoardResponse` | `ProjectRepository`, `TaskRepository` |
 
 ### Behaviors
 
 - Services accept request DTOs and return response DTOs; entities never leave the service layer.
 - `createProject` resolves the owner from a current-user source, never from the request body. Until Spring
-  Security is wired, the local single-user profile supplies one development user; the security phase replaces
-  it with the authenticated principal.
+  Security is wired, `CurrentUserProvider` returns the configured local user, seeded by `LocalUserBootstrap`
+  outside the test profile (ADR-0016); the security phase replaces it with the authenticated principal.
 - `createTask` verifies the project exists (else `ProjectNotFoundException`), then appends at
   `nextPosition(projectId, BACKLOG)`.
 - `moveTask` verifies project + task, no-ops on the same state, otherwise sets the destination state and
@@ -260,8 +267,9 @@ Notes:
   work (ADR-0015).
 - No Spring Security dependency, `User` entity, or login flow yet; `password_hash` stores encoded passwords
   only. `role` is `USER` or `ADMIN` and `enabled` allows an account to be disabled without deleting it.
-- The projects table is empty before Phase 5, so V3 adds `owner_id` as `NOT NULL` without a back-fill. A
-  development user row is needed before the first project is created.
+- The projects table is empty before the backend phase, so V3 adds `owner_id` as `NOT NULL` without a
+  back-fill. `LocalUserBootstrap` seeds the configured local user before the first project is created
+  (ADR-0016); the test profile disables the bootstrap and fixtures insert the same user.
 
 ## 5. Web UI (Thymeleaf)
 
@@ -499,14 +507,12 @@ One phase per change set. A phase is done only when the deliverable and gate pas
 
 | Phase | Deliverable | Gate |
 | --- | --- | --- |
-| 2 — Architecture & harness | Layered packages, ADR-0012/0013/0014/0015, ERD, V2/V3 schema groundwork, architecture guard, aligned docs/skills | `./scripts/verify-architecture.sh` + `./gradlew compileJava` |
-| 3 — Model | `Project` (with `ownerId`), `Task`, `Priority`, `WorkflowState` JPA entities + enums | Model tests; schema validation |
-| 4 — Repository | `ProjectRepository`, `TaskRepository`, JPQL, scoped lookups | Repository/persistence tests |
-| 5 — Service | `ProjectService`, `TaskService`, request/response DTOs, exceptions | Service tests with mocked repositories |
-| 6 — Web UI | Page controllers, form DTOs, templates, fragments, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
-| 7 — REST API | `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
-| 8 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented `/api` routes |
-| 9 — Quality | Complete test pyramid, ADRs, docs | `./gradlew check`, arch guard, DoD |
+| 1 — Foundation & architecture | Build, layered packages, ADR-0012–0016, ERD, V1–V3 schema, architecture guard, aligned docs/skills | `./scripts/verify-architecture.sh` + `./gradlew check` |
+| 2 — Backend | `Project` (with `ownerId`), `Task`, enums, `ProjectRepository`, `TaskRepository`, JPQL, `ProjectService`, `TaskService`, DTOs, exceptions, local user | Model + repository + service tests; schema validation |
+| 3 — Web UI | Page controllers, form DTOs, templates, fragments, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
+| 4 — REST API | `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
+| 5 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented `/api` routes |
+| 6 — Quality | Complete test pyramid, ADRs, docs | `./gradlew check`, arch guard, DoD |
 
 Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 
@@ -519,10 +525,11 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Base package | `com.example.kanban` |
 | Layered packages | `config`, `controller`, `dto`, `exception`, `model`, `repository`, `service` |
 | Integration tests | Local `kanban_test` by default; Testcontainers tagged and excluded |
-| Transactions | `@Transactional` on service methods; no `TransactionTemplate` decorators |
+| Transactions | `@Transactional` on service mutations and multi-read queries; single repository reads rely on Spring Data's read-only repository transaction |
 | DI style | Constructor injection; no `@Autowired` on fields or constructors |
 | Optimistic locking | Deferred; documented, not half-implemented |
-| Timestamps | Injected `Clock`; `Instant.now(clock)` / `clock.instant()` in services |
+| IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)`; services never generate ids |
+| Timestamps | Entity-owned: constructors use `Instant.now()`, `touch()` refreshes `updatedAt`; `Clock` only for non-entity time such as the bootstrap |
 | Board ordering | Enum-order columns; cards by `position` |
 | Boundary enforcement | `scripts/verify-architecture.sh` |
 | Reordering | Append-to-end only in MVP |
@@ -550,6 +557,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | API versioning | Deferred; `/api` is the MVP contract |
 | Users table | `users` exists in V2; no security dependency, login, or user CRUD yet (ADR-0014) |
 | Project ownership | `projects.owner_id` references `users`; one owner per project, zero-to-many projects per user; tasks inherit ownership; owner-scoped queries and cross-owner 404 are security-phase work (ADR-0015) |
+| Local user | Fixed configured UUID behind `CurrentUserProvider`; dev bootstrap seeds it outside tests; no production seed migration or `User` entity (ADR-0016) |
 
 ### Deltas from `kanban-plan.pdf`
 
@@ -585,6 +593,8 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
   validates.
 - Every project has exactly one owner; a user may own zero or many projects, and tasks inherit ownership.
   Verify: `flyway_schema_history` has V3; an insert without `owner_id` or with an unknown owner is rejected.
+- Project creation resolves its owner from `CurrentUserProvider`, not from a request body. In the MVP that is
+  the configured local user seeded by `LocalUserBootstrap` (ADR-0016).
 - `GET /projects` renders every project with its task count and last update.
 - `GET /projects/{id}/board` renders that project's four columns.
 - Every project's board is independent; a task never appears on another project's board.

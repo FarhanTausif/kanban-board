@@ -7,8 +7,10 @@ and HTTP are details around a layered service core.
 **Diagrams:** the entity relationship diagram is in [ERD.md](ERD.md). Decisions are in
 [ADR-0012](ADR-0012-layered-architecture.md) (layered architecture),
 [ADR-0013](ADR-0013-constructor-injection.md) (constructor injection),
-[ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork), and
-[ADR-0015](ADR-0015-project-ownership.md) (project ownership).
+[ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork),
+[ADR-0015](ADR-0015-project-ownership.md) (project ownership),
+[ADR-0016](ADR-0016-single-local-user.md) (one local user until Spring Security), and
+[ADR-0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) (generated ids, entity-owned timestamps).
 
 ## Layers
 
@@ -43,10 +45,10 @@ and HTTP are details around a layered service core.
 | --- | --- | --- | --- |
 | Model | `com.example.kanban.model` | What is a project, what is a task, what is always true? | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities |
 | Repository | `com.example.kanban.repository` | How is state stored? | `ProjectRepository`, `TaskRepository` Spring Data interfaces |
-| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService` |
+| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `CurrentUserProvider` |
 | DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records and page form records |
 | Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api`), exception handlers |
-| Config | `com.example.kanban.config` | How is everything assembled? | `Clock` bean |
+| Config | `com.example.kanban.config` | How is everything assembled? | `AppConfig` (`Clock`, current-user bean), `LocalCurrentUserProvider`, `LocalUserBootstrap` |
 | Exception | `com.example.kanban.exception` | Which application failures are expected? | `ProjectNotFoundException`, `TaskNotFoundException` |
 
 Both controller styles call the same service layer. Neither knows the other exists. Services accept request
@@ -84,7 +86,8 @@ depends on `config`.
 ```
 com.example.kanban
 ├── KanbanBoardApplication
-├── config           AppConfig (Clock bean)
+├── config           AppConfig (Clock + CurrentUserProvider), LocalUserProperties,
+│                    LocalCurrentUserProvider, LocalUserBootstrap
 ├── controller       ProjectPageController, BoardPageController,
 │                    ProjectController, TaskController, BoardController,
 │                    RestExceptionHandler, PageExceptionHandler
@@ -96,8 +99,8 @@ com.example.kanban
 │                    ProjectSummaryResponse, CreatedResponse
 ├── exception        ProjectNotFoundException, TaskNotFoundException
 ├── model            Project, Task, Priority, WorkflowState
-├── repository       ProjectRepository, TaskRepository
-└── service          ProjectService, TaskService
+├── repository       ProjectRepository, TaskRepository, ProjectTaskCount
+└── service          ProjectService, TaskService, CurrentUserProvider
 ```
 
 ## Request flows
@@ -181,7 +184,8 @@ Service-enforced:
 3. A task always has exactly one project and one state.
 4. Priority is never null; `MEDIUM` is the default.
 5. Position is `>= 0`.
-6. `updatedAt` is set from `clock.instant()`, never from `Instant.now()` inside the service.
+6. `createdAt` and `updatedAt` are set by the entity (`Instant.now()` in the constructor, `touch()` on
+   mutation); services never read the wall clock.
 7. Moving to the same state is a no-op and does not change `updatedAt`.
 8. Services map entities to DTOs; entities never leave the service layer.
 
@@ -219,15 +223,18 @@ Ownership (schema-enforced, V3):
 - Tasks inherit ownership through their project and have no `owner_id`.
 - Owner-scoped queries and cross-owner 404 behavior are deferred to the security phase (ADR-0015); the MVP
   still lists all projects until then.
+- The service resolves the owner through `service.CurrentUserProvider`. Until Spring Security, the configured
+  `config.LocalCurrentUserProvider` supplies one local user, seeded by `LocalUserBootstrap` (ADR-0016). Request
+  DTOs never carry an owner id.
 
 ## Cross-cutting concerns
 
 | Concern | Mechanism | ADR |
 | --- | --- | --- |
 | Layering | Packages with inward dependencies | 0012 |
-| Transactions | `@Transactional` on service methods | 0012 |
-| Time | Injected `Clock`, `Instant` from clock in services | 0001 (historical), 0012 |
-| IDs | `UUID.randomUUID()` in service layer | 0012 |
+| Transactions | `@Transactional` on service mutations and multi-read queries; single reads rely on Spring Data | 0012 |
+| Time | Entity-owned timestamps: constructors use `Instant.now()`, `touch()` refreshes `updatedAt`; `Clock` only for non-entity time | 0017 |
+| IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)` | 0017 |
 | Dependency injection | Constructor injection; no `@Autowired` in `src/main` | 0013 |
 | Schema | Flyway migrations; Hibernate `validate` | 0004 (historical), 0012 |
 | Project/board model | Project entity; board is a projection | 0007 |
@@ -239,6 +246,7 @@ Ownership (schema-enforced, V3):
 | REST contract | `@RestController`, `/api`, status codes, `Location` | 0010, 0011 |
 | Errors | page advice → error views; REST advice → `ProblemDetail` | 0011, 0012 |
 | Users schema | `users` table in V2; `projects.owner_id` in V3; no security wiring or owner scoping yet | 0014, 0015 |
+| Current user | `CurrentUserProvider` port; config-backed local user until Spring Security | 0016 |
 | Boundary enforcement | `scripts/verify-architecture.sh` | 0012 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
 
@@ -261,6 +269,8 @@ Ownership (schema-enforced, V3):
 | [0013](ADR-0013-constructor-injection.md) | Constructor injection only | accepted |
 | [0014](ADR-0014-users-table-ahead-of-spring-security.md) | Users table ahead of Spring Security | accepted |
 | [0015](ADR-0015-project-ownership.md) | Projects belong to a user | accepted |
+| [0016](ADR-0016-single-local-user.md) | One local user until Spring Security | accepted |
+| [0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) | Hibernate-generated ids and entity-owned timestamps | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
