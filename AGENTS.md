@@ -190,3 +190,7 @@ not build them.
 6. Keep this file, `PLAN.md`, and the skills consistent; stale instructions are bugs.
 7. Never commit, amend, or rewrite history unless the user explicitly asks for it in that turn. Leave changes
    in the working tree (staged or unstaged) for the user to review and commit themselves.
+8. Keep commits focused and small when you do commit. Split a change into the smallest commits that each build
+   on their own; never mix unrelated concerns (feature, refactor, docs) in one commit, and do not let a single
+   commit grow past a reviewable size. A pull request may contain several commits — one large commit is a
+   review problem, not a packaging convenience.

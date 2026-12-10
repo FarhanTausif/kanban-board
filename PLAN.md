@@ -655,3 +655,5 @@ out of scope: the `/api/v1` prefix is adopted (ADR-0018). Design so the remainin
 4. Update the status table only after the gate passes.
 5. If code and plan disagree, stop and record the decision in an ADR.
 6. Keep this file, `AGENTS.md`, and the skills consistent; stale instructions are bugs.
+7. Keep commits focused and small: the smallest commits that each build on their own, no mixed concerns, no
+   oversized single commit. A pull request may hold several commits.
