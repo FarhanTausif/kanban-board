@@ -16,7 +16,7 @@ Mockito · Testcontainers (optional, Docker required).
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard |
 | 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, services, DTOs, local user provider, tests |
 | 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
-| 4 — REST API | ✅ done | `/api` JSON controllers, 4 request DTOs, scoped `RestExceptionHandler`, 24 slice tests + 2 full-path tests; shipped before phase 3 |
+| 4 — REST API | ✅ done | `/api/v1` JSON controllers, 4 request DTOs, scoped `RestExceptionHandler`, 24 slice tests + 2 full-path tests; shipped before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
@@ -130,10 +130,10 @@ Rules:
   `nextPosition` before changing the task's state, because a JPQL read auto-flushes pending changes. Reordering
   is post-MVP.
 - **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages; `@RestController` serves
-  JSON under `/api`. Both call services only.
+  JSON under `/api/v1`. Both call services only.
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
   content, no business rules in templates.
-- **API:** resource-oriented paths under `/api`; no verbs in paths; task resources always nest under their
+- **API:** resource-oriented paths under `/api/v1`; no verbs in paths; task resources always nest under their
   project.
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
   validation, `404` for missing or cross-project resources, `415` for an unsupported media type.
@@ -165,8 +165,9 @@ This project is also a Spring learning vehicle. Prefer explicit, idiomatic Sprin
 Authentication/authorization enforcement, user management, and owner-scoped queries/cross-owner 404 behavior
 (the `users` table and `projects.owner_id` are groundwork), multiple boards per project, per-board workflow
 states, drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history,
-notifications, API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so
-they can be added, but do not build them.
+notifications, pagination, CORS, project name uniqueness, archiving, soft delete. API versioning is no longer
+out of scope: the JSON API lives under `/api/v1` (ADR-0018). Design so the remaining items can be added, but do
+not build them.
 
 ## Harness
 

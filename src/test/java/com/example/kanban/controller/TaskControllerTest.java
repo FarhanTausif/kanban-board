@@ -56,7 +56,7 @@ class TaskControllerTest {
                 task("First", WorkflowState.BACKLOG, Priority.MEDIUM, 0),
                 task("Second", WorkflowState.REVIEW, Priority.URGENT, 1)));
 
-        mockMvc.perform(get("/api/projects/{projectId}/tasks", PROJECT_ID))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$", hasSize(2)))
@@ -71,7 +71,7 @@ class TaskControllerTest {
         when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
                 .thenReturn(new CreatedResponse(TASK_ID));
 
-        mockMvc.perform(post("/api/projects/{projectId}/tasks", PROJECT_ID)
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Write the API", "description": "Done"}
@@ -79,7 +79,7 @@ class TaskControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string("Location",
-                        "http://localhost/api/projects/" + PROJECT_ID + "/tasks/" + TASK_ID))
+                        "http://localhost/api/v1/projects/" + PROJECT_ID + "/tasks/" + TASK_ID))
                 .andExpect(jsonPath("$.id").value(TASK_ID.toString()));
 
         ArgumentCaptor<TaskRequest> request = ArgumentCaptor.forClass(TaskRequest.class);
@@ -94,7 +94,7 @@ class TaskControllerTest {
         when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
                 .thenReturn(new CreatedResponse(TASK_ID));
 
-        mockMvc.perform(post("/api/projects/{projectId}/tasks", PROJECT_ID)
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Ship it", "priority": "HIGH"}
@@ -111,7 +111,7 @@ class TaskControllerTest {
         when(taskService.getTask(PROJECT_ID, TASK_ID))
                 .thenReturn(task("Write the API", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
 
-        mockMvc.perform(get("/api/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(TASK_ID.toString()))
@@ -127,7 +127,7 @@ class TaskControllerTest {
         when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
                 .thenReturn(task("Write the REST API", WorkflowState.BACKLOG, Priority.URGENT, 0));
 
-        mockMvc.perform(put("/api/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Write the REST API", "priority": "URGENT", "state": "DONE"}
@@ -146,7 +146,7 @@ class TaskControllerTest {
 
     @Test
     void updateTaskRejectsMissingPriority() throws Exception {
-        mockMvc.perform(put("/api/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "No priority"}
@@ -166,7 +166,7 @@ class TaskControllerTest {
         when(taskService.moveTask(eq(PROJECT_ID), eq(TASK_ID), any(MoveTaskRequest.class)))
                 .thenReturn(task("Write the API", WorkflowState.IN_PROGRESS, Priority.MEDIUM, 3));
 
-        mockMvc.perform(put("/api/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"state": "IN_PROGRESS"}
@@ -183,7 +183,7 @@ class TaskControllerTest {
 
     @Test
     void moveTaskRejectsMissingState() throws Exception {
-        mockMvc.perform(put("/api/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"state": null}
@@ -199,7 +199,7 @@ class TaskControllerTest {
 
     @Test
     void deleteTaskReturnsNoContent() throws Exception {
-        mockMvc.perform(delete("/api/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID))
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
@@ -211,19 +211,19 @@ class TaskControllerTest {
         when(taskService.getTask(OTHER_PROJECT_ID, TASK_ID))
                 .thenThrow(new TaskNotFoundException(OTHER_PROJECT_ID, TASK_ID));
 
-        mockMvc.perform(get("/api/projects/{projectId}/tasks/{taskId}", OTHER_PROJECT_ID, TASK_ID))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", OTHER_PROJECT_ID, TASK_ID))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
                 .andExpect(jsonPath("$.detail").value(
                         "Task " + TASK_ID + " was not found in project " + OTHER_PROJECT_ID))
                 .andExpect(jsonPath("$.instance").value(
-                        "/api/projects/" + OTHER_PROJECT_ID + "/tasks/" + TASK_ID));
+                        "/api/v1/projects/" + OTHER_PROJECT_ID + "/tasks/" + TASK_ID));
     }
 
     @Test
     void createTaskRejectsUnknownPriority() throws Exception {
-        mockMvc.perform(post("/api/projects/{projectId}/tasks", PROJECT_ID)
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Bad priority", "priority": "BLOCKED"}

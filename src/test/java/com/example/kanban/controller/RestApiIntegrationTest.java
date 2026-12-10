@@ -45,7 +45,7 @@ class RestApiIntegrationTest {
 
     @Test
     void projectAndTaskLifecycleRunsThroughTheRealServiceLayer() throws Exception {
-        String projectId = idFrom(mockMvc.perform(post("/api/projects")
+        String projectId = idFrom(mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Integration", "description": "Full path"}
@@ -54,12 +54,12 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.id").exists())
                 .andReturn().getResponse().getHeader("Location"));
 
-        mockMvc.perform(get("/api/projects"))
+        mockMvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id", hasItem(projectId)))
                 .andExpect(jsonPath("$[?(@.id == '" + projectId + "')].name", hasItem("Integration")));
 
-        String taskId = idFrom(mockMvc.perform(post("/api/projects/{projectId}/tasks", projectId)
+        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Write the API", "priority": "HIGH"}
@@ -67,13 +67,13 @@ class RestApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Location"));
 
-        mockMvc.perform(get("/api/projects/{projectId}/board", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.projectName").value("Integration"))
                 .andExpect(jsonPath("$.columns.BACKLOG[0].id").value(taskId))
                 .andExpect(jsonPath("$.columns.BACKLOG[0].priority").value("HIGH"));
 
-        mockMvc.perform(put("/api/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"state": "DONE"}
@@ -82,10 +82,10 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.state").value("DONE"))
                 .andExpect(jsonPath("$.position").value(0));
 
-        mockMvc.perform(delete("/api/projects/{projectId}", projectId))
+        mockMvc.perform(delete("/api/v1/projects/{projectId}", projectId))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/api/projects/{projectId}", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
     }
@@ -94,7 +94,7 @@ class RestApiIntegrationTest {
     void taskFromAnotherProjectIsReportedAsMissing() throws Exception {
         String firstProjectId = createProject("First");
         String secondProjectId = createProject("Second");
-        String taskId = idFrom(mockMvc.perform(post("/api/projects/{projectId}/tasks", firstProjectId)
+        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", firstProjectId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Scoped task"}
@@ -102,14 +102,14 @@ class RestApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Location"));
 
-        mockMvc.perform(get("/api/projects/{projectId}/tasks/{taskId}", secondProjectId, taskId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", secondProjectId, taskId))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
     }
 
     private String createProject(String name) throws Exception {
-        return idFrom(mockMvc.perform(post("/api/projects")
+        return idFrom(mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"" + name + "\"}"))
                 .andExpect(status().isCreated())

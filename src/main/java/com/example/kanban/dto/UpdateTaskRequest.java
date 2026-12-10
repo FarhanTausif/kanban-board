@@ -6,7 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * JSON body for {@code PUT /api/projects/{projectId}/tasks/{taskId}}. The API requires a priority on update;
+ * JSON body for {@code PUT /api/v1/projects/{projectId}/tasks/{taskId}}. The API requires a priority on update;
  * state and position never come from this body.
  */
 public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title, String description,

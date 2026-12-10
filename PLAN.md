@@ -67,8 +67,8 @@ contains no page templates or REST controllers; those are Phases 3 and 4.
 
 The services and DTOs from phase 2 are the whole contract, so the API needed no phase 3 work:
 
-- [x] `ProjectController` (`/api/projects`), `TaskController` (`/api/projects/{projectId}/tasks`), and
-  `BoardController` (`/api/projects/{projectId}/board`); every method makes one service call.
+- [x] `ProjectController` (`/api/v1/projects`), `TaskController` (`/api/v1/projects/{projectId}/tasks`), and
+  `BoardController` (`/api/v1/projects/{projectId}/board`); every method makes one service call.
 - [x] `CreateProjectRequest`, `UpdateProjectRequest`, `CreateTaskRequest`, `UpdateTaskRequest`; existing
   `MoveTaskRequest` reused. Controllers map them to the service `ProjectRequest`/`TaskRequest`.
 - [x] `RestExceptionHandler`, scoped with `assignableTypes` and ordered first: 404 for missing or
@@ -89,8 +89,8 @@ Two inbound surfaces over one service layer:
 
 ```
 Pages (Thymeleaf, HTML)                     API (JSON)
-GET /projects                               GET  /api/projects
-  └── GET /projects/{projectId}/board         └── GET /api/projects/{projectId}/board
+GET /projects                               GET  /api/v1/projects
+  └── GET /projects/{projectId}/board         └── GET /api/v1/projects/{projectId}/board
         BACKLOG | IN PROGRESS | REVIEW | DONE
           └── task: title, description, priority, position, updatedAt
 ```
@@ -392,22 +392,22 @@ would answer a browser request with JSON. Because page and REST controllers shar
 
 ## 6. REST API
 
-Base path `/api`. Resources are plural nouns; state changes use a sub-resource, never a verb in the path.
+Base path `/api/v1`. Resources are plural nouns; state changes use a sub-resource, never a verb in the path.
 
 | Method | Path | Service method | Success | Body |
 | --- | --- | --- | --- | --- |
-| GET | `/api/projects` | `listProjects` | 200 | `ProjectSummaryResponse[]` |
-| POST | `/api/projects` | `createProject` | 201 + `Location` | `CreatedResponse` |
-| GET | `/api/projects/{projectId}` | `getProject` | 200 | `ProjectResponse` |
-| PUT | `/api/projects/{projectId}` | `updateProject` | 200 | `ProjectResponse` |
-| DELETE | `/api/projects/{projectId}` | `deleteProject` | 204 | — |
-| GET | `/api/projects/{projectId}/board` | `getBoard` | 200 | `BoardResponse` |
-| GET | `/api/projects/{projectId}/tasks` | `listTasks` | 200 | `TaskResponse[]` |
-| POST | `/api/projects/{projectId}/tasks` | `createTask` | 201 + `Location` | `CreatedResponse` |
-| GET | `/api/projects/{projectId}/tasks/{taskId}` | `getTask` | 200 | `TaskResponse` |
-| PUT | `/api/projects/{projectId}/tasks/{taskId}` | `updateTask` | 200 | `TaskResponse` |
-| PUT | `/api/projects/{projectId}/tasks/{taskId}/state` | `moveTask` | 200 | `TaskResponse` |
-| DELETE | `/api/projects/{projectId}/tasks/{taskId}` | `deleteTask` | 204 | — |
+| GET | `/api/v1/projects` | `listProjects` | 200 | `ProjectSummaryResponse[]` |
+| POST | `/api/v1/projects` | `createProject` | 201 + `Location` | `CreatedResponse` |
+| GET | `/api/v1/projects/{projectId}` | `getProject` | 200 | `ProjectResponse` |
+| PUT | `/api/v1/projects/{projectId}` | `updateProject` | 200 | `ProjectResponse` |
+| DELETE | `/api/v1/projects/{projectId}` | `deleteProject` | 204 | — |
+| GET | `/api/v1/projects/{projectId}/board` | `getBoard` | 200 | `BoardResponse` |
+| GET | `/api/v1/projects/{projectId}/tasks` | `listTasks` | 200 | `TaskResponse[]` |
+| POST | `/api/v1/projects/{projectId}/tasks` | `createTask` | 201 + `Location` | `CreatedResponse` |
+| GET | `/api/v1/projects/{projectId}/tasks/{taskId}` | `getTask` | 200 | `TaskResponse` |
+| PUT | `/api/v1/projects/{projectId}/tasks/{taskId}` | `updateTask` | 200 | `TaskResponse` |
+| PUT | `/api/v1/projects/{projectId}/tasks/{taskId}/state` | `moveTask` | 200 | `TaskResponse` |
+| DELETE | `/api/v1/projects/{projectId}/tasks/{taskId}` | `deleteTask` | 204 | — |
 
 Conventions:
 
@@ -421,7 +421,9 @@ Conventions:
   return `404`; an unsupported media type returns `415`.
 - Enums are serialized by name (`IN_PROGRESS`, `URGENT`). Timestamps are ISO-8601 UTC `Instant` values.
 - Lists are ordered: projects by `LOWER(name), name`; tasks by `position`.
-- No pagination in the MVP. No API version prefix; `/api` is the contract for now.
+- The API is versioned in the URL: `/api/v1` is the current contract (ADR-0018). Page routes stay
+  unversioned. Additive changes stay in `v1`; a breaking change adds `/api/v2` beside it.
+- No pagination in the MVP.
 - CORS is not configured until a browser client exists.
 
 ### Request DTOs (`dto`)
@@ -463,7 +465,7 @@ BoardController.class})`, returns `ProblemDetail`:
   "title": "Not Found",
   "status": 404,
   "detail": "Task 6f1c... was not found in project 2b9e...",
-  "instance": "/api/projects/2b9e.../tasks/6f1c..."
+  "instance": "/api/v1/projects/2b9e.../tasks/6f1c..."
 }
 ```
 
@@ -534,7 +536,7 @@ own change set; neither gate depends on the other because both call the same ser
 | 2 — Backend | `Project` (with `ownerId`), `Task`, enums, `ProjectRepository`, `TaskRepository`, JPQL, `ProjectService`, `TaskService`, DTOs, exceptions, local user | Model + repository + service tests; schema validation |
 | 3 — Web UI | Page controllers, form DTOs, templates, fragments, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
 | 4 — REST API | `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail` |
-| 5 — API contract | `docs/api/openapi.yaml`, example payloads, error catalog | Spec validates and matches the implemented `/api` routes |
+| 5 — API contract | `docs/api/openapi.yaml` (documents `v1`), example payloads, error catalog | Spec validates and matches the implemented `/api/v1` routes |
 | 6 — Quality | Complete test pyramid, ADRs, docs | `./gradlew check`, arch guard, DoD |
 
 Use `/phase <n>`. Run `/verify` before claiming a gate passed.
@@ -572,12 +574,12 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Project ordering | `LOWER(name), name` |
 | Project deletion | Explicit cascade: delete tasks then project in one `@Transactional` method; FK `RESTRICT`; the list exposes the count |
 | Project list counts | One grouped JPQL count query, not N+1 |
-| Controllers | Two styles in `controller`: `@Controller` (Thymeleaf pages) and `@RestController` (`/api` JSON); both call services |
+| Controllers | Two styles in `controller`: `@Controller` (Thymeleaf pages) and `@RestController` (`/api/v1` JSON); both call services |
 | DTO boundary | Services accept request DTOs and return response DTOs; entities never leave the service layer |
 | Web routing | POST-redirect-GET; page mutations are POST because HTML forms cannot send `PUT`/`DELETE` |
-| API style | Resource-oriented `/api` paths, standard verbs, `Location` on create, RFC 9457 errors |
+| API style | Resource-oriented `/api/v1` paths, standard verbs, `Location` on create, RFC 9457 errors |
 | Error handling | Two `assignableTypes`-scoped advices: page views for page controllers, `ProblemDetail` for REST controllers |
-| API versioning | Deferred; `/api` is the MVP contract |
+| API versioning | URL versioning adopted: `/api/v1` is the current contract; additive changes stay in `v1`, breaking changes add `/api/v2`; pages stay unversioned (ADR-0018) |
 | Users table | `users` exists in V2; no security dependency, login, or user CRUD yet (ADR-0014) |
 | Project ownership | `projects.owner_id` references `users`; one owner per project, zero-to-many projects per user; tasks inherit ownership; owner-scoped queries and cross-owner 404 are security-phase work (ADR-0015) |
 | Local user | Fixed configured UUID behind `CurrentUserProvider`; dev bootstrap seeds it outside tests; no production seed migration or `User` entity (ADR-0016) |
@@ -586,8 +588,8 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 
 - Multiple boards: future extension in the PDF, now MVP (one board per project).
 - Task priority: future extension in the PDF, now MVP.
-- Interface: the server-rendered UI is kept, and a JSON REST API is added beside it under `/api`.
-- Routes: the single `/board` becomes page routes plus `/api/projects` and `/api/projects/{id}/board`.
+- Interface: the server-rendered UI is kept, and a JSON REST API is added beside it under `/api/v1`.
+- Routes: the single `/board` becomes page routes plus `/api/v1/projects` and `/api/v1/projects/{id}/board`.
 - Schema: `tasks` alone becomes `projects` + `tasks` with `project_id` and `priority`.
 - Service methods: seven task service methods plus five project service methods; 12 total.
 - Architecture: Clean Architecture/Ports & Adapters replaced by Spring Boot Layered Architecture (ADR-0012),
@@ -626,7 +628,7 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
 - Tasks have a priority that is required, defaulted to `MEDIUM`, editable, and shown as a badge.
 - Positions are isolated per project and state.
 - Cross-project task access returns 404 on both surfaces.
-- `GET /api/projects` lists every project; `GET /api/projects/{id}/board` returns the board as JSON.
+- `GET /api/v1/projects` lists every project; `GET /api/v1/projects/{id}/board` returns the board as JSON.
 - The REST API supports all 12 service methods with `201` + `Location`, `204`, and RFC 9457 `ProblemDetail`.
 - Service tests run with mocked repositories (no Spring context needed for pure logic).
 - Services return DTOs; controllers never import or return JPA entities.
@@ -642,8 +644,8 @@ Detailed checklist: `docs/definition-of-done.md`.
 Authentication/authorization enforcement, user management, and owner-scoped queries/cross-owner 404 behavior
 (the `users` table and `projects.owner_id` are groundwork), multiple boards per project, per-board workflow
 states, drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history,
-notifications, API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so
-they remain addable.
+notifications, pagination, CORS, project name uniqueness, archiving, soft delete. API versioning is no longer
+out of scope: the `/api/v1` prefix is adopted (ADR-0018). Design so the remaining items can be added.
 
 ## 13. Working agreement
 

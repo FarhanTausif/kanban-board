@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * JSON body for {@code PUT /api/projects/{projectId}}.
+ * JSON body for {@code PUT /api/v1/projects/{projectId}}.
  */
 public record UpdateProjectRequest(@NotBlank @Size(max = 120) String name, String description) {
 

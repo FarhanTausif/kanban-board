@@ -10,11 +10,11 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 /**
- * JSON view of one project's board under {@code /api/projects/{projectId}/board}. The board is a projection of
+ * JSON view of one project's board under {@code /api/v1/projects/{projectId}/board}. The board is a projection of
  * the project's tasks; there is no board resource to create or delete.
  */
 @RestController
-@RequestMapping("/api/projects/{projectId}/board")
+@RequestMapping("/api/v1/projects/{projectId}/board")
 public class BoardController {
 
     private final TaskService taskService;

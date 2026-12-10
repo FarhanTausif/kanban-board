@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * JSON resource for one project's tasks under {@code /api/projects/{projectId}/tasks}. Every route carries the
+ * JSON resource for one project's tasks under {@code /api/v1/projects/{projectId}/tasks}. Every route carries the
  * project id, so a task id from another project is indistinguishable from a missing one.
  */
 @RestController
-@RequestMapping("/api/projects/{projectId}/tasks")
+@RequestMapping("/api/v1/projects/{projectId}/tasks")
 public class TaskController {
 
     private final TaskService taskService;

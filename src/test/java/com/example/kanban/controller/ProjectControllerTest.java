@@ -52,7 +52,7 @@ class ProjectControllerTest {
         when(projectService.listProjects()).thenReturn(List.of(
                 new ProjectSummaryResponse(PROJECT_ID, "Demo", "First board", 3, UPDATED_AT)));
 
-        mockMvc.perform(get("/api/projects"))
+        mockMvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$", hasSize(1)))
@@ -68,14 +68,14 @@ class ProjectControllerTest {
         when(projectService.createProject(any(ProjectRequest.class)))
                 .thenReturn(new CreatedResponse(PROJECT_ID));
 
-        mockMvc.perform(post("/api/projects")
+        mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Demo", "description": "First board"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(header().string("Location", "http://localhost/api/projects/" + PROJECT_ID))
+                .andExpect(header().string("Location", "http://localhost/api/v1/projects/" + PROJECT_ID))
                 .andExpect(jsonPath("$.id").value(PROJECT_ID.toString()));
 
         ArgumentCaptor<ProjectRequest> request = ArgumentCaptor.forClass(ProjectRequest.class);
@@ -89,7 +89,7 @@ class ProjectControllerTest {
         when(projectService.getProject(PROJECT_ID)).thenReturn(
                 new ProjectResponse(PROJECT_ID, "Demo", "First board", CREATED_AT, UPDATED_AT));
 
-        mockMvc.perform(get("/api/projects/{projectId}", PROJECT_ID))
+        mockMvc.perform(get("/api/v1/projects/{projectId}", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(PROJECT_ID.toString()))
@@ -103,7 +103,7 @@ class ProjectControllerTest {
         when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class))).thenReturn(
                 new ProjectResponse(PROJECT_ID, "Renamed", "Second board", CREATED_AT, UPDATED_AT));
 
-        mockMvc.perform(put("/api/projects/{projectId}", PROJECT_ID)
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Renamed", "description": "Second board"}
@@ -116,7 +116,7 @@ class ProjectControllerTest {
 
     @Test
     void deleteProjectReturnsNoContent() throws Exception {
-        mockMvc.perform(delete("/api/projects/{projectId}", PROJECT_ID))
+        mockMvc.perform(delete("/api/v1/projects/{projectId}", PROJECT_ID))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
@@ -127,19 +127,19 @@ class ProjectControllerTest {
     void getProjectReturnsNotFoundProblemWhenProjectIsMissing() throws Exception {
         when(projectService.getProject(PROJECT_ID)).thenThrow(new ProjectNotFoundException(PROJECT_ID));
 
-        mockMvc.perform(get("/api/projects/{projectId}", PROJECT_ID))
+        mockMvc.perform(get("/api/v1/projects/{projectId}", PROJECT_ID))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
                 .andExpect(jsonPath("$.title").value("Not Found"))
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.detail").value("Project " + PROJECT_ID + " was not found"))
-                .andExpect(jsonPath("$.instance").value("/api/projects/" + PROJECT_ID));
+                .andExpect(jsonPath("$.instance").value("/api/v1/projects/" + PROJECT_ID));
     }
 
     @Test
     void createProjectRejectsBlankNameWithFieldErrors() throws Exception {
-        mockMvc.perform(post("/api/projects")
+        mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "   "}
@@ -148,7 +148,7 @@ class ProjectControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
                 .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.instance").value("/api/projects"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/projects"))
                 .andExpect(jsonPath("$.errors", hasSize(1)))
                 .andExpect(jsonPath("$.errors[0].field").value("name"))
                 .andExpect(jsonPath("$.errors[0].message").value("must not be blank"));
@@ -158,7 +158,7 @@ class ProjectControllerTest {
 
     @Test
     void createProjectRejectsMalformedJson() throws Exception {
-        mockMvc.perform(post("/api/projects")
+        mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": "))
                 .andExpect(status().isBadRequest())
@@ -171,7 +171,7 @@ class ProjectControllerTest {
 
     @Test
     void createProjectRejectsUnsupportedMediaType() throws Exception {
-        mockMvc.perform(post("/api/projects")
+        mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("Demo"))
                 .andExpect(status().isUnsupportedMediaType())
@@ -182,7 +182,7 @@ class ProjectControllerTest {
 
     @Test
     void createProjectRejectsMissingContentType() throws Exception {
-        mockMvc.perform(post("/api/projects")
+        mockMvc.perform(post("/api/v1/projects")
                         .content("""
                                 {"name": "Demo"}
                                 """))
@@ -194,7 +194,7 @@ class ProjectControllerTest {
 
     @Test
     void getProjectRejectsNonUuidProjectId() throws Exception {
-        mockMvc.perform(get("/api/projects/not-a-uuid"))
+        mockMvc.perform(get("/api/v1/projects/not-a-uuid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
 

@@ -47,7 +47,7 @@ class BoardControllerTest {
                 "Done", WorkflowState.BACKLOG, Priority.HIGH, 0, UPDATED_AT));
         when(taskService.getBoard(PROJECT_ID)).thenReturn(new BoardResponse(PROJECT_ID, "Demo", columns));
 
-        mockMvc.perform(get("/api/projects/{projectId}/board", PROJECT_ID))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.projectId").value(PROJECT_ID.toString()))
@@ -64,12 +64,12 @@ class BoardControllerTest {
     void getBoardReturnsNotFoundProblemWhenProjectIsMissing() throws Exception {
         when(taskService.getBoard(PROJECT_ID)).thenThrow(new ProjectNotFoundException(PROJECT_ID));
 
-        mockMvc.perform(get("/api/projects/{projectId}/board", PROJECT_ID))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", PROJECT_ID))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
                 .andExpect(jsonPath("$.status").value(404))
-                .andExpect(jsonPath("$.instance").value("/api/projects/" + PROJECT_ID + "/board"));
+                .andExpect(jsonPath("$.instance").value("/api/v1/projects/" + PROJECT_ID + "/board"));
     }
 
     private static Map<WorkflowState, List<TaskResponse>> emptyColumns() {

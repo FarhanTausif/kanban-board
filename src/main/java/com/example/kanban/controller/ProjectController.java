@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * JSON resource for projects under {@code /api/projects}. Every method maps an HTTP request to one service
+ * JSON resource for projects under {@code /api/v1/projects}. Every method maps an HTTP request to one service
  * call; owners and ids never come from the request body.
  */
 @RestController
-@RequestMapping("/api/projects")
+@RequestMapping("/api/v1/projects")
 public class ProjectController {
 
     private final ProjectService projectService;
