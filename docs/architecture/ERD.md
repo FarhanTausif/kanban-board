@@ -130,7 +130,7 @@ constraint and the Java type must change together:
 | Repository | `com.example.kanban.repository` | Spring Data JPA repositories + JPQL queries |
 | Service | `com.example.kanban.service` | Business operations (`ProjectService`, `TaskService`) |
 | DTO | `com.example.kanban.dto` | Request/response records for controllers |
-| Controller | `com.example.kanban.controller` | `@Controller` (Thymeleaf) + `@RestController` (`/api`) |
+| Controller | `com.example.kanban.controller` | `@Controller` (Thymeleaf) + `@RestController` (`/api/v1`) |
 | Config | `com.example.kanban.config` | Spring beans: `Clock`, wiring |
 | Exception | `com.example.kanban.exception` | `ProjectNotFoundException`, `TaskNotFoundException` |
 

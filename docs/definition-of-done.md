@@ -12,23 +12,23 @@ optional, deferred, or "will do later".
       Verify: `./gradlew test`; `flyway_schema_history` has V1, V2, and V3.
 - [ ] `GET /projects` renders every project with name, description, task count, and last update.
       Verify: MockMvc page test with two projects + manual walkthrough.
-- [ ] `GET /api/projects` returns the same list as JSON.
+- [ ] `GET /api/v1/projects` returns the same list as JSON.
       Verify: MockMvc JSON test with two projects + manual curl.
 - [ ] Projects can be created, read, updated, and deleted on both surfaces.
       Verify: page + API route tests; validation errors return a re-rendered form or `400 ProblemDetail`.
-- [ ] `POST /api/projects` returns `201 Created`, a `Location` header, and `{ "id": ... }`.
+- [ ] `POST /api/v1/projects` returns `201 Created`, a `Location` header, and `{ "id": ... }`.
       Verify: MockMvc `header().exists("Location")`, `status().isCreated()`, and `jsonPath("$.id")`.
 - [ ] `POST /projects` redirects back to `/projects` and the new card is visible.
       Verify: MockMvc `status().is3xxRedirection()` and `redirectedUrl("/projects")`.
-- [ ] `PUT /api/projects/{id}` returns `200` with the updated project.
+- [ ] `PUT /api/v1/projects/{id}` returns `200` with the updated project.
       Verify: MockMvc JSON assertions on the response body.
 - [ ] `POST /projects/{id}` updates the project and redirects.
       Verify: MockMvc redirect assertion + manual walkthrough.
 - [ ] Deleting a project removes its tasks and the project in one transaction on both surfaces.
       Verify: service test for call order; persistence test for the cascade; FK still blocks raw deletes.
-- [ ] `DELETE /api/projects/{id}` returns `204`; a follow-up `GET` returns `404`.
+- [ ] `DELETE /api/v1/projects/{id}` returns `204`; a follow-up `GET` returns `404`.
       Verify: MockMvc status assertions.
-- [ ] Every project opens its own board through `GET /projects/{id}/board` and `GET /api/projects/{id}/board`.
+- [ ] Every project opens its own board through `GET /projects/{id}/board` and `GET /api/v1/projects/{id}/board`.
       Verify: page + JSON board tests with tasks in each state.
 - [ ] Two projects can hold tasks with the same state and position without interfering.
       Verify: persistence test with identical `(state, position)` in both projects.
@@ -39,7 +39,7 @@ optional, deferred, or "will do later".
 
 - [ ] Tasks can be created, read, listed, updated, deleted, and moved between all four states.
       Verify: service tests + page and API route tests + manual walkthrough.
-- [ ] `POST /api/projects/{p}/tasks` returns `201 Created`, a task `Location`, and `{ "id": ... }`.
+- [ ] `POST /api/v1/projects/{p}/tasks` returns `201 Created`, a task `Location`, and `{ "id": ... }`.
       Verify: MockMvc status, header, and `jsonPath("$.id")` assertions.
 - [ ] `POST /projects/{p}/tasks` creates the task and redirects to the board.
       Verify: MockMvc redirect assertion + manual walkthrough.
@@ -47,7 +47,7 @@ optional, deferred, or "will do later".
       Verify: `TaskService.createTask` test and `nextPosition` test.
 - [ ] Moving a task appends to the destination column; moving to the same state is a no-op.
       Verify: `TaskService.moveTask` tests; `updatedAt` unchanged on no-op.
-- [ ] Moving uses `PUT /api/projects/{p}/tasks/{t}/state` (JSON) and `POST .../state` (page form).
+- [ ] Moving uses `PUT /api/v1/projects/{p}/tasks/{t}/state` (JSON) and `POST .../state` (page form).
       Verify: MockMvc tests for `200`/redirect and `400` on an unknown state.
 - [ ] Tasks have a priority that is required, defaulted to `MEDIUM`, editable, and visible.
       Verify: model test, constraint test, create/update JSON and page tests, badge markup.
@@ -80,7 +80,7 @@ optional, deferred, or "will do later".
 
 ## REST contract
 
-- [ ] Every API controller is a `@RestController` under `/api`; no view names or templates.
+- [ ] Every API controller is a `@RestController` under `/api/v1`; no view names or templates.
       Verify: review + grep for `ModelAndView`, `.html`, `redirect:` in REST controller methods.
 - [ ] Responses are `application/json`; errors are `application/problem+json`.
       Verify: MockMvc `content().contentTypeCompatibleWith(...)`.
@@ -97,7 +97,7 @@ optional, deferred, or "will do later".
 - [ ] Project creation resolves its owner from `CurrentUserProvider`, never from the request body, and a
       fresh database gets the configured local user before the first project is created.
       Verify: service test with a mocked provider; startup log or `users` row; request DTOs have no owner field.
-- [ ] No pagination, version prefix, CORS, or authentication in the MVP; `users` and `projects.owner_id` are
+- [ ] No pagination, CORS, or authentication in the MVP; `users` and `projects.owner_id` are
       schema groundwork, and owner-scoped queries are deferred.
       Verify: review; these are documented as out of scope.
 
@@ -134,7 +134,7 @@ optional, deferred, or "will do later".
 - [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md`.
 - [ ] `docs/architecture/README.md` matches the actual package map and both route sets.
 - [ ] `docs/architecture/ERD.md` matches the V1 + V2 + V3 schema and the `model` package.
-- [ ] `docs/api/openapi.yaml` matches the implemented `/api` routes and schemas (Phase 5).
+- [ ] `docs/api/openapi.yaml` matches the implemented `/api/v1` routes and schemas (Phase 5).
 - [ ] `docs/development.md` reproduces a working environment from scratch, including the page walkthrough and
       curl examples.
 - [ ] `PLAN.md` status reflects reality.
@@ -151,12 +151,12 @@ optional, deferred, or "will do later".
 | One implicit board per project, no board table | ADR-0007 |
 | Priority does not order or filter | ADR-0008 |
 | No archive/undo for project deletion | ADR-0009 |
-| Two delivery surfaces; only `/api` is a REST contract | ADR-0011 |
+| Two delivery surfaces; only `/api/v1` is a REST contract | ADR-0011 |
 | Page mutations use POST-redirect-GET; no CSRF because there is no Spring Security | ADR-0011 |
 | `users` table is Spring Security groundwork; no login or user CRUD yet | ADR-0014 |
 | Projects belong to exactly one user; tasks inherit ownership | ADR-0015 |
 | One configured local user supplies the owner until Spring Security | ADR-0016 |
-| No API versioning, pagination, or CORS yet | ADR-0010, ADR-0011 |
+| JSON API is versioned in the URL (`/api/v1`); no pagination or CORS yet | ADR-0018, ADR-0011 |
 
 ## Verification commands
 
@@ -164,5 +164,5 @@ optional, deferred, or "will do later".
 ./gradlew check
 ./scripts/verify-architecture.sh
 ./gradlew integrationTest   # Docker only
-./gradlew bootRun           # smoke: pages walkthrough + curl /api/projects -> create -> board -> move
+./gradlew bootRun           # smoke: pages walkthrough + curl /api/v1/projects -> create -> board -> move
 ```
