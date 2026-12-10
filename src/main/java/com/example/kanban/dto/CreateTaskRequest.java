@@ -10,4 +10,8 @@ import jakarta.validation.constraints.Size;
  */
 public record CreateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
                                 Priority priority) {
+
+    public TaskRequest toTaskRequest() {
+        return new TaskRequest(title, description, priority);
+    }
 }

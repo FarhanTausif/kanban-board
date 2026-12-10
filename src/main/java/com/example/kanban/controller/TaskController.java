@@ -3,7 +3,6 @@ package com.example.kanban.controller;
 import com.example.kanban.dto.CreateTaskRequest;
 import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.MoveTaskRequest;
-import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.dto.UpdateTaskRequest;
 import com.example.kanban.service.TaskService;
@@ -47,8 +46,7 @@ public class TaskController {
     @PostMapping
     public ResponseEntity<CreatedResponse> createTask(@PathVariable UUID projectId,
                                                       @Valid @RequestBody CreateTaskRequest request) {
-        CreatedResponse created = taskService.createTask(projectId,
-                new TaskRequest(request.title(), request.description(), request.priority()));
+        CreatedResponse created = taskService.createTask(projectId, request.toTaskRequest());
         return ResponseEntity.created(locationOf(created.id())).body(created);
     }
 
@@ -60,8 +58,7 @@ public class TaskController {
     @PutMapping("/{taskId}")
     public TaskResponse updateTask(@PathVariable UUID projectId, @PathVariable UUID taskId,
                                    @Valid @RequestBody UpdateTaskRequest request) {
-        return taskService.updateTask(projectId, taskId,
-                new TaskRequest(request.title(), request.description(), request.priority()));
+        return taskService.updateTask(projectId, taskId, request.toTaskRequest());
     }
 
     @PutMapping("/{taskId}/state")

@@ -2,7 +2,6 @@ package com.example.kanban.controller;
 
 import com.example.kanban.dto.CreateProjectRequest;
 import com.example.kanban.dto.CreatedResponse;
-import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.UpdateProjectRequest;
@@ -46,8 +45,7 @@ public class ProjectController {
 
     @PostMapping
     public ResponseEntity<CreatedResponse> createProject(@Valid @RequestBody CreateProjectRequest request) {
-        CreatedResponse created = projectService.createProject(
-                new ProjectRequest(request.name(), request.description()));
+        CreatedResponse created = projectService.createProject(request.toProjectRequest());
         return ResponseEntity.created(locationOf(created.id())).body(created);
     }
 
@@ -59,8 +57,7 @@ public class ProjectController {
     @PutMapping("/{projectId}")
     public ProjectResponse updateProject(@PathVariable UUID projectId,
                                          @Valid @RequestBody UpdateProjectRequest request) {
-        return projectService.updateProject(projectId,
-                new ProjectRequest(request.name(), request.description()));
+        return projectService.updateProject(projectId, request.toProjectRequest());
     }
 
     @DeleteMapping("/{projectId}")
