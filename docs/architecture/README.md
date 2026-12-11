@@ -9,8 +9,9 @@ and HTTP are details around a layered service core.
 [ADR-0013](ADR-0013-constructor-injection.md) (constructor injection),
 [ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork),
 [ADR-0015](ADR-0015-project-ownership.md) (project ownership),
-[ADR-0016](ADR-0016-single-local-user.md) (one local user until Spring Security), and
-[ADR-0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) (generated ids, entity-owned timestamps).
+[ADR-0016](ADR-0016-single-local-user.md) (one local user until Spring Security),
+[ADR-0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) (generated ids, entity-owned timestamps), and
+[ADR-0018](ADR-0018-api-url-versioning.md) (versioned `/api/v1` JSON surface).
 
 ## Layers
 
@@ -22,7 +23,7 @@ and HTTP are details around a layered service core.
 │  config  (composition root: Clock bean)                      │
 │  ┌────────────────────────────────────────────────────────┐  │
 │  │ Controller layer                                       │  │
-│  │  @Controller (Thymeleaf pages)   @RestController (/api)│  │
+│  │ @Controller (Thymeleaf pages) @RestController (/api/v1)│  │
 │  │  ┌──────────────────────────────────────────────────┐  │  │
 │  │  │ Service layer                                    │  │  │
 │  │  │  ProjectService · TaskService                    │  │  │
@@ -47,7 +48,7 @@ and HTTP are details around a layered service core.
 | Repository | `com.example.kanban.repository` | How is state stored? | `ProjectRepository`, `TaskRepository` Spring Data interfaces |
 | Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `CurrentUserProvider` |
 | DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records and page form records |
-| Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api`), exception handlers |
+| Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api/v1`), exception handlers |
 | Config | `com.example.kanban.config` | How is everything assembled? | `AppConfig` (`Clock`, current-user bean), `LocalCurrentUserProvider`, `LocalUserBootstrap` |
 | Exception | `com.example.kanban.exception` | Which application failures are expected? | `ProjectNotFoundException`, `TaskNotFoundException` |
 
@@ -119,7 +120,7 @@ GET /projects
 **List projects (API)**
 
 ```
-GET /api/projects
+GET /api/v1/projects
   → ProjectController (@RestController)
   → ProjectService.listProjects (read-only @Transactional)
   → ProjectRepository.findAllOrderedByName()
@@ -142,24 +143,25 @@ POST /projects/{p}/tasks
 **Create task (API)**
 
 ```
-POST /api/projects/{p}/tasks
+POST /api/v1/projects/{p}/tasks
   → TaskController (@Valid CreateTaskRequest)
   → TaskService.createTask (write @Transactional)
   → ProjectRepository.existsById(p)             (else 404)
   → TaskRepository.nextPosition(p, BACKLOG)
   → Task entity → TaskRepository.save(task)
-  ← 201 Created, Location: /api/projects/{p}/tasks/{t}, CreatedResponse
+  ← 201 Created, Location: /api/v1/projects/{p}/tasks/{t}, CreatedResponse
 ```
 
 **Move task (API)**
 
 ```
-PUT /api/projects/{p}/tasks/{t}/state
+PUT /api/v1/projects/{p}/tasks/{t}/state
   → TaskController (@Valid MoveTaskRequest)
   → TaskService.moveTask (write @Transactional)
   → TaskRepository.findByProjectIdAndId(p, t)   (else 404)
   → no-op if state unchanged
-  → nextPosition(p, targetState) + task.setState/setPosition/setUpdatedAt
+  → nextPosition(p, targetState) before task.setState/setPosition/setUpdatedAt
+    (a JPQL read auto-flushes, so changing state first would make the task count itself)
   → save
   ← 200, TaskResponse
 ```
@@ -167,7 +169,7 @@ PUT /api/projects/{p}/tasks/{t}/state
 **Delete project (either surface)**
 
 ```
-DELETE /api/projects/{p}   or   POST /projects/{p}/delete
+DELETE /api/v1/projects/{p}   or   POST /projects/{p}/delete
   → ProjectService.deleteProject (single @Transactional method)
   → ProjectRepository.existsById(p)               (else 404)
   → TaskRepository.deleteByProjectId(p)
@@ -192,7 +194,8 @@ Service-enforced:
 Application-enforced:
 
 9. Cross-project task access is reported as missing (404).
-10. New/moved tasks append to the end of the destination column.
+10. New/moved tasks append to the end of the destination column. A move reads the destination position before
+    it changes the task's state, because Hibernate flushes pending changes before a JPQL query.
 11. Positions are scoped per `(project, state)`.
 12. Project deletion removes its tasks first, then the project, in one `@Transactional` method.
 13. Board columns are ordered by enum; cards by `position`.
@@ -211,10 +214,13 @@ Controller-enforced:
 
 REST-enforced:
 
-23. Resource-oriented paths under `/api`; no verbs in URLs.
+23. Resource-oriented paths under `/api/v1`; no verbs in URLs.
 24. Create returns `201` + `Location`; delete returns `204`; updates return `200`.
 25. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`.
 26. JSON only; no cookies, CSRF, or CORS in the MVP.
+27. The scoped REST advice is ordered first so its handlers win over Boot's general `ProblemDetailsExceptionHandler`;
+    framework failures it does not declare (415, non-UUID path segment, unmapped path) fall through to Boot and
+    still use `application/problem+json`.
 
 Ownership (schema-enforced, V3):
 
@@ -241,9 +247,9 @@ Ownership (schema-enforced, V3):
 | Task scoping | Project-scoped repository methods; 404 on mismatch | 0007 |
 | Priority | String-persisted enum; display only | 0008 |
 | Project deletion | Explicit cascade in one `@Transactional` method; FK `RESTRICT` | 0009 |
-| Delivery | Thymeleaf pages plus `/api` JSON over one service layer | 0011 |
+| Delivery | Thymeleaf pages plus `/api/v1` JSON over one service layer | 0011 |
 | Pages | `@Controller` + POST-redirect-GET + scoped advice | 0011, 0012 |
-| REST contract | `@RestController`, `/api`, status codes, `Location` | 0010, 0011 |
+| REST contract | `@RestController`, `/api/v1`, status codes, `Location` | 0010, 0011 |
 | Errors | page advice → error views; REST advice → `ProblemDetail` | 0011, 0012 |
 | Users schema | `users` table in V2; `projects.owner_id` in V3; no security wiring or owner scoping yet | 0014, 0015 |
 | Current user | `CurrentUserProvider` port; config-backed local user until Spring Security | 0016 |
@@ -271,12 +277,14 @@ Ownership (schema-enforced, V3):
 | [0015](ADR-0015-project-ownership.md) | Projects belong to a user | accepted |
 | [0016](ADR-0016-single-local-user.md) | One local user until Spring Security | accepted |
 | [0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) | Hibernate-generated ids and entity-owned timestamps | accepted |
+| [0018](ADR-0018-api-url-versioning.md) | Version the JSON API in the URL | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
-API versioning, pagination, CORS, Spring Security and multi-user authorization (ownership is already recorded
+pagination, CORS, Spring Security and multi-user authorization (ownership is already recorded
 by `projects.owner_id`), a SPA or mobile client over the same API, multiple boards per project, per-board
 workflow states, drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications,
-archiving. Each needs an ADR and must not bend the dependency rule.
+archiving. Each needs an ADR and must not bend the dependency rule. The API is already versioned in the URL
+(`/api/v1`, ADR-0018).

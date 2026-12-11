@@ -85,8 +85,11 @@ public class TaskService {
         if (task.getState() == targetState) {
             return toResponse(task);
         }
+        // Read the destination position before mutating the task: Hibernate flushes pending changes before a
+        // JPQL query, so changing the state first would make this task count itself in the target column.
+        int position = taskRepository.nextPosition(projectId, targetState);
         task.setState(targetState);
-        task.setPosition(taskRepository.nextPosition(projectId, targetState));
+        task.setPosition(position);
         task.touch();
         taskRepository.save(task);
         return toResponse(task);

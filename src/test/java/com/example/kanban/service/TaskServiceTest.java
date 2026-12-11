@@ -221,6 +221,24 @@ class TaskServiceTest {
     }
 
     @Test
+    void movingToAnotherStateReadsTheNextPositionBeforeChangingTheState() {
+        Task task = task(TASK_ID, WorkflowState.BACKLOG, 5, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.DONE)).thenAnswer(invocation -> {
+            // The query auto-flushes pending changes, so the task must still be in its source state here.
+            assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
+            assertThat(task.getPosition()).isEqualTo(5);
+            return 2;
+        });
+
+        TaskResponse response = taskService.moveTask(PROJECT_ID, TASK_ID,
+                new MoveTaskRequest(WorkflowState.DONE));
+
+        assertThat(response.state()).isEqualTo(WorkflowState.DONE);
+        assertThat(response.position()).isEqualTo(2);
+    }
+
+    @Test
     void getBoardGroupsTasksIntoEnumOrderedColumns() {
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
         Task backlogFirst = task(UUID.randomUUID(), WorkflowState.BACKLOG, 0, CREATED_AT);

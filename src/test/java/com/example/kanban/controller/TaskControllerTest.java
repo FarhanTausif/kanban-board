@@ -1,0 +1,242 @@
+package com.example.kanban.controller;
+
+import com.example.kanban.dto.CreatedResponse;
+import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.TaskRequest;
+import com.example.kanban.dto.TaskResponse;
+import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.model.Priority;
+import com.example.kanban.model.WorkflowState;
+import com.example.kanban.service.TaskService;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(TaskController.class)
+class TaskControllerTest {
+
+    private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID OTHER_PROJECT_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID TASK_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private TaskService taskService;
+
+    @Test
+    void listTasksReturnsTasksInServiceOrder() throws Exception {
+        when(taskService.listTasks(PROJECT_ID)).thenReturn(List.of(
+                task("First", WorkflowState.BACKLOG, Priority.MEDIUM, 0),
+                task("Second", WorkflowState.REVIEW, Priority.URGENT, 1)));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].title").value("First"))
+                .andExpect(jsonPath("$[0].state").value("BACKLOG"))
+                .andExpect(jsonPath("$[1].title").value("Second"))
+                .andExpect(jsonPath("$[1].priority").value("URGENT"));
+    }
+
+    @Test
+    void createTaskReturnsCreatedIdAndNestedLocation() throws Exception {
+        when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
+                .thenReturn(new CreatedResponse(TASK_ID));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Write the API", "description": "Done"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Location",
+                        "http://localhost/api/v1/projects/" + PROJECT_ID + "/tasks/" + TASK_ID))
+                .andExpect(jsonPath("$.id").value(TASK_ID.toString()));
+
+        ArgumentCaptor<TaskRequest> request = ArgumentCaptor.forClass(TaskRequest.class);
+        verify(taskService).createTask(eq(PROJECT_ID), request.capture());
+        assertThat(request.getValue().title()).isEqualTo("Write the API");
+        assertThat(request.getValue().description()).isEqualTo("Done");
+        assertThat(request.getValue().priority()).isNull();
+    }
+
+    @Test
+    void createTaskPassesPriorityThrough() throws Exception {
+        when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
+                .thenReturn(new CreatedResponse(TASK_ID));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Ship it", "priority": "HIGH"}
+                                """))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<TaskRequest> request = ArgumentCaptor.forClass(TaskRequest.class);
+        verify(taskService).createTask(eq(PROJECT_ID), request.capture());
+        assertThat(request.getValue().priority()).isEqualTo(Priority.HIGH);
+    }
+
+    @Test
+    void getTaskReturnsTaskBody() throws Exception {
+        when(taskService.getTask(PROJECT_ID, TASK_ID))
+                .thenReturn(task("Write the API", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(TASK_ID.toString()))
+                .andExpect(jsonPath("$.projectId").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$.state").value("BACKLOG"))
+                .andExpect(jsonPath("$.priority").value("MEDIUM"))
+                .andExpect(jsonPath("$.position").value(0))
+                .andExpect(jsonPath("$.updatedAt").value("2026-02-02T10:30:00Z"));
+    }
+
+    @Test
+    void updateTaskReturnsUpdatedBodyAndIgnoresStateInBody() throws Exception {
+        when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
+                .thenReturn(task("Write the REST API", WorkflowState.BACKLOG, Priority.URGENT, 0));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Write the REST API", "priority": "URGENT", "state": "DONE"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Write the REST API"))
+                .andExpect(jsonPath("$.priority").value("URGENT"))
+                .andExpect(jsonPath("$.state").value("BACKLOG"))
+                .andExpect(jsonPath("$.position").value(0));
+
+        ArgumentCaptor<TaskRequest> request = ArgumentCaptor.forClass(TaskRequest.class);
+        verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), request.capture());
+        assertThat(request.getValue().title()).isEqualTo("Write the REST API");
+        assertThat(request.getValue().priority()).isEqualTo(Priority.URGENT);
+    }
+
+    @Test
+    void updateTaskRejectsMissingPriority() throws Exception {
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "No priority"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors", hasSize(1)))
+                .andExpect(jsonPath("$.errors[0].field").value("priority"))
+                .andExpect(jsonPath("$.errors[0].message").value("must not be null"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void moveTaskReturnsTheMovedTask() throws Exception {
+        when(taskService.moveTask(eq(PROJECT_ID), eq(TASK_ID), any(MoveTaskRequest.class)))
+                .thenReturn(task("Write the API", WorkflowState.IN_PROGRESS, Priority.MEDIUM, 3));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"state": "IN_PROGRESS"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.state").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.position").value(3));
+
+        ArgumentCaptor<MoveTaskRequest> request = ArgumentCaptor.forClass(MoveTaskRequest.class);
+        verify(taskService).moveTask(eq(PROJECT_ID), eq(TASK_ID), request.capture());
+        assertThat(request.getValue().state()).isEqualTo(WorkflowState.IN_PROGRESS);
+    }
+
+    @Test
+    void moveTaskRejectsMissingState() throws Exception {
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"state": null}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("state"))
+                .andExpect(jsonPath("$.errors[0].message").value("must not be null"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void deleteTaskReturnsNoContent() throws Exception {
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(taskService).deleteTask(PROJECT_ID, TASK_ID);
+    }
+
+    @Test
+    void getTaskFromAnotherProjectIsReportedAsNotFound() throws Exception {
+        when(taskService.getTask(OTHER_PROJECT_ID, TASK_ID))
+                .thenThrow(new TaskNotFoundException(OTHER_PROJECT_ID, TASK_ID));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", OTHER_PROJECT_ID, TASK_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Task " + TASK_ID + " was not found in project " + OTHER_PROJECT_ID))
+                .andExpect(jsonPath("$.instance").value(
+                        "/api/v1/projects/" + OTHER_PROJECT_ID + "/tasks/" + TASK_ID));
+    }
+
+    @Test
+    void createTaskRejectsUnknownPriority() throws Exception {
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Bad priority", "priority": "BLOCKED"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/malformed-request"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    private TaskResponse task(String title, WorkflowState state, Priority priority, int position) {
+        return new TaskResponse(TASK_ID, PROJECT_ID, title, "Description", state, priority, position,
+                UPDATED_AT);
+    }
+}

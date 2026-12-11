@@ -16,7 +16,7 @@ Mockito · Testcontainers (optional, Docker required).
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard |
 | 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, services, DTOs, local user provider, tests |
 | 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
-| 4 — REST API | ⬜ not started | JSON `@RestController` classes, DTOs, scoped `@RestControllerAdvice` |
+| 4 — REST API | ✅ done | `/api/v1` JSON controllers, 4 request DTOs, scoped `RestExceptionHandler`, 24 slice tests + 2 full-path tests; shipped before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
 
@@ -126,18 +126,22 @@ Rules:
 - **Project deletion:** explicit application-level cascade (tasks first, then project) in one `@Transactional`
   service method; the FK is `ON DELETE RESTRICT`; the UI confirms with the task count, and the API exposes it
   on the list.
-- **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. Reordering is
-  post-MVP.
+- **Positions:** 0-based per `(project, state)`, append-to-end on create/move, gaps tolerated. A move reads
+  `nextPosition` before changing the task's state, because a JPQL read auto-flushes pending changes. Reordering
+  is post-MVP.
 - **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages; `@RestController` serves
-  JSON under `/api`. Both call services only.
+  JSON under `/api/v1`. Both call services only.
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
   content, no business rules in templates.
-- **API:** resource-oriented paths under `/api`; no verbs in paths; task resources always nest under their
+- **API:** resource-oriented paths under `/api/v1`; no verbs in paths; task resources always nest under their
   project.
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
   validation, `404` for missing or cross-project resources, `415` for an unsupported media type.
 - **Errors:** two advices in `controller`, each scoped with `assignableTypes`: the page advice renders
-  `error/400`/`error/404`, the REST advice returns RFC 9457 `ProblemDetail`. Neither leaks stack traces or SQL.
+  `error/400`/`error/404`, the REST advice returns RFC 9457 `ProblemDetail`. The REST advice is ordered first
+  (`@Order(Ordered.HIGHEST_PRECEDENCE)`) so its handlers win over Boot's general `ProblemDetailsExceptionHandler`;
+  framework failures it does not declare fall through to Boot and still use `application/problem+json`. Neither
+  advice leaks stack traces or SQL.
 - **Validation:** `@Valid` form and request DTOs. The service maps request DTOs to entities and entities to
   response DTOs; controllers map HTTP input to DTOs and DTOs to page models.
 
@@ -161,8 +165,9 @@ This project is also a Spring learning vehicle. Prefer explicit, idiomatic Sprin
 Authentication/authorization enforcement, user management, and owner-scoped queries/cross-owner 404 behavior
 (the `users` table and `projects.owner_id` are groundwork), multiple boards per project, per-board workflow
 states, drag-and-drop, priority ordering/filtering, due dates, labels, comments, activity history,
-notifications, API versioning, pagination, CORS, project name uniqueness, archiving, soft delete. Design so
-they can be added, but do not build them.
+notifications, pagination, CORS, project name uniqueness, archiving, soft delete. API versioning is no longer
+out of scope: the JSON API lives under `/api/v1` (ADR-0018). Design so the remaining items can be added, but do
+not build them.
 
 ## Harness
 
@@ -185,3 +190,7 @@ they can be added, but do not build them.
 6. Keep this file, `PLAN.md`, and the skills consistent; stale instructions are bugs.
 7. Never commit, amend, or rewrite history unless the user explicitly asks for it in that turn. Leave changes
    in the working tree (staged or unstaged) for the user to review and commit themselves.
+8. Keep commits focused and small when you do commit. Split a change into the smallest commits that each build
+   on their own; never mix unrelated concerns (feature, refactor, docs) in one commit, and do not let a single
+   commit grow past a reviewable size. A pull request may contain several commits — one large commit is a
+   review problem, not a packaging convenience.
