@@ -210,7 +210,8 @@ Controller-enforced:
 19. `th:text` only for user content; `th:utext` is forbidden.
 20. Controllers never import JPA entities; they work with DTOs.
 21. Errors render `error/400` or `error/404`, never JSON on a page route.
-22. Both advices are scoped with `assignableTypes`, because page and REST controllers share `controller`.
+22. Both advices are scoped with `assignableTypes`, because page and REST controllers share `controller`, and
+    both are ordered first so Boot's general `ProblemDetailsExceptionHandler` cannot take their failures.
 
 REST-enforced:
 
