@@ -1,0 +1,62 @@
+/*
+ * Board layout and priority badges.
+ * Bootstrap 5.3.9 provides the components; this file only adds what the board needs.
+ */
+
+/* Four columns side by side; scroll horizontally on narrow screens instead of stacking. */
+.board {
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+    overflow-x: auto;
+    padding-bottom: 0.5rem;
+}
+
+.board-column {
+    flex: 1 1 0;
+    min-width: 16rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.board-column-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.board-card {
+    border-left: 0.25rem solid var(--bs-border-color);
+}
+
+/* Priority: the text is always visible, so colour is never the only signal. */
+.badge.priority-LOW {
+    background-color: #6c757d;
+    color: #fff;
+}
+
+.badge.priority-MEDIUM {
+    background-color: #0dcaf0;
+    color: #000;
+}
+
+.badge.priority-HIGH {
+    background-color: #ffc107;
+    color: #000;
+}
+
+.badge.priority-URGENT {
+    background-color: #dc3545;
+    color: #fff;
+}
+
+.empty-state {
+    border: 2px dashed var(--bs-border-color);
+    border-radius: var(--bs-border-radius);
+}
+
+.error-card {
+    max-width: 32rem;
+}

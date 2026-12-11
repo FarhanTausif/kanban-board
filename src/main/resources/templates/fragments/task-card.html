@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<article th:fragment="card(task)" class="card board-card">
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start gap-2">
+            <h3 class="h6 card-title mb-1" th:text="${task.title()}">Task title</h3>
+            <span class="badge text-capitalize" th:classappend="|priority-${task.priority()}|"
+                  th:text="${#strings.toLowerCase(task.priority())}">medium</span>
+        </div>
+        <p class="card-text small text-body-secondary"
+           th:if="${task.description() != null and !#strings.isEmpty(task.description())}"
+           th:text="${task.description()}">Task description</p>
+        <p class="card-text small text-body-secondary mb-2">
+            <time th:datetime="${#temporals.formatISO(task.updatedAt())}"
+                  th:text="${#temporals.format(task.updatedAt(), 'MMM d, HH:mm')}">Jan 1, 10:00</time>
+        </p>
+        <div class="d-flex flex-wrap gap-1">
+            <button type="button" class="btn btn-sm btn-outline-secondary"
+                    data-bs-toggle="modal" data-bs-target="#task-edit-modal"
+                    th:attr="data-task-id=${task.id()},
+                             data-task-title=${task.title()},
+                             data-task-description=${task.description()},
+                             data-task-priority=${task.priority()}">Edit</button>
+            <form method="post" th:action="@{/projects/{p}/tasks/{t}/delete(p=${task.projectId()}, t=${task.id()})}"
+                  th:with="confirmMessage=|Delete task '${task.title()}'?|"
+                  th:attr="data-confirm=${confirmMessage}">
+                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+            </form>
+        </div>
+        <form method="post" class="d-flex gap-1 mt-2"
+              th:action="@{/projects/{p}/tasks/{t}/state(p=${task.projectId()}, t=${task.id()})}">
+            <label class="visually-hidden" th:attr="for=|state-${task.id()}|">Move to</label>
+            <select class="form-select form-select-sm" name="state" th:attr="id=|state-${task.id()}|">
+                <option th:each="state : ${states}" th:value="${state}"
+                        th:selected="${state == task.state()}"
+                        th:text="${#strings.capitalize(#strings.toLowerCase(#strings.replace(state.name(), '_', ' ')))}">
+                    Backlog
+                </option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Move</button>
+        </form>
+    </div>
+</article>
+
+</body>
+</html>
