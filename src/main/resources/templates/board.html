@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: head(${board.projectName()} + ' · Board · Kanban')}"></head>
+<body>
+
+<nav th:replace="~{fragments/header :: navbar}"></nav>
+
+<main class="container-fluid py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h1 class="h3 mb-0" th:text="${board.projectName()}">Project name</h1>
+            <a class="small" th:href="@{/projects}">All projects</a>
+        </div>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#task-create-modal">New task</button>
+    </div>
+
+    <div class="board">
+        <section class="board-column" th:each="entry : ${board.columns()}"
+                 th:with="state=${entry.key}, tasks=${entry.value}"
+                 th:attr="aria-label=|${state} column|">
+            <div class="board-column-header">
+                <h2 class="h6 mb-0 text-capitalize"
+                    th:text="${#strings.toLowerCase(#strings.replace(state.name(), '_', ' '))}">Backlog</h2>
+                <span class="badge text-bg-secondary" th:text="${#lists.size(tasks)}">0</span>
+            </div>
+            <p class="small text-body-secondary fst-italic mb-0" th:if="${#lists.isEmpty(tasks)}">
+                No tasks in this column.
+            </p>
+            <div class="d-flex flex-column gap-2">
+                <div th:each="task : ${tasks}">
+                    <article th:replace="~{fragments/task-card :: card(${task})}"></article>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+
+<th:block th:replace="~{fragments/task-modal :: create}"></th:block>
+<th:block th:replace="~{fragments/task-modal :: edit}"></th:block>
+<th:block th:replace="~{fragments/header :: scripts}"></th:block>
+
+</body>
+</html>

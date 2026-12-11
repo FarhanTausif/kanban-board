@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: head('Projects · Kanban')}"></head>
+<body>
+
+<nav th:replace="~{fragments/header :: navbar}"></nav>
+
+<main class="container py-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+        <div>
+            <h1 class="h3 mb-0">Projects</h1>
+            <p class="text-body-secondary mb-0">Every project has its own board.</p>
+        </div>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#project-create-modal">New project</button>
+    </div>
+
+    <div class="empty-state text-center py-5 px-3" th:if="${#lists.isEmpty(projects)}">
+        <p class="fs-5 mb-2">No projects yet.</p>
+        <p class="text-body-secondary mb-3">Create a project to get its board.</p>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal"
+                data-bs-target="#project-create-modal">Create your first project</button>
+    </div>
+
+    <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-4" th:unless="${#lists.isEmpty(projects)}">
+        <div class="col" th:each="project : ${projects}">
+            <article th:replace="~{fragments/project-card :: card(${project})}"></article>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{fragments/project-modal :: create}"></th:block>
+<th:block th:replace="~{fragments/project-modal :: edit}"></th:block>
+<th:block th:replace="~{fragments/header :: scripts}"></th:block>
+
+</body>
+</html>

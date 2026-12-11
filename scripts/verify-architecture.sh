@@ -160,7 +160,19 @@ if [[ -d "$TEMPLATES" ]]; then
     fi
 fi
 
-# 13. Hibernate must validate the Flyway schema, never generate it.
+# 13. Templates must not load assets from a CDN (Bootstrap is vendored).
+if [[ -d "$TEMPLATES" ]]; then
+    hits="$(grep -RInE 'https?://(cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|stackpath\.bootstrapcdn\.com)' \
+        "$TEMPLATES" --include='*.html' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: CDN reference found (vendor static assets under src/main/resources/static)"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+fi
+
+# 14. Hibernate must validate the Flyway schema, never generate it.
 if [[ -d "$RESOURCES" ]]; then
     hits="$(grep -RInE 'ddl-auto:[[:space:]]*(update|create|create-drop)' "$RESOURCES" \
         --include='*.yml' --include='*.yaml' --include='*.properties' || true)"
