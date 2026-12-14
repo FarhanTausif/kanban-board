@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: head('Page not found · Kanban')}"></head>
+<body>
+
+<nav th:replace="~{fragments/header :: navbar}"></nav>
+
+<main class="container py-5">
+    <div class="card error-card mx-auto">
+        <div class="card-body text-center py-4">
+            <p class="display-6 mb-2">404</p>
+            <h1 class="h4">Page not found</h1>
+            <p class="text-body-secondary">The project or task you asked for does not exist.</p>
+            <a class="btn btn-primary" th:href="@{/projects}">Back to projects</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{fragments/header :: scripts}"></th:block>
+
+</body>
+</html>

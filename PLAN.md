@@ -12,7 +12,7 @@ Last refined: 2026-12-08.
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard, docs and skills aligned |
 | 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, `ProjectService`/`TaskService`, DTOs, exceptions, `CurrentUserProvider` + local user bootstrap, 37 model/repository/service tests |
-| 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, scoped page `@ControllerAdvice` |
+| 3 — Web UI | ✅ done | Thymeleaf page controllers, form DTOs, templates + fragments, vendored Bootstrap 5.3.9, scoped page `@ControllerAdvice`, 24 MockMvc page tests |
 | 4 — REST API | ✅ done | `ProjectController`/`TaskController`/`BoardController`, 4 request DTOs, scoped `RestExceptionHandler`, 24 MockMvc slice tests + 2 full-path tests; delivered before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
@@ -63,7 +63,25 @@ contains no page templates or REST controllers; those are Phases 3 and 4.
   service tests.
 - [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
 
-### Phase 4 — REST API (this change set, delivered before phase 3)
+### Phase 3 — Web UI
+
+- [x] `ProjectPageController` (`/`, `/projects`, project create/edit/delete) and `BoardPageController` (board,
+      task create/edit/move/delete); POST-redirect-GET, one service call per method.
+- [x] `ProjectForm`, `TaskForm`, and `MoveTaskForm` records with `@Valid @ModelAttribute` + `BindingResult`;
+      a failed submit re-renders the page with field errors, the entered values, and the modal open.
+- [x] `projects.html` and `board.html` with the `header`, `project-card`, `project-modal`, `task-card`, and
+      `task-modal` fragments, plus `error/400` and `error/404`.
+- [x] Vendored Bootstrap 5.3.9 under `static/vendor/bootstrap/` with a `VERSION`/checksum manifest and its MIT
+      licence; `static/css/app.css` for the four-column board and priority badges; `static/js/app.js` only for
+      modal auto-open, edit-modal prefilling, and delete confirmation. No CDN.
+- [x] `PageExceptionHandler` scoped with `assignableTypes` and ordered first, so page failures render HTML
+      while the REST advice keeps `ProblemDetail`.
+- [x] 24 `@WebMvcTest` page tests: renders, redirects, validation re-render with modal flags, 400/404 pages,
+      HTML escaping, and locally served Bootstrap assets.
+- [x] Architecture guard now also rejects CDN references in templates.
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
+
+### Phase 4 — REST API (delivered before phase 3)
 
 The services and DTOs from phase 2 are the whole contract, so the API needed no phase 3 work:
 
@@ -81,7 +99,7 @@ The services and DTOs from phase 2 are the whole contract, so the API needed no 
   auto-flush made the moving task count itself and land at `max + 2`.
 - [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
 
-Phase 3 (Web UI) is next and stays a separate change set.
+Phase 5 (API contract) is next and stays a separate change set.
 
 ## 1. Product scope
 
@@ -348,7 +366,9 @@ public record MoveTaskForm(@NotNull WorkflowState state) {}
 
 - `@Valid @ModelAttribute` plus `BindingResult`; on failure re-render the page with the modal open and the
   entered values preserved (`th:field`).
-- `description` is optional. Unknown enum values on a select cannot occur; a hand-crafted request gets a 400.
+- `description` is optional. Unknown enum values cannot come from a rendered select; a hand-crafted value is a
+  binding error: the create/edit task modals re-render with a priority field error, and the move form (which has
+  no `BindingResult`) renders `error/400`.
 - The controller maps forms to service calls; services return DTOs for the page model. The controller never
   sees or maps JPA entities.
 
@@ -371,7 +391,10 @@ Scoping matters: `spring.mvc.problemdetails.enabled` is on for the API, so an un
 would answer a browser request with JSON. Because page and REST controllers share the `controller` package,
 `basePackages` cannot distinguish them: scope each advice with `assignableTypes` instead.
 
-- Page advice: `assignableTypes = {ProjectPageController.class, BoardPageController.class}`.
+- Page advice: `assignableTypes = {ProjectPageController.class, BoardPageController.class}`, ordered first
+  (`@Order(Ordered.HIGHEST_PRECEDENCE)`) for the same reason as the REST advice: Boot's general
+  `ProblemDetailsExceptionHandler` also maps binding and type-mismatch failures, and would otherwise answer a
+  page route with `application/problem+json`.
 - REST advice: `assignableTypes = {ProjectController.class, TaskController.class, BoardController.class}`.
 
 ### Static assets

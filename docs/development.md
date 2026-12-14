@@ -60,8 +60,8 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 ./gradlew bootRun
 ```
 
-- UI: <http://localhost:8080/projects> (404 until phase 3 adds the page controllers).
-- Project board: `http://localhost:8080/projects/{projectId}/board` (phase 3).
+- UI: <http://localhost:8080/projects> (Thymeleaf; Bootstrap is served from `static/vendor/`, no CDN).
+- Project board: `http://localhost:8080/projects/{projectId}/board`.
 - API base: <http://localhost:8080/api/v1/projects>.
 - Board JSON: `http://localhost:8080/api/v1/projects/{projectId}/board`.
 - Config: `src/main/resources/application.yaml`.
@@ -74,7 +74,7 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 
 ## Manual smoke test
 
-The JSON API works now; the page walkthrough applies once phase 3 lands. With the app running:
+Both surfaces work now. With the app running:
 
 ### Pages
 

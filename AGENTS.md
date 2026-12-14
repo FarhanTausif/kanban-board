@@ -15,7 +15,7 @@ Mockito · Testcontainers (optional, Docker required).
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard |
 | 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, services, DTOs, local user provider, tests |
-| 3 — Web UI | ⬜ not started | Thymeleaf page controllers, templates, fragments, page `@ControllerAdvice` |
+| 3 — Web UI | ✅ done | Thymeleaf page controllers, form DTOs, templates + fragments, vendored Bootstrap 5.3.9, scoped page `@ControllerAdvice`, 24 MockMvc page tests |
 | 4 — REST API | ✅ done | `/api/v1` JSON controllers, 4 request DTOs, scoped `RestExceptionHandler`, 24 slice tests + 2 full-path tests; shipped before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog |
 | 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
@@ -137,11 +137,12 @@ Rules:
   project.
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
   validation, `404` for missing or cross-project resources, `415` for an unsupported media type.
-- **Errors:** two advices in `controller`, each scoped with `assignableTypes`: the page advice renders
-  `error/400`/`error/404`, the REST advice returns RFC 9457 `ProblemDetail`. The REST advice is ordered first
-  (`@Order(Ordered.HIGHEST_PRECEDENCE)`) so its handlers win over Boot's general `ProblemDetailsExceptionHandler`;
-  framework failures it does not declare fall through to Boot and still use `application/problem+json`. Neither
-  advice leaks stack traces or SQL.
+- **Errors:** two advices in `controller`, each scoped with `assignableTypes` and ordered first
+  (`@Order(Ordered.HIGHEST_PRECEDENCE)`): the page advice renders `error/400`/`error/404`, the REST advice
+  returns RFC 9457 `ProblemDetail`. Ordering matters for both, because Boot's general
+  `ProblemDetailsExceptionHandler` also maps binding and type-mismatch failures; framework failures neither
+  advice declares fall through to Boot and still use `application/problem+json`. Neither advice leaks stack
+  traces or SQL.
 - **Validation:** `@Valid` form and request DTOs. The service maps request DTOs to entities and entities to
   response DTOs; controllers map HTTP input to DTOs and DTOs to page models.
 
