@@ -116,6 +116,8 @@ class TaskControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(TASK_ID.toString()))
                 .andExpect(jsonPath("$.projectId").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$.ticketNumber").value(1))
+                .andExpect(jsonPath("$.ticketKey").value("KAN-1"))
                 .andExpect(jsonPath("$.state").value("BACKLOG"))
                 .andExpect(jsonPath("$.priority").value("MEDIUM"))
                 .andExpect(jsonPath("$.position").value(0))
@@ -236,7 +238,7 @@ class TaskControllerTest {
     }
 
     private TaskResponse task(String title, WorkflowState state, Priority priority, int position) {
-        return new TaskResponse(TASK_ID, PROJECT_ID, title, "Description", state, priority, position,
-                UPDATED_AT);
+        return new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", title, "Description", state, priority,
+                position, UPDATED_AT);
     }
 }
