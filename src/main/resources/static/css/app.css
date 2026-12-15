@@ -31,6 +31,15 @@
     border-left: 0.25rem solid var(--bs-border-color);
 }
 
+/* Ticket description preview: two lines, full text remains available on edit. */
+.task-description-preview {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-bottom: 0.5rem;
+}
+
 /* Priority: the text is always visible, so colour is never the only signal. */
 .badge.priority-LOW {
     background-color: #6c757d;

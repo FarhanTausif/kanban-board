@@ -27,15 +27,62 @@
                         <textarea class="form-control" id="task-create-description" rows="3"
                                   th:field="*{description}"></textarea>
                     </div>
-                    <div class="mb-0">
-                        <label class="form-label" for="task-create-priority">Priority</label>
-                        <select class="form-select" id="task-create-priority" th:field="*{priority}"
-                                th:classappend="${#fields.hasErrors('priority')} ? 'is-invalid'">
-                            <option th:each="priority : ${priorities}" th:value="${priority}"
-                                    th:text="${#strings.capitalize(#strings.toLowerCase(priority))}">Medium</option>
-                        </select>
-                        <div class="invalid-feedback" th:if="${#fields.hasErrors('priority')}">
-                            Choose a priority.
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-create-type">Type</label>
+                            <select class="form-select" id="task-create-type" th:field="*{type}"
+                                    th:classappend="${#fields.hasErrors('type')} ? 'is-invalid'">
+                                <option th:each="taskType : ${types}" th:value="${taskType}"
+                                        th:text="${#strings.capitalize(#strings.replace(#strings.toLowerCase(taskType), '_', '-'))}">Task</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('type')}">
+                                Choose a type.
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-create-priority">Priority</label>
+                            <select class="form-select" id="task-create-priority" th:field="*{priority}"
+                                    th:classappend="${#fields.hasErrors('priority')} ? 'is-invalid'">
+                                <option th:each="priority : ${priorities}" th:value="${priority}"
+                                        th:text="${#strings.capitalize(#strings.toLowerCase(priority))}">Medium</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('priority')}">
+                                Choose a priority.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="task-create-story-points">Story points</label>
+                        <input type="number" class="form-control" id="task-create-story-points" min="0" step="1"
+                               th:field="*{storyPoints}"
+                               th:classappend="${#fields.hasErrors('storyPoints')} ? 'is-invalid'">
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('storyPoints')}"
+                             th:errors="*{storyPoints}">Story points must be zero or more.</div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-create-assignee">Assignee</label>
+                            <select class="form-select" id="task-create-assignee" th:field="*{assigneeId}"
+                                    th:classappend="${#fields.hasErrors('assigneeId')} ? 'is-invalid'">
+                                <option value="">Unassigned</option>
+                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                        th:text="${user.username()}">local-user</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}">
+                                Choose an existing user.
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-create-tester">Tester</label>
+                            <select class="form-select" id="task-create-tester" th:field="*{testerId}"
+                                    th:classappend="${#fields.hasErrors('testerId')} ? 'is-invalid'">
+                                <option value="">Unassigned</option>
+                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                        th:text="${user.username()}">local-user</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}">
+                                Choose an existing user.
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -77,15 +124,62 @@
                         <textarea class="form-control" id="task-edit-description" rows="3"
                                   th:field="*{description}"></textarea>
                     </div>
-                    <div class="mb-0">
-                        <label class="form-label" for="task-edit-priority">Priority</label>
-                        <select class="form-select" id="task-edit-priority" th:field="*{priority}"
-                                th:classappend="${#fields.hasErrors('priority')} ? 'is-invalid'">
-                            <option th:each="priority : ${priorities}" th:value="${priority}"
-                                    th:text="${#strings.capitalize(#strings.toLowerCase(priority))}">Medium</option>
-                        </select>
-                        <div class="invalid-feedback" th:if="${#fields.hasErrors('priority')}">
-                            Choose a priority.
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-edit-type">Type</label>
+                            <select class="form-select" id="task-edit-type" th:field="*{type}"
+                                    th:classappend="${#fields.hasErrors('type')} ? 'is-invalid'">
+                                <option th:each="taskType : ${types}" th:value="${taskType}"
+                                        th:text="${#strings.capitalize(#strings.replace(#strings.toLowerCase(taskType), '_', '-'))}">Task</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('type')}">
+                                Choose a type.
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-edit-priority">Priority</label>
+                            <select class="form-select" id="task-edit-priority" th:field="*{priority}"
+                                    th:classappend="${#fields.hasErrors('priority')} ? 'is-invalid'">
+                                <option th:each="priority : ${priorities}" th:value="${priority}"
+                                        th:text="${#strings.capitalize(#strings.toLowerCase(priority))}">Medium</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('priority')}">
+                                Choose a priority.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="task-edit-story-points">Story points</label>
+                        <input type="number" class="form-control" id="task-edit-story-points" min="0" step="1"
+                               th:field="*{storyPoints}"
+                               th:classappend="${#fields.hasErrors('storyPoints')} ? 'is-invalid'">
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('storyPoints')}"
+                             th:errors="*{storyPoints}">Story points must be zero or more.</div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-edit-assignee">Assignee</label>
+                            <select class="form-select" id="task-edit-assignee" th:field="*{assigneeId}"
+                                    th:classappend="${#fields.hasErrors('assigneeId')} ? 'is-invalid'">
+                                <option value="">Unassigned</option>
+                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                        th:text="${user.username()}">local-user</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}">
+                                Choose an existing user.
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="task-edit-tester">Tester</label>
+                            <select class="form-select" id="task-edit-tester" th:field="*{testerId}"
+                                    th:classappend="${#fields.hasErrors('testerId')} ? 'is-invalid'">
+                                <option value="">Unassigned</option>
+                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                        th:text="${user.username()}">local-user</option>
+                            </select>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}">
+                                Choose an existing user.
+                            </div>
                         </div>
                     </div>
                 </div>

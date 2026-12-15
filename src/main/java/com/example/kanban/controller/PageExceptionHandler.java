@@ -33,7 +33,8 @@ public class PageExceptionHandler {
         return "error/404";
     }
 
-    @ExceptionHandler({BindException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({BindException.class, MethodArgumentTypeMismatchException.class,
+            IllegalArgumentException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public String badRequest() {
         return "error/400";

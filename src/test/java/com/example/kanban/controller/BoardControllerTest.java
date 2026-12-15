@@ -5,6 +5,7 @@ import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.model.Priority;
+import com.example.kanban.model.TaskType;
 import com.example.kanban.service.TaskService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,8 @@ class BoardControllerTest {
     private static final UUID TASK_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final UUID BACKLOG_STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID IN_PROGRESS_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
+    private static final UUID ASSIGNEE_ID = UUID.fromString("99999999-9999-9999-9999-999999999999");
+    private static final UUID REPORTER_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
 
     @Autowired
@@ -42,7 +45,8 @@ class BoardControllerTest {
     @Test
     void getBoardReturnsOrderedColumnsWithTheirTasks() throws Exception {
         TaskResponse task = new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", "Write the API", "Done",
-                BACKLOG_STATE_ID, "Backlog", Priority.HIGH, 0, UPDATED_AT);
+                TaskType.STORY, 3, BACKLOG_STATE_ID, "Backlog", Priority.HIGH, 0, ASSIGNEE_ID,
+                REPORTER_ID, null, UPDATED_AT);
         List<BoardColumnResponse> columns = List.of(
                 new BoardColumnResponse(BACKLOG_STATE_ID, "Backlog", 0, List.of(task)),
                 new BoardColumnResponse(IN_PROGRESS_STATE_ID, "In Progress", 1, List.of()));
@@ -63,6 +67,10 @@ class BoardControllerTest {
                 .andExpect(jsonPath("$.columns[0].tasks[0].stateId").value(BACKLOG_STATE_ID.toString()))
                 .andExpect(jsonPath("$.columns[0].tasks[0].stateName").value("Backlog"))
                 .andExpect(jsonPath("$.columns[0].tasks[0].title").value("Write the API"))
+                .andExpect(jsonPath("$.columns[0].tasks[0].type").value("STORY"))
+                .andExpect(jsonPath("$.columns[0].tasks[0].storyPoints").value(3))
+                .andExpect(jsonPath("$.columns[0].tasks[0].assigneeId").value(ASSIGNEE_ID.toString()))
+                .andExpect(jsonPath("$.columns[0].tasks[0].reporterId").value(REPORTER_ID.toString()))
                 .andExpect(jsonPath("$.columns[0].tasks[0].priority").value("HIGH"))
                 .andExpect(jsonPath("$.columns[1].stateName").value("In Progress"))
                 .andExpect(jsonPath("$.columns[1].tasks", hasSize(0)));

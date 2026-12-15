@@ -5,8 +5,11 @@ import com.example.kanban.dto.MoveTaskForm;
 import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
+import com.example.kanban.dto.UserSummaryResponse;
 import com.example.kanban.model.Priority;
+import com.example.kanban.model.TaskType;
 import com.example.kanban.service.TaskService;
+import com.example.kanban.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -16,6 +19,9 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -30,9 +36,11 @@ public class BoardPageController {
     static final String OPEN_MODAL = "openTaskModal";
 
     private final TaskService taskService;
+    private final UserService userService;
 
-    public BoardPageController(TaskService taskService) {
+    public BoardPageController(TaskService taskService, UserService userService) {
         this.taskService = taskService;
+        this.userService = userService;
     }
 
     @GetMapping("/projects/{projectId}/board")
@@ -48,7 +56,7 @@ public class BoardPageController {
             model.addAttribute(OPEN_MODAL, "create");
             return renderBoard(projectId, model);
         }
-        taskService.createTask(projectId, new TaskRequest(form.title(), form.description(), form.priority()));
+        taskService.createTask(projectId, toTaskRequest(form));
         return redirectToBoard(projectId);
     }
 
@@ -61,8 +69,7 @@ public class BoardPageController {
             model.addAttribute(OPEN_MODAL, "edit");
             return renderBoard(projectId, model);
         }
-        taskService.updateTask(projectId, taskId,
-                new TaskRequest(form.title(), form.description(), form.priority()));
+        taskService.updateTask(projectId, taskId, toTaskRequest(form));
         return redirectToBoard(projectId);
     }
 
@@ -88,8 +95,21 @@ public class BoardPageController {
         if (!model.containsAttribute(EDIT_FORM)) {
             model.addAttribute(EDIT_FORM, new TaskForm("", "", Priority.MEDIUM));
         }
+        List<UserSummaryResponse> users = userService.listUsers();
+        Map<UUID, String> userNames = new LinkedHashMap<>();
+        for (UserSummaryResponse user : users) {
+            userNames.put(user.id(), user.username());
+        }
+        model.addAttribute("users", users);
+        model.addAttribute("userNames", userNames);
         model.addAttribute("priorities", Priority.values());
+        model.addAttribute("types", TaskType.values());
         return "board";
+    }
+
+    private static TaskRequest toTaskRequest(TaskForm form) {
+        return new TaskRequest(form.title(), form.description(), form.priority(), form.type(),
+                form.storyPoints(), form.assigneeId(), form.testerId());
     }
 
     private String redirectToBoard(UUID projectId) {

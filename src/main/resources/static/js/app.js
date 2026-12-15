@@ -28,6 +28,10 @@
             setValue(modal, '#task-edit-title', button.dataset.taskTitle);
             setValue(modal, '#task-edit-description', button.dataset.taskDescription);
             setValue(modal, '#task-edit-priority', button.dataset.taskPriority);
+            setValue(modal, '#task-edit-type', button.dataset.taskType);
+            setValue(modal, '#task-edit-story-points', button.dataset.taskStoryPoints);
+            setValue(modal, '#task-edit-assignee', button.dataset.taskAssigneeId);
+            setValue(modal, '#task-edit-tester', button.dataset.taskTesterId);
         }
     });
 

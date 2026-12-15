@@ -2,32 +2,44 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
 
-<article th:fragment="card(task)" class="card board-card">
+<article th:fragment="card(task, userNames)" class="card board-card"
+         th:with="assigneeName=${task.assigneeId() != null and userNames.containsKey(task.assigneeId())
+                 ? userNames.get(task.assigneeId()) : null}">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start gap-2">
             <div>
-                <p class="small text-body-secondary mb-1">
+                <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
                     <span class="badge text-bg-light border" th:text="${task.ticketKey()}">KAN-1</span>
-                </p>
+                    <span class="badge text-bg-light border task-type-badge"
+                          th:text="${#strings.capitalize(#strings.replace(#strings.toLowerCase(task.type()), '_', '-'))}">Task</span>
+                </div>
                 <h3 class="h6 card-title mb-1" th:text="${task.title()}">Task title</h3>
             </div>
             <span class="badge text-capitalize" th:classappend="|priority-${task.priority()}|"
                   th:text="${#strings.toLowerCase(task.priority())}">medium</span>
         </div>
-        <p class="card-text small text-body-secondary"
+        <p class="card-text small text-body-secondary task-description-preview"
            th:if="${task.description() != null and !#strings.isEmpty(task.description())}"
            th:text="${task.description()}">Task description</p>
-        <p class="card-text small text-body-secondary mb-2">
+        <div class="d-flex flex-wrap gap-2 small text-body-secondary mb-2">
+            <span th:text="${assigneeName != null ? assigneeName : 'Unassigned'}">Unassigned</span>
+            <span aria-hidden="true">&middot;</span>
+            <span th:text="${task.storyPoints() != null ? task.storyPoints() + ' pts' : 'No estimate'}">No estimate</span>
+            <span aria-hidden="true">&middot;</span>
             <time th:datetime="${#temporals.formatISO(task.updatedAt())}"
                   th:text="${#temporals.format(task.updatedAt(), 'MMM d, HH:mm')}">Jan 1, 10:00</time>
-        </p>
+        </div>
         <div class="d-flex flex-wrap gap-1">
             <button type="button" class="btn btn-sm btn-outline-secondary"
                     data-bs-toggle="modal" data-bs-target="#task-edit-modal"
                     th:attr="data-task-id=${task.id()},
                              data-task-title=${task.title()},
                              data-task-description=${task.description()},
-                             data-task-priority=${task.priority()}">Edit</button>
+                             data-task-priority=${task.priority()},
+                             data-task-type=${task.type()},
+                             data-task-story-points=${task.storyPoints()},
+                             data-task-assignee-id=${task.assigneeId()},
+                             data-task-tester-id=${task.testerId()}">Edit</button>
             <form method="post" th:action="@{/projects/{p}/tasks/{t}/delete(p=${task.projectId()}, t=${task.id()})}"
                   th:with="confirmMessage=|Delete task '${task.title()}'?|"
                   th:attr="data-confirm=${confirmMessage}">

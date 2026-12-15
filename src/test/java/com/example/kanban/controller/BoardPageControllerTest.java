@@ -5,11 +5,15 @@ import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
+import com.example.kanban.dto.UserSummaryResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
+import com.example.kanban.model.TaskType;
 import com.example.kanban.service.TaskService;
+import com.example.kanban.service.UserService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -27,6 +31,7 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -47,6 +52,7 @@ class BoardPageControllerTest {
     private static final UUID IN_PROGRESS_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
     private static final UUID REVIEW_STATE_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
     private static final UUID DONE_STATE_ID = UUID.fromString("88888888-8888-8888-8888-888888888888");
+    private static final UUID ASSIGNEE_ID = UUID.fromString("99999999-9999-9999-9999-999999999999");
     private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
     private static final String BOARD_URL = "/projects/" + PROJECT_ID + "/board";
 
@@ -55,6 +61,15 @@ class BoardPageControllerTest {
 
     @MockitoBean
     private TaskService taskService;
+
+    @MockitoBean
+    private UserService userService;
+
+    @BeforeEach
+    void stubUserDirectory() {
+        lenient().when(userService.listUsers()).thenReturn(List.of(
+                new UserSummaryResponse(ASSIGNEE_ID, "alice")));
+    }
 
     @Test
     void getBoardRendersEveryColumnWithItsTasks() throws Exception {
@@ -78,7 +93,32 @@ class BoardPageControllerTest {
                 .andExpect(content().string(containsString("value=\"" + BACKLOG_STATE_ID + "\"")))
                 .andExpect(content().string(containsString("No tasks in this column.")))
                 .andExpect(content().string(containsString("id=\"task-create-modal\"")))
-                .andExpect(content().string(containsString("id=\"task-edit-modal\"")));
+                .andExpect(content().string(containsString("id=\"task-edit-modal\"")))
+                .andExpect(content().string(containsString("id=\"task-create-type\"")))
+                .andExpect(content().string(containsString("id=\"task-create-story-points\"")))
+                .andExpect(content().string(containsString("id=\"task-create-assignee\"")))
+                .andExpect(content().string(containsString("id=\"task-create-tester\"")))
+                .andExpect(content().string(containsString("alice")));
+    }
+
+    @Test
+    void getBoardRendersTicketTypeStoryPointsAndAssignee() throws Exception {
+        TaskResponse task = new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", "Fix login", "Short preview",
+                TaskType.BUG, 5, BACKLOG_STATE_ID, "Backlog", Priority.URGENT, 0, ASSIGNEE_ID,
+                ASSIGNEE_ID, ASSIGNEE_ID, UPDATED_AT);
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith(task));
+
+        mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeExists("types"))
+                .andExpect(model().attributeExists("users"))
+                .andExpect(content().string(containsString("KAN-1")))
+                .andExpect(content().string(containsString("Bug")))
+                .andExpect(content().string(containsString("Short preview")))
+                .andExpect(content().string(containsString("alice")))
+                .andExpect(content().string(containsString("5 pts")))
+                .andExpect(content().string(containsString("data-task-type=\"BUG\"")))
+                .andExpect(content().string(containsString("data-task-story-points=\"5\"")));
     }
 
     @Test
@@ -92,6 +132,40 @@ class BoardPageControllerTest {
 
         verify(taskService).createTask(eq(PROJECT_ID),
                 eq(new TaskRequest("Write the API", "Details", Priority.HIGH)));
+    }
+
+    @Test
+    void createTaskMapsTypeStoryPointsAndUserReferences() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks", PROJECT_ID)
+                        .param("title", "Fix login")
+                        .param("description", "Details")
+                        .param("priority", "URGENT")
+                        .param("type", "BUG")
+                        .param("storyPoints", "5")
+                        .param("assigneeId", ASSIGNEE_ID.toString())
+                        .param("testerId", ASSIGNEE_ID.toString()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(taskService).createTask(eq(PROJECT_ID), eq(new TaskRequest("Fix login", "Details",
+                Priority.URGENT, TaskType.BUG, 5, ASSIGNEE_ID, ASSIGNEE_ID)));
+    }
+
+    @Test
+    void invalidStoryPointsRerenderWithFieldErrorAndOpenCreateModal() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(post("/projects/{projectId}/tasks", PROJECT_ID)
+                        .param("title", "Write the API")
+                        .param("priority", "MEDIUM")
+                        .param("storyPoints", "-1"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("createTaskForm", "storyPoints"))
+                .andExpect(model().attribute("openTaskModal", "create"))
+                .andExpect(content().string(containsString("Story points must be zero or more.")));
+
+        verify(taskService, never()).createTask(any(), any());
     }
 
     @Test
@@ -137,6 +211,23 @@ class BoardPageControllerTest {
 
         verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID),
                 eq(new TaskRequest("Renamed", "Done", Priority.URGENT)));
+    }
+
+    @Test
+    void updateTaskMapsTypeStoryPointsAndUserReferences() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .param("title", "Renamed")
+                        .param("description", "Done")
+                        .param("priority", "URGENT")
+                        .param("type", "SUB_TASK")
+                        .param("storyPoints", "2")
+                        .param("assigneeId", "")
+                        .param("testerId", ASSIGNEE_ID.toString()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), eq(new TaskRequest("Renamed", "Done",
+                Priority.URGENT, TaskType.SUB_TASK, 2, null, ASSIGNEE_ID)));
     }
 
     @Test
@@ -225,6 +316,19 @@ class BoardPageControllerTest {
                         .param("priority", "LOW"))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error/404"));
+    }
+
+    @Test
+    void invalidServiceInputRendersBadRequestPage() throws Exception {
+        when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
+                .thenThrow(new IllegalArgumentException("Assignee " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .param("title", "Renamed")
+                        .param("priority", "LOW")
+                        .param("assigneeId", ASSIGNEE_ID.toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
     }
 
     @Test

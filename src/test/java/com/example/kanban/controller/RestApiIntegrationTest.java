@@ -17,6 +17,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -79,6 +80,9 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.columns[0].tasks[0].id").value(taskId))
                 .andExpect(jsonPath("$.columns[0].tasks[0].ticketKey").value("INT-1"))
                 .andExpect(jsonPath("$.columns[0].tasks[0].stateName").value("Backlog"))
+                .andExpect(jsonPath("$.columns[0].tasks[0].type").value("TASK"))
+                .andExpect(jsonPath("$.columns[0].tasks[0].reporterId")
+                        .value(LocalUserFixture.LOCAL_USER_ID.toString()))
                 .andExpect(jsonPath("$.columns[0].tasks[0].priority").value("HIGH"))
                 .andExpect(jsonPath("$.columns[6].stateName").value("Done"));
 
@@ -240,6 +244,57 @@ class RestApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stateId").value(blockedId))
                 .andExpect(jsonPath("$.stateName").value("Blocked"));
+    }
+
+    @Test
+    void ticketMetadataAndUserReferencesRoundTripAcrossCreateAndUpdate() throws Exception {
+        String projectId = idFrom(mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Metadata", "projectPrefix": "META"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+        String localUserId = LocalUserFixture.LOCAL_USER_ID.toString();
+
+        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Fix login", "type": "BUG", "storyPoints": 5,
+                                 "assigneeId": "%s", "testerId": "%s"}
+                                """.formatted(localUserId, localUserId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("BUG"))
+                .andExpect(jsonPath("$.storyPoints").value(5))
+                .andExpect(jsonPath("$.assigneeId").value(localUserId))
+                .andExpect(jsonPath("$.reporterId").value(localUserId))
+                .andExpect(jsonPath("$.testerId").value(localUserId));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Fix login", "priority": "HIGH", "type": "STORY",
+                                 "storyPoints": 8, "assigneeId": null, "testerId": null}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("STORY"))
+                .andExpect(jsonPath("$.storyPoints").value(8))
+                .andExpect(jsonPath("$.assigneeId").value(nullValue()))
+                .andExpect(jsonPath("$.reporterId").value(localUserId))
+                .andExpect(jsonPath("$.testerId").value(nullValue()));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Missing assignee", "assigneeId": "%s"}
+                                """.formatted(UUID.randomUUID())))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
     }
 
     @Test

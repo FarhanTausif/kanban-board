@@ -28,7 +28,7 @@
             </p>
             <div class="d-flex flex-column gap-2">
                 <div th:each="task : ${tasks}">
-                    <article th:replace="~{fragments/task-card :: card(${task})}"></article>
+                    <article th:replace="~{fragments/task-card :: card(${task}, ${userNames})}"></article>
                 </div>
             </div>
         </section>

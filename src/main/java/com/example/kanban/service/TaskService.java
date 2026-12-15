@@ -12,9 +12,11 @@ import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
+import com.example.kanban.model.TaskType;
 import com.example.kanban.model.WorkflowState;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.repository.UserRepository;
 import com.example.kanban.repository.WorkflowStateRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,18 +33,24 @@ public class TaskService {
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
     private final WorkflowStateRepository workflowStateRepository;
+    private final UserRepository userRepository;
+    private final CurrentUserProvider currentUserProvider;
 
     public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository,
-                       WorkflowStateRepository workflowStateRepository) {
+                       WorkflowStateRepository workflowStateRepository, UserRepository userRepository,
+                       CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
         this.workflowStateRepository = workflowStateRepository;
+        this.userRepository = userRepository;
+        this.currentUserProvider = currentUserProvider;
     }
 
     /**
      * Creates a task at the end of the project's first workflow column and allocates the next project-local
      * ticket number. The project row is locked for the allocation, so concurrent creates in one project
-     * cannot share a number; the unique constraint is the final safety net (ADR-0020).
+     * cannot share a number; the unique constraint is the final safety net (ADR-0020). The reporter is
+     * resolved from {@code CurrentUserProvider} and never accepted from a request DTO (ADR-0021).
      */
     @Transactional
     public CreatedResponse createTask(UUID projectId, TaskRequest request) {
@@ -52,17 +60,28 @@ public class TaskService {
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Project " + projectId + " has no workflow states"));
+        String title = TextValidation.requireNonBlank(request.title(), "title");
+        Integer storyPoints = validateStoryPoints(request.storyPoints());
+        requireExistingUser(request.assigneeId(), "Assignee");
+        requireExistingUser(request.testerId(), "Tester");
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
+        TaskType type = request.type() == null ? TaskType.TASK : request.type();
+        UUID reporterId = currentUserProvider.currentUserId();
         int position = taskRepository.nextPosition(projectId, initialState.getId());
         long ticketNumber = project.nextTicketNumber();
         Task task = Task.builder()
                 .projectId(projectId)
                 .ticketNumber(ticketNumber)
-                .title(TextValidation.requireNonBlank(request.title(), "title"))
+                .title(title)
                 .description(request.description())
+                .type(type)
+                .storyPoints(storyPoints)
                 .stateId(initialState.getId())
                 .priority(priority)
                 .position(position)
+                .assigneeId(request.assigneeId())
+                .reporterId(reporterId)
+                .testerId(request.testerId())
                 .build();
         Task saved = taskRepository.save(task);
         return new CreatedResponse(saved.getId());
@@ -88,11 +107,21 @@ public class TaskService {
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
         Task task = findTask(projectId, taskId);
         Project project = findProject(projectId);
-        task.setTitle(TextValidation.requireNonBlank(request.title(), "title"));
+        String title = TextValidation.requireNonBlank(request.title(), "title");
+        Integer storyPoints = validateStoryPoints(request.storyPoints());
+        requireExistingUser(request.assigneeId(), "Assignee");
+        requireExistingUser(request.testerId(), "Tester");
+        task.setTitle(title);
         task.setDescription(request.description());
         if (request.priority() != null) {
             task.setPriority(request.priority());
         }
+        if (request.type() != null) {
+            task.setType(request.type());
+        }
+        task.setStoryPoints(storyPoints);
+        task.setAssigneeId(request.assigneeId());
+        task.setTesterId(request.testerId());
         task.touch();
         taskRepository.save(task);
         return toResponse(task, project, findState(projectId, task.getStateId()).getName());
@@ -177,10 +206,24 @@ public class TaskService {
         return name;
     }
 
+    private static Integer validateStoryPoints(Integer storyPoints) {
+        if (storyPoints != null && storyPoints < 0) {
+            throw new IllegalArgumentException("storyPoints must be zero or more");
+        }
+        return storyPoints;
+    }
+
+    private void requireExistingUser(UUID userId, String role) {
+        if (userId != null && !userRepository.existsById(userId)) {
+            throw new IllegalArgumentException(role + " " + userId + " was not found");
+        }
+    }
+
     private TaskResponse toResponse(Task task, Project project, String stateName) {
         return new TaskResponse(task.getId(), task.getProjectId(), task.getTicketNumber(),
-                ticketKey(project, task), task.getTitle(), task.getDescription(), task.getStateId(), stateName,
-                task.getPriority(), task.getPosition(), task.getUpdatedAt());
+                ticketKey(project, task), task.getTitle(), task.getDescription(), task.getType(),
+                task.getStoryPoints(), task.getStateId(), stateName, task.getPriority(), task.getPosition(),
+                task.getAssigneeId(), task.getReporterId(), task.getTesterId(), task.getUpdatedAt());
     }
 
     private static String ticketKey(Project project, Task task) {

@@ -7,6 +7,7 @@ import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
+import com.example.kanban.model.TaskType;
 import com.example.kanban.service.TaskService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -45,6 +46,9 @@ class TaskControllerTest {
     private static final UUID BACKLOG_STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID REVIEW_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
     private static final UUID IN_PROGRESS_STATE_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
+    private static final UUID ASSIGNEE_ID = UUID.fromString("99999999-9999-9999-9999-999999999999");
+    private static final UUID REPORTER_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID TESTER_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
 
     @Autowired
@@ -112,6 +116,71 @@ class TaskControllerTest {
     }
 
     @Test
+    void createTaskPassesTicketMetadataAndUserReferencesThrough() throws Exception {
+        when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
+                .thenReturn(new CreatedResponse(TASK_ID));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Fix login", "type": "BUG", "storyPoints": 5,
+                                 "assigneeId": "%s", "testerId": "%s"}
+                                """.formatted(ASSIGNEE_ID, TESTER_ID)))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<TaskRequest> request = ArgumentCaptor.forClass(TaskRequest.class);
+        verify(taskService).createTask(eq(PROJECT_ID), request.capture());
+        assertThat(request.getValue().type()).isEqualTo(TaskType.BUG);
+        assertThat(request.getValue().storyPoints()).isEqualTo(5);
+        assertThat(request.getValue().assigneeId()).isEqualTo(ASSIGNEE_ID);
+        assertThat(request.getValue().testerId()).isEqualTo(TESTER_ID);
+    }
+
+    @Test
+    void createTaskRejectsNegativeStoryPoints() throws Exception {
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Too big", "storyPoints": -1}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("storyPoints"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void createTaskRejectsUnknownTypeAsMalformedRequest() throws Exception {
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Unknown", "type": "NOPE"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/malformed-request"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void createTaskReportsAMissingUserAsValidationFailure() throws Exception {
+        when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
+                .thenThrow(new IllegalArgumentException("Assignee " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Unassigned by bad id", "assigneeId": "%s"}
+                                """.formatted(ASSIGNEE_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+    }
+
+    @Test
     void getTaskReturnsTaskBody() throws Exception {
         when(taskService.getTask(PROJECT_ID, TASK_ID))
                 .thenReturn(task("Write the API", BACKLOG_STATE_ID, "Backlog", Priority.MEDIUM, 0));
@@ -125,9 +194,26 @@ class TaskControllerTest {
                 .andExpect(jsonPath("$.ticketKey").value("KAN-1"))
                 .andExpect(jsonPath("$.stateId").value(BACKLOG_STATE_ID.toString()))
                 .andExpect(jsonPath("$.stateName").value("Backlog"))
+                .andExpect(jsonPath("$.type").value("TASK"))
                 .andExpect(jsonPath("$.priority").value("MEDIUM"))
                 .andExpect(jsonPath("$.position").value(0))
                 .andExpect(jsonPath("$.updatedAt").value("2026-02-02T10:30:00Z"));
+    }
+
+    @Test
+    void getTaskReturnsTicketMetadataAndUserReferences() throws Exception {
+        TaskResponse response = new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", "Fix login",
+                "Description", TaskType.BUG, 5, BACKLOG_STATE_ID, "Backlog", Priority.URGENT, 0,
+                ASSIGNEE_ID, REPORTER_ID, TESTER_ID, UPDATED_AT);
+        when(taskService.getTask(PROJECT_ID, TASK_ID)).thenReturn(response);
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("BUG"))
+                .andExpect(jsonPath("$.storyPoints").value(5))
+                .andExpect(jsonPath("$.assigneeId").value(ASSIGNEE_ID.toString()))
+                .andExpect(jsonPath("$.reporterId").value(REPORTER_ID.toString()))
+                .andExpect(jsonPath("$.testerId").value(TESTER_ID.toString()));
     }
 
     @Test
@@ -151,6 +237,31 @@ class TaskControllerTest {
         verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), request.capture());
         assertThat(request.getValue().title()).isEqualTo("Write the REST API");
         assertThat(request.getValue().priority()).isEqualTo(Priority.URGENT);
+    }
+
+    @Test
+    void updateTaskPassesMetadataAndClearsOptionalUserReferences() throws Exception {
+        when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
+                .thenReturn(new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", "Renamed", null,
+                        TaskType.SUB_TASK, null, BACKLOG_STATE_ID, "Backlog", Priority.HIGH, 0,
+                        null, REPORTER_ID, null, UPDATED_AT));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Renamed", "priority": "HIGH", "type": "SUB_TASK",
+                                 "storyPoints": null, "assigneeId": null, "testerId": null}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("SUB_TASK"))
+                .andExpect(jsonPath("$.reporterId").value(REPORTER_ID.toString()));
+
+        ArgumentCaptor<TaskRequest> request = ArgumentCaptor.forClass(TaskRequest.class);
+        verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), request.capture());
+        assertThat(request.getValue().type()).isEqualTo(TaskType.SUB_TASK);
+        assertThat(request.getValue().storyPoints()).isNull();
+        assertThat(request.getValue().assigneeId()).isNull();
+        assertThat(request.getValue().testerId()).isNull();
     }
 
     @Test

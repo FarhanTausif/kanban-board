@@ -3,6 +3,7 @@ package com.example.kanban.repository;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
+import com.example.kanban.model.TaskType;
 import com.example.kanban.model.WorkflowState;
 import com.example.kanban.support.LocalUserFixture;
 import org.junit.jupiter.api.BeforeEach;
@@ -161,9 +162,69 @@ class TaskRepositoryTest {
                 .stateId(UUID.randomUUID())
                 .priority(Priority.MEDIUM)
                 .position(0)
+                .reporterId(LocalUserFixture.LOCAL_USER_ID)
                 .build();
 
         assertThatThrownBy(() -> taskRepository.saveAndFlush(orphan))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void taskPersistsTypeStoryPointsAndUserReferences() {
+        Project project = project("Board");
+        Task task = Task.builder()
+                .projectId(project.getId())
+                .ticketNumber(1)
+                .title("Fix login")
+                .type(TaskType.BUG)
+                .storyPoints(5)
+                .stateId(stateIdFor(project, "Backlog"))
+                .priority(Priority.HIGH)
+                .position(0)
+                .assigneeId(LocalUserFixture.LOCAL_USER_ID)
+                .reporterId(LocalUserFixture.LOCAL_USER_ID)
+                .testerId(LocalUserFixture.LOCAL_USER_ID)
+                .build();
+
+        Task saved = taskRepository.saveAndFlush(task);
+
+        assertThat(saved.getType()).isEqualTo(TaskType.BUG);
+        assertThat(saved.getStoryPoints()).isEqualTo(5);
+        assertThat(saved.getAssigneeId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
+        assertThat(saved.getReporterId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
+        assertThat(saved.getTesterId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
+    }
+
+    @Test
+    void taskRejectsNegativeStoryPointsAtTheDatabase() {
+        Project project = project("Board");
+        Task invalid = taskBuilder(project, "Backlog", Priority.MEDIUM, 0)
+                .storyPoints(-1)
+                .build();
+
+        assertThatThrownBy(() -> taskRepository.saveAndFlush(invalid))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void taskAssigneeMustReferenceAnExistingUser() {
+        Project project = project("Board");
+        Task unknownAssignee = taskBuilder(project, "Backlog", Priority.MEDIUM, 0)
+                .assigneeId(UUID.randomUUID())
+                .build();
+
+        assertThatThrownBy(() -> taskRepository.saveAndFlush(unknownAssignee))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void taskReporterMustReferenceAnExistingUser() {
+        Project project = project("Board");
+        Task unknownReporter = taskBuilder(project, "Backlog", Priority.MEDIUM, 0)
+                .reporterId(UUID.randomUUID())
+                .build();
+
+        assertThatThrownBy(() -> taskRepository.saveAndFlush(unknownReporter))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -205,6 +266,16 @@ class TaskRepositoryTest {
 
     private Task task(Project project, String title, UUID stateId, Priority priority, int position,
                       long ticketNumber) {
+        return taskBuilder(project, title, stateId, priority, position, ticketNumber).build();
+    }
+
+    private Task.Builder taskBuilder(Project project, String stateName, Priority priority, int position) {
+        return taskBuilder(project, "Task", stateIdFor(project, stateName), priority, position,
+                nextTicketNumber++);
+    }
+
+    private Task.Builder taskBuilder(Project project, String title, UUID stateId, Priority priority,
+                                     int position, long ticketNumber) {
         return Task.builder()
                 .projectId(project.getId())
                 .ticketNumber(ticketNumber)
@@ -212,7 +283,7 @@ class TaskRepositoryTest {
                 .stateId(stateId)
                 .priority(priority)
                 .position(position)
-                .build();
+                .reporterId(LocalUserFixture.LOCAL_USER_ID);
     }
 
     private UUID stateIdFor(Project project, String stateName) {
