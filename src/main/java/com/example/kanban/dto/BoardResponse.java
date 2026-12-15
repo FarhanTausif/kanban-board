@@ -10,6 +10,6 @@ import java.util.UUID;
  * One project's board. Columns are keyed in {@link WorkflowState} declaration order and each list is ordered
  * by position.
  */
-public record BoardResponse(UUID projectId, String projectName,
+public record BoardResponse(UUID projectId, String projectPrefix, String projectName,
                             Map<WorkflowState, List<TaskResponse>> columns) {
 }

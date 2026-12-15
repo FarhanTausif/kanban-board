@@ -43,16 +43,18 @@ class BoardControllerTest {
     @Test
     void getBoardReturnsEveryColumnWithItsTasks() throws Exception {
         Map<WorkflowState, List<TaskResponse>> columns = emptyColumns();
-        columns.get(WorkflowState.BACKLOG).add(new TaskResponse(TASK_ID, PROJECT_ID, "Write the API",
-                "Done", WorkflowState.BACKLOG, Priority.HIGH, 0, UPDATED_AT));
-        when(taskService.getBoard(PROJECT_ID)).thenReturn(new BoardResponse(PROJECT_ID, "Demo", columns));
+        columns.get(WorkflowState.BACKLOG).add(new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1",
+                "Write the API", "Done", WorkflowState.BACKLOG, Priority.HIGH, 0, UPDATED_AT));
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(new BoardResponse(PROJECT_ID, "KAN", "Demo", columns));
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/board", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.projectId").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$.projectPrefix").value("KAN"))
                 .andExpect(jsonPath("$.projectName").value("Demo"))
                 .andExpect(jsonPath("$.columns.BACKLOG", hasSize(1)))
+                .andExpect(jsonPath("$.columns.BACKLOG[0].ticketKey").value("KAN-1"))
                 .andExpect(jsonPath("$.columns.BACKLOG[0].title").value("Write the API"))
                 .andExpect(jsonPath("$.columns.BACKLOG[0].priority").value("HIGH"))
                 .andExpect(jsonPath("$.columns.IN_PROGRESS", hasSize(0)))
