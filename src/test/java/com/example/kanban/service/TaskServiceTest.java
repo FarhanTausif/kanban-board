@@ -1,5 +1,6 @@
 package com.example.kanban.service;
 
+import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.MoveTaskRequest;
@@ -7,11 +8,11 @@ import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.WorkflowState;
-import com.example.kanban.model.WorkflowStateDefinition;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.WorkflowStateRepository;
@@ -68,11 +69,12 @@ class TaskServiceTest {
     }
 
     @Test
-    void createTaskAppendsToBacklogAllocatesATicketAndDefaultsPriorityToMedium() {
+    void createTaskAppendsToTheFirstWorkflowStateAllocatesATicketAndDefaultsPriorityToMedium() {
         Project project = project();
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
-        stubState(WorkflowState.BACKLOG);
-        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(4);
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog(), inProgress(), review(), done()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(4);
 
         Instant before = Instant.now();
         CreatedResponse response = taskService.createTask(PROJECT_ID,
@@ -89,7 +91,6 @@ class TaskServiceTest {
         assertThat(project.getTicketCounter()).isEqualTo(1);
         assertThat(task.getTitle()).isEqualTo("Write tests");
         assertThat(task.getDescription()).isEqualTo("Description");
-        assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
         assertThat(task.getStateId()).isEqualTo(BACKLOG_STATE_ID);
         assertThat(task.getPriority()).isEqualTo(Priority.MEDIUM);
         assertThat(task.getPosition()).isEqualTo(4);
@@ -98,10 +99,29 @@ class TaskServiceTest {
     }
 
     @Test
+    void createTaskUsesTheProjectsFirstOrderedStateEvenWhenItIsCustom() {
+        Project project = project();
+        UUID triageId = UUID.fromString("88888888-8888-8888-8888-888888888888");
+        WorkflowState triage = state(triageId, "Triage", 0);
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(triage, done()));
+        when(taskRepository.nextPosition(PROJECT_ID, triageId)).thenReturn(0);
+
+        taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null));
+
+        ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
+        verify(taskRepository).save(saved.capture());
+        assertThat(saved.getValue().getStateId()).isEqualTo(triageId);
+        assertThat(saved.getValue().getPosition()).isZero();
+    }
+
+    @Test
     void createTaskKeepsTheRequestedPriority() {
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
-        stubState(WorkflowState.BACKLOG);
-        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(0);
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
 
         taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, Priority.URGENT));
 
@@ -122,10 +142,23 @@ class TaskServiceTest {
     }
 
     @Test
+    void createTaskThrowsWhenTheProjectHasNoWorkflowStates() {
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no workflow states");
+        verify(taskRepository, never()).nextPosition(any(), any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
     void createTaskRejectsBlankTitle() {
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
-        stubState(WorkflowState.BACKLOG);
-        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(0);
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("  ", null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -133,23 +166,12 @@ class TaskServiceTest {
     }
 
     @Test
-    void createTaskThrowsWhenTheBacklogWorkflowStateIsMissing() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
-        when(workflowStateRepository.findByProjectIdAndNameIgnoreCase(PROJECT_ID, "Backlog"))
-                .thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Backlog");
-        verify(taskRepository, never()).nextPosition(any(), any());
-        verify(taskRepository, never()).save(any());
-    }
-
-    @Test
-    void getTaskUsesTheProjectScopedLookupAndReturnsTheTicketKey() {
-        Task task = task(TASK_ID, 1, WorkflowState.BACKLOG, 1, CREATED_AT);
+    void getTaskUsesTheProjectScopedLookupAndReturnsStateIdNameAndTicketKey() {
+        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 1, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
+                .thenReturn(Optional.of(backlog()));
 
         TaskResponse response = taskService.getTask(PROJECT_ID, TASK_ID);
 
@@ -157,7 +179,8 @@ class TaskServiceTest {
         assertThat(response.projectId()).isEqualTo(PROJECT_ID);
         assertThat(response.ticketNumber()).isEqualTo(1);
         assertThat(response.ticketKey()).isEqualTo("KAN-1");
-        assertThat(response.state()).isEqualTo(WorkflowState.BACKLOG);
+        assertThat(response.stateId()).isEqualTo(BACKLOG_STATE_ID);
+        assertThat(response.stateName()).isEqualTo("Backlog");
         assertThat(response.priority()).isEqualTo(Priority.MEDIUM);
         assertThat(response.position()).isEqualTo(1);
     }
@@ -171,23 +194,28 @@ class TaskServiceTest {
     }
 
     @Test
-    void listTasksKeepsRepositoryOrder() {
+    void listTasksKeepsRepositoryOrderAndResolvesStateNames() {
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog(), inProgress(), review(), done()));
         when(taskRepository.findAllForProject(PROJECT_ID)).thenReturn(List.of(
-                task(UUID.randomUUID(), 1, WorkflowState.BACKLOG, 0, CREATED_AT),
-                task(UUID.randomUUID(), 2, WorkflowState.BACKLOG, 1, CREATED_AT)));
+                task(UUID.randomUUID(), 1, BACKLOG_STATE_ID, 0, CREATED_AT),
+                task(UUID.randomUUID(), 2, REVIEW_STATE_ID, 1, CREATED_AT)));
 
         List<TaskResponse> tasks = taskService.listTasks(PROJECT_ID);
 
         assertThat(tasks).extracting(TaskResponse::position).containsExactly(0, 1);
         assertThat(tasks).extracting(TaskResponse::ticketKey).containsExactly("KAN-1", "KAN-2");
+        assertThat(tasks).extracting(TaskResponse::stateName).containsExactly("Backlog", "Review");
     }
 
     @Test
-    void updateTaskChangesOnlyEditableFields() {
-        Task task = task(TASK_ID, 1, WorkflowState.REVIEW, 2, CREATED_AT);
+    void updateTaskChangesOnlyEditableFieldsAndKeepsTheState() {
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
+                .thenReturn(Optional.of(review()));
 
         Instant before = Instant.now();
         TaskResponse response = taskService.updateTask(PROJECT_ID, TASK_ID,
@@ -197,7 +225,8 @@ class TaskServiceTest {
         assertThat(response.title()).isEqualTo("Renamed");
         assertThat(response.description()).isEqualTo("New description");
         assertThat(response.priority()).isEqualTo(Priority.HIGH);
-        assertThat(response.state()).isEqualTo(WorkflowState.REVIEW);
+        assertThat(response.stateId()).isEqualTo(REVIEW_STATE_ID);
+        assertThat(response.stateName()).isEqualTo("Review");
         assertThat(response.position()).isEqualTo(2);
         assertThat(response.ticketKey()).isEqualTo("KAN-1");
         assertThat(response.updatedAt()).isBetween(before, after);
@@ -206,10 +235,12 @@ class TaskServiceTest {
 
     @Test
     void updateTaskWithNullPriorityKeepsTheCurrentPriority() {
-        Task task = task(TASK_ID, 1, WorkflowState.REVIEW, 2, CREATED_AT);
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         task.setPriority(Priority.LOW);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
+                .thenReturn(Optional.of(review()));
 
         TaskResponse response = taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("Renamed", null, null));
@@ -219,7 +250,7 @@ class TaskServiceTest {
 
     @Test
     void deleteTaskDeletesTheScopedTask() {
-        Task task = task(TASK_ID, 1, WorkflowState.DONE, 0, CREATED_AT);
+        Task task = task(TASK_ID, 1, DONE_STATE_ID, 0, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
 
         taskService.deleteTask(PROJECT_ID, TASK_ID);
@@ -229,35 +260,39 @@ class TaskServiceTest {
 
     @Test
     void movingToTheCurrentStateIsANoOp() {
-        Task task = task(TASK_ID, 1, WorkflowState.BACKLOG, 2, CREATED_AT);
+        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
+                .thenReturn(Optional.of(backlog()));
 
         TaskResponse response = taskService.moveTask(PROJECT_ID, TASK_ID,
-                new MoveTaskRequest(WorkflowState.BACKLOG));
+                new MoveTaskRequest(BACKLOG_STATE_ID));
 
-        assertThat(response.state()).isEqualTo(WorkflowState.BACKLOG);
+        assertThat(response.stateId()).isEqualTo(BACKLOG_STATE_ID);
+        assertThat(response.stateName()).isEqualTo("Backlog");
         assertThat(response.ticketKey()).isEqualTo("KAN-1");
         assertThat(response.updatedAt()).isEqualTo(CREATED_AT);
-        verifyNoInteractions(workflowStateRepository);
         verify(taskRepository, never()).nextPosition(any(), any());
         verify(taskRepository, never()).save(any());
     }
 
     @Test
     void movingToAnotherStateAppendsToThatColumn() {
-        Task task = task(TASK_ID, 1, WorkflowState.BACKLOG, 0, CREATED_AT);
+        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
-        stubState(WorkflowState.REVIEW);
-        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.REVIEW)).thenReturn(5);
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
+                .thenReturn(Optional.of(review()));
+        when(taskRepository.nextPosition(PROJECT_ID, REVIEW_STATE_ID)).thenReturn(5);
 
         Instant before = Instant.now();
         TaskResponse response = taskService.moveTask(PROJECT_ID, TASK_ID,
-                new MoveTaskRequest(WorkflowState.REVIEW));
+                new MoveTaskRequest(REVIEW_STATE_ID));
         Instant after = Instant.now();
 
-        assertThat(response.state()).isEqualTo(WorkflowState.REVIEW);
+        assertThat(response.stateId()).isEqualTo(REVIEW_STATE_ID);
+        assertThat(response.stateName()).isEqualTo("Review");
         assertThat(task.getStateId()).isEqualTo(REVIEW_STATE_ID);
         assertThat(response.position()).isEqualTo(5);
         assertThat(response.updatedAt()).isBetween(before, after);
@@ -266,53 +301,83 @@ class TaskServiceTest {
 
     @Test
     void movingToAnotherStateReadsTheNextPositionBeforeChangingTheState() {
-        Task task = task(TASK_ID, 1, WorkflowState.BACKLOG, 5, CREATED_AT);
+        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 5, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
-        stubState(WorkflowState.DONE);
-        when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.DONE)).thenAnswer(invocation -> {
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, DONE_STATE_ID))
+                .thenReturn(Optional.of(done()));
+        when(taskRepository.nextPosition(PROJECT_ID, DONE_STATE_ID)).thenAnswer(invocation -> {
             // The query auto-flushes pending changes, so the task must still be in its source state here.
-            assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
             assertThat(task.getStateId()).isEqualTo(BACKLOG_STATE_ID);
             assertThat(task.getPosition()).isEqualTo(5);
             return 2;
         });
 
         TaskResponse response = taskService.moveTask(PROJECT_ID, TASK_ID,
-                new MoveTaskRequest(WorkflowState.DONE));
+                new MoveTaskRequest(DONE_STATE_ID));
 
-        assertThat(response.state()).isEqualTo(WorkflowState.DONE);
+        assertThat(response.stateId()).isEqualTo(DONE_STATE_ID);
+        assertThat(response.stateName()).isEqualTo("Done");
         assertThat(task.getStateId()).isEqualTo(DONE_STATE_ID);
         assertThat(response.position()).isEqualTo(2);
     }
 
     @Test
-    void getBoardGroupsTasksIntoEnumOrderedColumns() {
+    void movingToAStateFromAnotherProjectIsReportedAsMissing() {
+        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        UUID foreignStateId = UUID.randomUUID();
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
-        Task backlogFirst = task(UUID.randomUUID(), 1, WorkflowState.BACKLOG, 0, CREATED_AT);
-        Task done = task(UUID.randomUUID(), 2, WorkflowState.DONE, 0, CREATED_AT);
-        Task backlogSecond = task(UUID.randomUUID(), 3, WorkflowState.BACKLOG, 1, CREATED_AT);
-        when(taskRepository.findAllForProject(PROJECT_ID)).thenReturn(List.of(backlogFirst, done, backlogSecond));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, foreignStateId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.moveTask(PROJECT_ID, TASK_ID,
+                new MoveTaskRequest(foreignStateId)))
+                .isInstanceOf(WorkflowStateNotFoundException.class)
+                .hasMessageContaining(foreignStateId.toString());
+        verify(taskRepository, never()).nextPosition(any(), any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void getBoardReturnsOrderedColumnsWithTheirTasks() {
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog(), inProgress(), review(), done()));
+        Task backlogFirst = task(UUID.randomUUID(), 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        Task doneTask = task(UUID.randomUUID(), 2, DONE_STATE_ID, 0, CREATED_AT);
+        Task backlogSecond = task(UUID.randomUUID(), 3, BACKLOG_STATE_ID, 1, CREATED_AT);
+        when(taskRepository.findAllForProject(PROJECT_ID))
+                .thenReturn(List.of(backlogFirst, doneTask, backlogSecond));
 
         BoardResponse board = taskService.getBoard(PROJECT_ID);
 
         assertThat(board.projectId()).isEqualTo(PROJECT_ID);
         assertThat(board.projectPrefix()).isEqualTo("KAN");
         assertThat(board.projectName()).isEqualTo("Board");
-        assertThat(board.columns().keySet())
-                .containsExactly(WorkflowState.BACKLOG, WorkflowState.IN_PROGRESS, WorkflowState.REVIEW,
-                        WorkflowState.DONE);
-        assertThat(board.columns().get(WorkflowState.BACKLOG))
+        assertThat(board.columns()).extracting(BoardColumnResponse::stateId)
+                .containsExactly(BACKLOG_STATE_ID, IN_PROGRESS_STATE_ID, REVIEW_STATE_ID, DONE_STATE_ID);
+        assertThat(board.columns()).extracting(BoardColumnResponse::stateName)
+                .containsExactly("Backlog", "In Progress", "Review", "Done");
+        assertThat(board.columns()).extracting(BoardColumnResponse::position)
+                .containsExactly(0, 1, 2, 3);
+        assertThat(board.columns().get(0).tasks())
                 .extracting(TaskResponse::id)
                 .containsExactly(backlogFirst.getId(), backlogSecond.getId());
-        assertThat(board.columns().get(WorkflowState.BACKLOG))
+        assertThat(board.columns().get(0).tasks())
                 .extracting(TaskResponse::ticketKey)
                 .containsExactly("KAN-1", "KAN-3");
-        assertThat(board.columns().get(WorkflowState.IN_PROGRESS)).isEmpty();
-        assertThat(board.columns().get(WorkflowState.REVIEW)).isEmpty();
-        assertThat(board.columns().get(WorkflowState.DONE))
+        assertThat(board.columns().get(0).tasks())
+                .extracting(TaskResponse::stateName)
+                .containsOnly("Backlog");
+        assertThat(board.columns().get(1).tasks()).isEmpty();
+        assertThat(board.columns().get(2).tasks()).isEmpty();
+        assertThat(board.columns().get(3).tasks())
                 .extracting(TaskResponse::id)
-                .containsExactly(done.getId());
+                .containsExactly(doneTask.getId());
+        assertThat(board.columns().get(3).tasks())
+                .extracting(TaskResponse::stateName)
+                .containsExactly("Done");
     }
 
     @Test
@@ -321,7 +386,7 @@ class TaskServiceTest {
 
         assertThatThrownBy(() -> taskService.getBoard(PROJECT_ID))
                 .isInstanceOf(ProjectNotFoundException.class);
-        verifyNoInteractions(taskRepository);
+        verifyNoInteractions(taskRepository, workflowStateRepository);
     }
 
     private Project project() {
@@ -329,34 +394,35 @@ class TaskServiceTest {
         return TestEntities.withAudit(project, PROJECT_ID, CREATED_AT, CREATED_AT);
     }
 
-    private Task task(UUID id, long ticketNumber, WorkflowState state, int position, Instant updatedAt) {
+    private Task task(UUID id, long ticketNumber, UUID stateId, int position, Instant updatedAt) {
         Task task = Task.builder()
                 .projectId(PROJECT_ID)
                 .ticketNumber(ticketNumber)
                 .title("Task")
-                .state(state)
-                .stateId(stateIdFor(state))
+                .stateId(stateId)
                 .priority(Priority.MEDIUM)
                 .position(position)
                 .build();
         return TestEntities.withAudit(task, id, CREATED_AT, updatedAt);
     }
 
-    private WorkflowStateDefinition stubState(WorkflowState state) {
-        WorkflowStateDefinition definition = TestEntities.withId(
-                new WorkflowStateDefinition(PROJECT_ID, state.defaultStateName(), state.ordinal()),
-                stateIdFor(state));
-        when(workflowStateRepository.findByProjectIdAndNameIgnoreCase(PROJECT_ID, state.defaultStateName()))
-                .thenReturn(Optional.of(definition));
-        return definition;
+    private WorkflowState backlog() {
+        return state(BACKLOG_STATE_ID, "Backlog", 0);
     }
 
-    private static UUID stateIdFor(WorkflowState state) {
-        return switch (state) {
-            case BACKLOG -> BACKLOG_STATE_ID;
-            case IN_PROGRESS -> IN_PROGRESS_STATE_ID;
-            case REVIEW -> REVIEW_STATE_ID;
-            case DONE -> DONE_STATE_ID;
-        };
+    private WorkflowState inProgress() {
+        return state(IN_PROGRESS_STATE_ID, "In Progress", 1);
+    }
+
+    private WorkflowState review() {
+        return state(REVIEW_STATE_ID, "Review", 2);
+    }
+
+    private WorkflowState done() {
+        return state(DONE_STATE_ID, "Done", 3);
+    }
+
+    private WorkflowState state(UUID id, String name, int position) {
+        return TestEntities.withId(new WorkflowState(PROJECT_ID, name, position), id);
     }
 }
