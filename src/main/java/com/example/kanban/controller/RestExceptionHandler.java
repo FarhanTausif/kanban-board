@@ -28,7 +28,8 @@ import java.util.Map;
  * the exceptions it declares; those that it does not declare still fall through to Boot.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class, BoardController.class})
+@RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class, BoardController.class,
+        UserController.class})
 public class RestExceptionHandler {
 
     private static final String ERROR_TYPE_BASE = "https://kanban.example/errors/";

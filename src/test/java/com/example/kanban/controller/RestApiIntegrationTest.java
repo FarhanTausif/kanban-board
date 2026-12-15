@@ -108,6 +108,16 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
     }
 
+    @Test
+    void userDirectoryExposesSeededAccountsWithoutCredentials() throws Exception {
+        mockMvc.perform(get("/api/v1/users"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$[?(@.id == '" + LocalUserFixture.LOCAL_USER_ID + "')].username",
+                        hasItem(LocalUserFixture.LOCAL_USERNAME)))
+                .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+    }
+
     private String createProject(String name) throws Exception {
         return idFrom(mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
