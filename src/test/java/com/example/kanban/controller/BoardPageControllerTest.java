@@ -65,7 +65,9 @@ class BoardPageControllerTest {
                 .andExpect(model().attribute("board", notNullValue()))
                 .andExpect(model().attributeExists("priorities", "states"))
                 .andExpect(content().string(containsString("Demo")))
+                .andExpect(content().string(containsString("KAN · Demo")))
                 .andExpect(content().string(containsString("Write the API")))
+                .andExpect(content().string(containsString("KAN-1")))
                 .andExpect(content().string(containsString("priority-HIGH")))
                 .andExpect(content().string(containsString("No tasks in this column.")))
                 .andExpect(content().string(containsString("id=\"task-create-modal\"")))
@@ -218,10 +220,10 @@ class BoardPageControllerTest {
         for (TaskResponse task : tasks) {
             columns.get(task.state()).add(task);
         }
-        return new BoardResponse(PROJECT_ID, "Demo", columns);
+        return new BoardResponse(PROJECT_ID, "KAN", "Demo", columns);
     }
 
     private static TaskResponse task(UUID id, String title, WorkflowState state, Priority priority) {
-        return new TaskResponse(id, PROJECT_ID, title, "Details", state, priority, 0, UPDATED_AT);
+        return new TaskResponse(id, PROJECT_ID, 1, "KAN-1", title, "Details", state, priority, 0, UPDATED_AT);
     }
 }

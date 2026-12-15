@@ -5,7 +5,12 @@
 <article th:fragment="card(task)" class="card board-card">
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-start gap-2">
-            <h3 class="h6 card-title mb-1" th:text="${task.title()}">Task title</h3>
+            <div>
+                <p class="small text-body-secondary mb-1">
+                    <span class="badge text-bg-light border" th:text="${task.ticketKey()}">KAN-1</span>
+                </p>
+                <h3 class="h6 card-title mb-1" th:text="${task.title()}">Task title</h3>
+            </div>
             <span class="badge text-capitalize" th:classappend="|priority-${task.priority()}|"
                   th:text="${#strings.toLowerCase(task.priority())}">medium</span>
         </div>

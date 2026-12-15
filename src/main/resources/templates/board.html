@@ -8,7 +8,7 @@
 <main class="container-fluid py-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
         <div>
-            <h1 class="h3 mb-0" th:text="${board.projectName()}">Project name</h1>
+            <h1 class="h3 mb-0" th:text="|${board.projectPrefix()} · ${board.projectName()}|">KAN · Project name</h1>
             <a class="small" th:href="@{/projects}">All projects</a>
         </div>
         <button type="button" class="btn btn-primary" data-bs-toggle="modal"
