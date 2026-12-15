@@ -16,6 +16,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -126,6 +127,119 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$[?(@.id == '" + LocalUserFixture.LOCAL_USER_ID + "')].username",
                         hasItem(LocalUserFixture.LOCAL_USERNAME)))
                 .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+    }
+
+    @Test
+    void projectWorkflowStatesCanBeConfiguredEditedAndProtectedWhileInUse() throws Exception {
+        String projectId = idFrom(mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Custom", "projectPrefix": "CST",
+                                 "workflowStates": ["Triage", "Doing", "Done"]}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.workflowStates", hasSize(3)))
+                .andExpect(jsonPath("$.workflowStates[0].id").exists())
+                .andExpect(jsonPath("$.workflowStates[0].name").value("Triage"))
+                .andExpect(jsonPath("$.workflowStates[0].position").value(0))
+                .andExpect(jsonPath("$.workflowStates[1].id").exists())
+                .andExpect(jsonPath("$.workflowStates[1].name").value("Doing"))
+                .andExpect(jsonPath("$.workflowStates[1].position").value(1))
+                .andExpect(jsonPath("$.workflowStates[2].id").exists())
+                .andExpect(jsonPath("$.workflowStates[2].name").value("Done"))
+                .andExpect(jsonPath("$.workflowStates[2].position").value(2));
+
+        String triageId = stateId(projectId, "Triage");
+        String doneId = stateId(projectId, "Done");
+
+        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Triage me"}
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stateId").value(triageId))
+                .andExpect(jsonPath("$.stateName").value("Triage"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Custom", "description": "Reordered",
+                                 "workflowStates": [
+                                   {"id": "%s", "name": "Completed"},
+                                   {"id": "%s", "name": "Intake"},
+                                   {"name": "Blocked"}
+                                 ]}
+                                """.formatted(doneId, triageId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.description").value("Reordered"))
+                .andExpect(jsonPath("$.workflowStates", hasSize(3)))
+                .andExpect(jsonPath("$.workflowStates[0].id").value(doneId))
+                .andExpect(jsonPath("$.workflowStates[0].name").value("Completed"))
+                .andExpect(jsonPath("$.workflowStates[0].position").value(0))
+                .andExpect(jsonPath("$.workflowStates[1].id").value(triageId))
+                .andExpect(jsonPath("$.workflowStates[1].name").value("Intake"))
+                .andExpect(jsonPath("$.workflowStates[1].position").value(1))
+                .andExpect(jsonPath("$.workflowStates[2].id").exists())
+                .andExpect(jsonPath("$.workflowStates[2].name").value("Blocked"))
+                .andExpect(jsonPath("$.workflowStates[2].position").value(2));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.columns", hasSize(3)))
+                .andExpect(jsonPath("$.columns[0].stateName").value("Completed"))
+                .andExpect(jsonPath("$.columns[1].stateId").value(triageId))
+                .andExpect(jsonPath("$.columns[1].stateName").value("Intake"))
+                .andExpect(jsonPath("$.columns[1].tasks[0].stateName").value("Intake"))
+                .andExpect(jsonPath("$.columns[2].stateName").value("Blocked"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Changed",
+                                 "workflowStates": [
+                                   {"id": "%s", "name": "Completed"},
+                                   {"name": "New"}
+                                 ]}
+                                """.formatted(doneId)))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"))
+                .andExpect(jsonPath("$.status").value(409));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Custom"))
+                .andExpect(jsonPath("$.workflowStates", hasSize(3)))
+                .andExpect(jsonPath("$.workflowStates[1].name").value("Intake"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Custom",
+                                 "workflowStates": [{"id": "%s", "name": "Completed"}]}
+                                """.formatted(UUID.randomUUID())))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
+
+        String blockedId = stateId(projectId, "Blocked");
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"stateId": "%s"}
+                                """.formatted(blockedId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.stateId").value(blockedId))
+                .andExpect(jsonPath("$.stateName").value("Blocked"));
     }
 
     @Test
