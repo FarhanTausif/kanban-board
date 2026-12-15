@@ -26,7 +26,6 @@ class TaskTest {
         assertThat(task.getTicketNumber()).isEqualTo(7);
         assertThat(task.getTitle()).isEqualTo("Write tests");
         assertThat(task.getDescription()).isEqualTo("Description");
-        assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
         assertThat(task.getStateId()).isEqualTo(STATE_ID);
         assertThat(task.getPriority()).isEqualTo(Priority.HIGH);
         assertThat(task.getPosition()).isEqualTo(3);
@@ -49,7 +48,6 @@ class TaskTest {
         assertThatThrownBy(() -> Task.builder()
                 .projectId(PROJECT_ID)
                 .title("Write tests")
-                .state(WorkflowState.BACKLOG)
                 .stateId(STATE_ID)
                 .priority(Priority.HIGH)
                 .position(3)
@@ -59,9 +57,6 @@ class TaskTest {
         assertThatThrownBy(() -> fullBuilder().title(null).build())
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("title");
-        assertThatThrownBy(() -> fullBuilder().state(null).build())
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("state");
         assertThatThrownBy(() -> fullBuilder().stateId(null).build())
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("stateId");
@@ -92,14 +87,12 @@ class TaskTest {
 
         task.setTitle("Ship it");
         task.setDescription(null);
-        task.setState(WorkflowState.REVIEW);
         task.setStateId(OTHER_STATE_ID);
         task.setPriority(Priority.URGENT);
         task.setPosition(0);
 
         assertThat(task.getTitle()).isEqualTo("Ship it");
         assertThat(task.getDescription()).isNull();
-        assertThat(task.getState()).isEqualTo(WorkflowState.REVIEW);
         assertThat(task.getStateId()).isEqualTo(OTHER_STATE_ID);
         assertThat(task.getPriority()).isEqualTo(Priority.URGENT);
         assertThat(task.getPosition()).isZero();
@@ -111,7 +104,6 @@ class TaskTest {
                 .ticketNumber(7)
                 .title("Write tests")
                 .description("Description")
-                .state(WorkflowState.BACKLOG)
                 .stateId(STATE_ID)
                 .priority(Priority.HIGH)
                 .position(3);
@@ -123,7 +115,6 @@ class TaskTest {
                 .ticketNumber(7)
                 .title("Write tests")
                 .description("Description")
-                .state(WorkflowState.BACKLOG)
                 .stateId(STATE_ID)
                 .priority(Priority.HIGH);
     }

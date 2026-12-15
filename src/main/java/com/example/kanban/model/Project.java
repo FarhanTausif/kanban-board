@@ -11,7 +11,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * A project owns exactly one implicit board: the projection of its tasks grouped by {@link WorkflowState}.
+ * A project owns exactly one implicit board: the projection of its tasks grouped by its {@link WorkflowState} columns.
  * The owner is resolved by the service layer and never by a request DTO (ADR-0015, ADR-0016). The immutable
  * prefix and the monotonic ticket counter produce human-readable ticket keys (ADR-0020).
  */

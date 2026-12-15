@@ -1,6 +1,6 @@
 package com.example.kanban.service;
 
-import com.example.kanban.model.WorkflowStateDefinition;
+import com.example.kanban.model.WorkflowState;
 
 import java.util.List;
 import java.util.UUID;
@@ -18,9 +18,9 @@ final class WorkflowStateDefaults {
     private WorkflowStateDefaults() {
     }
 
-    static List<WorkflowStateDefinition> forProject(UUID projectId) {
+    static List<WorkflowState> forProject(UUID projectId) {
         return IntStream.range(0, NAMES.size())
-                .mapToObj(position -> new WorkflowStateDefinition(projectId, NAMES.get(position), position))
+                .mapToObj(position -> new WorkflowState(projectId, NAMES.get(position), position))
                 .toList();
     }
 }

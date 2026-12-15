@@ -14,12 +14,10 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A task belongs to exactly one project and one workflow state. The project id is stored as a UUID column
- * rather than a JPA association, so a task can never be loaded outside its project. {@code ticketNumber} is
- * unique within the project and immutable; the display key is derived from the project prefix (ADR-0020).
- *
- * <p>During the V5 expand phase the task dual-writes the legacy {@code state} enum and the new
- * {@code stateId} reference to {@code workflow_states}; V6 drops the legacy column (ADR-0019).
+ * A task belongs to exactly one project and one workflow state. The project id and state id are stored as
+ * UUID columns rather than JPA associations, so a task can never be loaded outside its project and a state
+ * can never be loaded outside the task's project. {@code ticketNumber} is unique within the project and
+ * immutable; the display key is derived from the project prefix (ADR-0020).
  */
 @Entity
 @Table(name = "tasks")
@@ -42,10 +40,6 @@ public class Task {
     @Column(name = "description", columnDefinition = "text")
     private String description;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "state", nullable = false, length = 30)
-    private WorkflowState state;
-
     @Column(name = "state_id", nullable = false, columnDefinition = "uuid")
     private UUID stateId;
 
@@ -65,13 +59,12 @@ public class Task {
     protected Task() {
     }
 
-    private Task(UUID projectId, long ticketNumber, String title, String description, WorkflowState state,
-                 UUID stateId, Priority priority, int position) {
+    private Task(UUID projectId, long ticketNumber, String title, String description, UUID stateId,
+                 Priority priority, int position) {
         this.projectId = projectId;
         this.ticketNumber = ticketNumber;
         this.title = title;
         this.description = description;
-        this.state = state;
         this.stateId = stateId;
         this.priority = priority;
         this.position = position;
@@ -89,7 +82,6 @@ public class Task {
         private Long ticketNumber;
         private String title;
         private String description;
-        private WorkflowState state;
         private UUID stateId;
         private Priority priority;
         private Integer position;
@@ -117,11 +109,6 @@ public class Task {
             return this;
         }
 
-        public Builder state(WorkflowState state) {
-            this.state = state;
-            return this;
-        }
-
         public Builder stateId(UUID stateId) {
             this.stateId = stateId;
             return this;
@@ -143,7 +130,6 @@ public class Task {
                     Objects.requireNonNull(ticketNumber, "ticketNumber"),
                     Objects.requireNonNull(title, "title"),
                     description,
-                    Objects.requireNonNull(state, "state"),
                     Objects.requireNonNull(stateId, "stateId"),
                     Objects.requireNonNull(priority, "priority"),
                     Objects.requireNonNull(position, "position"));
@@ -176,14 +162,6 @@ public class Task {
 
     public void setDescription(String description) {
         this.description = description;
-    }
-
-    public WorkflowState getState() {
-        return state;
-    }
-
-    public void setState(WorkflowState state) {
-        this.state = state;
     }
 
     public UUID getStateId() {

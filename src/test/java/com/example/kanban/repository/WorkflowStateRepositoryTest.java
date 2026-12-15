@@ -1,7 +1,7 @@
 package com.example.kanban.repository;
 
 import com.example.kanban.model.Project;
-import com.example.kanban.model.WorkflowStateDefinition;
+import com.example.kanban.model.WorkflowState;
 import com.example.kanban.support.LocalUserFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,15 +46,15 @@ class WorkflowStateRepositoryTest {
         Project project = project("Board");
         Project other = project("Other");
         workflowStateRepository.saveAllAndFlush(List.of(
-                new WorkflowStateDefinition(project.getId(), "Review", 2),
-                new WorkflowStateDefinition(project.getId(), "Backlog", 0),
-                new WorkflowStateDefinition(project.getId(), "To Do", 1),
-                new WorkflowStateDefinition(other.getId(), "Backlog", 0)));
+                new WorkflowState(project.getId(), "Review", 2),
+                new WorkflowState(project.getId(), "Backlog", 0),
+                new WorkflowState(project.getId(), "To Do", 1),
+                new WorkflowState(other.getId(), "Backlog", 0)));
 
-        List<WorkflowStateDefinition> states =
+        List<WorkflowState> states =
                 workflowStateRepository.findByProjectIdOrderByPositionAsc(project.getId());
 
-        assertThat(states).extracting(WorkflowStateDefinition::getName)
+        assertThat(states).extracting(WorkflowState::getName)
                 .containsExactly("Backlog", "To Do", "Review");
         assertThat(states).allMatch(state -> state.getProjectId().equals(project.getId()));
     }
@@ -62,10 +62,10 @@ class WorkflowStateRepositoryTest {
     @Test
     void namesAreUniqueCaseInsensitivelyWithinAProject() {
         Project project = project("Board");
-        workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(project.getId(), "Backlog", 0));
+        workflowStateRepository.saveAndFlush(new WorkflowState(project.getId(), "Backlog", 0));
 
         assertThatThrownBy(() -> workflowStateRepository.saveAndFlush(
-                new WorkflowStateDefinition(project.getId(), "backlog", 1)))
+                new WorkflowState(project.getId(), "backlog", 1)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -73,10 +73,10 @@ class WorkflowStateRepositoryTest {
     void theSameNameIsAllowedInDifferentProjects() {
         Project first = project("First");
         Project second = project("Second");
-        workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(first.getId(), "Backlog", 0));
+        workflowStateRepository.saveAndFlush(new WorkflowState(first.getId(), "Backlog", 0));
 
-        WorkflowStateDefinition saved =
-                workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(second.getId(), "Backlog", 0));
+        WorkflowState saved =
+                workflowStateRepository.saveAndFlush(new WorkflowState(second.getId(), "Backlog", 0));
 
         assertThat(saved.getId()).isNotNull();
     }
@@ -85,8 +85,8 @@ class WorkflowStateRepositoryTest {
     void lookupByIdIsProjectScoped() {
         Project project = project("Board");
         Project other = project("Other");
-        WorkflowStateDefinition state =
-                workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(project.getId(), "Backlog", 0));
+        WorkflowState state =
+                workflowStateRepository.saveAndFlush(new WorkflowState(project.getId(), "Backlog", 0));
 
         assertThat(workflowStateRepository.findByProjectIdAndId(project.getId(), state.getId())).contains(state);
         assertThat(workflowStateRepository.findByProjectIdAndId(other.getId(), state.getId())).isEmpty();
@@ -96,8 +96,8 @@ class WorkflowStateRepositoryTest {
     void lookupByNameIgnoresCaseAndIsProjectScoped() {
         Project project = project("Board");
         Project other = project("Other");
-        WorkflowStateDefinition state =
-                workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(project.getId(), "Backlog", 0));
+        WorkflowState state =
+                workflowStateRepository.saveAndFlush(new WorkflowState(project.getId(), "Backlog", 0));
 
         assertThat(workflowStateRepository.findByProjectIdAndNameIgnoreCase(project.getId(), "backlog"))
                 .contains(state);
@@ -111,8 +111,8 @@ class WorkflowStateRepositoryTest {
     void deleteByProjectIdDeletesOnlyThatProjectsStates() {
         Project project = project("Board");
         Project other = project("Other");
-        workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(project.getId(), "Backlog", 0));
-        workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(other.getId(), "Backlog", 0));
+        workflowStateRepository.saveAndFlush(new WorkflowState(project.getId(), "Backlog", 0));
+        workflowStateRepository.saveAndFlush(new WorkflowState(other.getId(), "Backlog", 0));
 
         workflowStateRepository.deleteByProjectId(project.getId());
 
@@ -123,14 +123,14 @@ class WorkflowStateRepositoryTest {
     @Test
     void aStateMustReferenceAnExistingProject() {
         assertThatThrownBy(() -> workflowStateRepository.saveAndFlush(
-                new WorkflowStateDefinition(UUID.randomUUID(), "Backlog", 0)))
+                new WorkflowState(UUID.randomUUID(), "Backlog", 0)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test
     void aProjectWithStatesCannotBeDeletedDirectly() {
         Project project = project("Board");
-        workflowStateRepository.saveAndFlush(new WorkflowStateDefinition(project.getId(), "Backlog", 0));
+        workflowStateRepository.saveAndFlush(new WorkflowState(project.getId(), "Backlog", 0));
 
         projectRepository.deleteById(project.getId());
 

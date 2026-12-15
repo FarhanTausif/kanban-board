@@ -1,6 +1,6 @@
 package com.example.kanban.repository;
 
-import com.example.kanban.model.WorkflowStateDefinition;
+import com.example.kanban.model.WorkflowState;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -14,18 +14,18 @@ import java.util.UUID;
 /**
  * Workflow-state access is always project-scoped (ADR-0019); there is deliberately no global lookup.
  */
-public interface WorkflowStateRepository extends JpaRepository<WorkflowStateDefinition, UUID> {
+public interface WorkflowStateRepository extends JpaRepository<WorkflowState, UUID> {
 
-    List<WorkflowStateDefinition> findByProjectIdOrderByPositionAsc(UUID projectId);
+    List<WorkflowState> findByProjectIdOrderByPositionAsc(UUID projectId);
 
-    Optional<WorkflowStateDefinition> findByProjectIdAndId(UUID projectId, UUID id);
+    Optional<WorkflowState> findByProjectIdAndId(UUID projectId, UUID id);
 
-    Optional<WorkflowStateDefinition> findByProjectIdAndNameIgnoreCase(UUID projectId, String name);
+    Optional<WorkflowState> findByProjectIdAndNameIgnoreCase(UUID projectId, String name);
 
     boolean existsByProjectIdAndNameIgnoreCase(UUID projectId, String name);
 
     @Modifying
     @Transactional
-    @Query("DELETE FROM WorkflowStateDefinition s WHERE s.projectId = :projectId")
+    @Query("DELETE FROM WorkflowState s WHERE s.projectId = :projectId")
     void deleteByProjectId(@Param("projectId") UUID projectId);
 }

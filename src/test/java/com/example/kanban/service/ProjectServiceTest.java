@@ -7,7 +7,7 @@ import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.model.Project;
-import com.example.kanban.model.WorkflowStateDefinition;
+import com.example.kanban.model.WorkflowState;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.WorkflowStateRepository;
@@ -89,13 +89,13 @@ class ProjectServiceTest {
         assertThat(project.getUpdatedAt()).isEqualTo(project.getCreatedAt());
 
         @SuppressWarnings("unchecked")
-        ArgumentCaptor<List<WorkflowStateDefinition>> states = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<List<WorkflowState>> states = ArgumentCaptor.forClass(List.class);
         verify(workflowStateRepository).saveAll(states.capture());
-        assertThat(states.getValue()).extracting(WorkflowStateDefinition::getProjectId)
+        assertThat(states.getValue()).extracting(WorkflowState::getProjectId)
                 .containsOnly(PROJECT_ID);
-        assertThat(states.getValue()).extracting(WorkflowStateDefinition::getName)
+        assertThat(states.getValue()).extracting(WorkflowState::getName)
                 .containsExactly("Backlog", "To Do", "In Progress", "Review", "Verification", "Blocked", "Done");
-        assertThat(states.getValue()).extracting(WorkflowStateDefinition::getPosition)
+        assertThat(states.getValue()).extracting(WorkflowState::getPosition)
                 .containsExactly(0, 1, 2, 3, 4, 5, 6);
     }
 

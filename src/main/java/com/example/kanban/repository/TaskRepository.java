@@ -1,7 +1,6 @@
 package com.example.kanban.repository;
 
 import com.example.kanban.model.Task;
-import com.example.kanban.model.WorkflowState;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -29,9 +28,9 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     @Query("""
            SELECT COALESCE(MAX(t.position), -1) + 1
            FROM Task t
-           WHERE t.projectId = :projectId AND t.state = :state
+           WHERE t.projectId = :projectId AND t.stateId = :stateId
            """)
-    int nextPosition(@Param("projectId") UUID projectId, @Param("state") WorkflowState state);
+    int nextPosition(@Param("projectId") UUID projectId, @Param("stateId") UUID stateId);
 
     @Query("""
            SELECT t.projectId AS projectId, COUNT(t) AS total

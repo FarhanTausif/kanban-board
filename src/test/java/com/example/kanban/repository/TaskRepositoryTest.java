@@ -4,7 +4,6 @@ import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.WorkflowState;
-import com.example.kanban.model.WorkflowStateDefinition;
 import com.example.kanban.support.LocalUserFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,7 +53,8 @@ class TaskRepositoryTest {
     void assignsIdAndCreationTimestampsOnPersist() {
         Project project = project("Board");
 
-        Task saved = taskRepository.saveAndFlush(task(project, "Task", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
+        Task saved = taskRepository.saveAndFlush(
+                task(project, "Task", stateIdFor(project, "Backlog"), Priority.MEDIUM, 0));
 
         assertThat(saved.getId()).isNotNull();
         assertThat(saved.getCreatedAt()).isNotNull();
@@ -65,9 +65,11 @@ class TaskRepositoryTest {
     void findAllForProjectIsOrderedByPositionAndScopedToTheProject() {
         Project project = project("Board");
         Project other = project("Other");
-        taskRepository.saveAndFlush(task(project, "second", WorkflowState.BACKLOG, Priority.MEDIUM, 1));
-        taskRepository.saveAndFlush(task(project, "first", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
-        taskRepository.saveAndFlush(task(other, "other", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
+        UUID backlog = stateIdFor(project, "Backlog");
+        taskRepository.saveAndFlush(task(project, "second", backlog, Priority.MEDIUM, 1));
+        taskRepository.saveAndFlush(task(project, "first", backlog, Priority.MEDIUM, 0));
+        taskRepository.saveAndFlush(
+                task(other, "other", stateIdFor(other, "Backlog"), Priority.MEDIUM, 0));
 
         List<Task> tasks = taskRepository.findAllForProject(project.getId());
 
@@ -80,34 +82,36 @@ class TaskRepositoryTest {
         Project project = project("Board");
         Project other = project("Other");
         Task task = taskRepository.saveAndFlush(
-                task(project, "Write tests", WorkflowState.BACKLOG, Priority.HIGH, 0));
+                task(project, "Write tests", stateIdFor(project, "Backlog"), Priority.HIGH, 0));
 
         assertThat(taskRepository.findByProjectIdAndId(project.getId(), task.getId())).contains(task);
         assertThat(taskRepository.findByProjectIdAndId(other.getId(), task.getId())).isEmpty();
     }
 
     @Test
-    void nextPositionStartsAtZeroAndIsScopedByProjectAndState() {
+    void nextPositionStartsAtZeroAndIsScopedByProjectAndStateId() {
         Project project = project("Board");
         Project other = project("Other");
+        UUID backlog = stateIdFor(project, "Backlog");
+        UUID review = stateIdFor(project, "Review");
 
-        assertThat(taskRepository.nextPosition(project.getId(), WorkflowState.BACKLOG)).isZero();
+        assertThat(taskRepository.nextPosition(project.getId(), backlog)).isZero();
 
-        taskRepository.saveAndFlush(task(project, "one", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
-        taskRepository.saveAndFlush(task(project, "two", WorkflowState.BACKLOG, Priority.MEDIUM, 1));
+        taskRepository.saveAndFlush(task(project, "one", backlog, Priority.MEDIUM, 0));
+        taskRepository.saveAndFlush(task(project, "two", backlog, Priority.MEDIUM, 1));
 
-        assertThat(taskRepository.nextPosition(project.getId(), WorkflowState.BACKLOG)).isEqualTo(2);
-        assertThat(taskRepository.nextPosition(project.getId(), WorkflowState.REVIEW)).isZero();
-        assertThat(taskRepository.nextPosition(other.getId(), WorkflowState.BACKLOG)).isZero();
+        assertThat(taskRepository.nextPosition(project.getId(), backlog)).isEqualTo(2);
+        assertThat(taskRepository.nextPosition(project.getId(), review)).isZero();
+        assertThat(taskRepository.nextPosition(other.getId(), stateIdFor(other, "Backlog"))).isZero();
     }
 
     @Test
     void countByProjectGroupsTasksPerProject() {
         Project first = project("First");
         Project second = project("Second");
-        taskRepository.saveAndFlush(task(first, "one", WorkflowState.BACKLOG, Priority.LOW, 0));
-        taskRepository.saveAndFlush(task(first, "two", WorkflowState.DONE, Priority.LOW, 0));
-        taskRepository.saveAndFlush(task(second, "three", WorkflowState.REVIEW, Priority.LOW, 0));
+        taskRepository.saveAndFlush(task(first, "one", stateIdFor(first, "Backlog"), Priority.LOW, 0));
+        taskRepository.saveAndFlush(task(first, "two", stateIdFor(first, "Done"), Priority.LOW, 0));
+        taskRepository.saveAndFlush(task(second, "three", stateIdFor(second, "Review"), Priority.LOW, 0));
 
         List<TaskRepository.ProjectTaskCount> counts = taskRepository.countByProject();
 
@@ -120,9 +124,11 @@ class TaskRepositoryTest {
     void deleteByProjectIdDeletesOnlyThatProjectsTasks() {
         Project project = project("Board");
         Project other = project("Other");
-        taskRepository.saveAndFlush(task(project, "one", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
-        taskRepository.saveAndFlush(task(project, "two", WorkflowState.BACKLOG, Priority.MEDIUM, 1));
-        taskRepository.saveAndFlush(task(other, "other", WorkflowState.BACKLOG, Priority.MEDIUM, 0));
+        UUID backlog = stateIdFor(project, "Backlog");
+        taskRepository.saveAndFlush(task(project, "one", backlog, Priority.MEDIUM, 0));
+        taskRepository.saveAndFlush(task(project, "two", backlog, Priority.MEDIUM, 1));
+        taskRepository.saveAndFlush(
+                task(other, "other", stateIdFor(other, "Backlog"), Priority.MEDIUM, 0));
 
         taskRepository.deleteByProjectId(project.getId());
 
@@ -135,11 +141,13 @@ class TaskRepositoryTest {
     void ticketNumbersCanRepeatAcrossProjectsButNotWithinOne() {
         Project first = project("First");
         Project second = project("Second");
-        taskRepository.saveAndFlush(task(first, "one", WorkflowState.BACKLOG, Priority.MEDIUM, 0, 1));
-        taskRepository.saveAndFlush(task(second, "one", WorkflowState.BACKLOG, Priority.MEDIUM, 0, 1));
+        UUID firstBacklog = stateIdFor(first, "Backlog");
+        UUID secondBacklog = stateIdFor(second, "Backlog");
+        taskRepository.saveAndFlush(task(first, "one", firstBacklog, Priority.MEDIUM, 0, 1));
+        taskRepository.saveAndFlush(task(second, "one", secondBacklog, Priority.MEDIUM, 0, 1));
 
         assertThatThrownBy(() -> taskRepository.saveAndFlush(
-                task(first, "duplicate", WorkflowState.BACKLOG, Priority.MEDIUM, 1, 1)))
+                task(first, "duplicate", firstBacklog, Priority.MEDIUM, 1, 1)))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -150,7 +158,6 @@ class TaskRepositoryTest {
                 .projectId(project.getId())
                 .ticketNumber(99)
                 .title("orphan")
-                .state(WorkflowState.BACKLOG)
                 .stateId(UUID.randomUUID())
                 .priority(Priority.MEDIUM)
                 .position(0)
@@ -163,10 +170,10 @@ class TaskRepositoryTest {
     @Test
     void taskPersistsItsWorkflowStateReference() {
         Project project = project("Board");
-        Task saved = taskRepository.saveAndFlush(
-                task(project, "Task", WorkflowState.REVIEW, Priority.MEDIUM, 0));
+        UUID review = stateIdFor(project, "Review");
+        Task saved = taskRepository.saveAndFlush(task(project, "Task", review, Priority.MEDIUM, 0));
 
-        assertThat(saved.getStateId()).isEqualTo(stateIdFor(project, WorkflowState.REVIEW));
+        assertThat(saved.getStateId()).isEqualTo(review);
     }
 
     private long totalFor(List<TaskRepository.ProjectTaskCount> counts, UUID projectId) {
@@ -180,9 +187,9 @@ class TaskRepositoryTest {
     private Project project(String name) {
         Project project = projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID,
                 prefixFor(name), name, null));
-        List<WorkflowStateDefinition> states = new ArrayList<>();
+        List<WorkflowState> states = new ArrayList<>();
         for (int position = 0; position < DEFAULT_STATE_NAMES.size(); position++) {
-            states.add(new WorkflowStateDefinition(project.getId(), DEFAULT_STATE_NAMES.get(position), position));
+            states.add(new WorkflowState(project.getId(), DEFAULT_STATE_NAMES.get(position), position));
         }
         workflowStateRepository.saveAllAndFlush(states);
         return project;
@@ -192,28 +199,26 @@ class TaskRepositoryTest {
         return name.substring(0, Math.min(6, name.length())).toUpperCase();
     }
 
-    private Task task(Project project, String title, WorkflowState state, Priority priority, int position) {
-        return task(project, title, state, priority, position, nextTicketNumber++);
+    private Task task(Project project, String title, UUID stateId, Priority priority, int position) {
+        return task(project, title, stateId, priority, position, nextTicketNumber++);
     }
 
-    private Task task(Project project, String title, WorkflowState state, Priority priority, int position,
+    private Task task(Project project, String title, UUID stateId, Priority priority, int position,
                       long ticketNumber) {
         return Task.builder()
                 .projectId(project.getId())
                 .ticketNumber(ticketNumber)
                 .title(title)
-                .state(state)
-                .stateId(stateIdFor(project, state))
+                .stateId(stateId)
                 .priority(priority)
                 .position(position)
                 .build();
     }
 
-    private UUID stateIdFor(Project project, WorkflowState state) {
+    private UUID stateIdFor(Project project, String stateName) {
         return workflowStateRepository
-                .findByProjectIdAndNameIgnoreCase(project.getId(), state.defaultStateName())
+                .findByProjectIdAndNameIgnoreCase(project.getId(), stateName)
                 .orElseThrow()
                 .getId();
     }
-
 }
