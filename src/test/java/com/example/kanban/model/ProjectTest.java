@@ -15,11 +15,13 @@ class ProjectTest {
     void constructorStoresFieldsAndOwnsCreationTimestamps() {
         Instant before = Instant.now();
 
-        Project project = new Project(OWNER_ID, "Board", "Description");
+        Project project = new Project(OWNER_ID, "KAN", "Board", "Description");
 
         Instant after = Instant.now();
         assertThat(project.getId()).isNull();
         assertThat(project.getOwnerId()).isEqualTo(OWNER_ID);
+        assertThat(project.getProjectPrefix()).isEqualTo("KAN");
+        assertThat(project.getTicketCounter()).isZero();
         assertThat(project.getName()).isEqualTo("Board");
         assertThat(project.getDescription()).isEqualTo("Description");
         assertThat(project.getCreatedAt()).isBetween(before, after);
@@ -27,8 +29,17 @@ class ProjectTest {
     }
 
     @Test
+    void nextTicketNumberStartsAtOneAndIsSequential() {
+        Project project = new Project(OWNER_ID, "KAN", "Board", "Description");
+
+        assertThat(project.nextTicketNumber()).isEqualTo(1);
+        assertThat(project.nextTicketNumber()).isEqualTo(2);
+        assertThat(project.getTicketCounter()).isEqualTo(2);
+    }
+
+    @Test
     void touchRefreshesUpdatedAtAndKeepsCreatedAt() {
-        Project project = new Project(OWNER_ID, "Board", "Description");
+        Project project = new Project(OWNER_ID, "KAN", "Board", "Description");
         Instant createdAt = project.getCreatedAt();
         Instant before = Instant.now();
 
@@ -41,12 +52,13 @@ class ProjectTest {
 
     @Test
     void mutableFieldsCanBeUpdated() {
-        Project project = new Project(OWNER_ID, "Board", "Description");
+        Project project = new Project(OWNER_ID, "KAN", "Board", "Description");
 
         project.setName("Renamed");
         project.setDescription(null);
 
         assertThat(project.getName()).isEqualTo("Renamed");
         assertThat(project.getDescription()).isNull();
+        assertThat(project.getProjectPrefix()).isEqualTo("KAN");
     }
 }

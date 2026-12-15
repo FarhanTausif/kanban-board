@@ -15,7 +15,8 @@ import java.util.UUID;
 
 /**
  * A task belongs to exactly one project and one workflow state. The project id is stored as a UUID column
- * rather than a JPA association, so a task can never be loaded outside its project.
+ * rather than a JPA association, so a task can never be loaded outside its project. {@code ticketNumber} is
+ * unique within the project and immutable; the display key is derived from the project prefix (ADR-0020).
  */
 @Entity
 @Table(name = "tasks")
@@ -28,6 +29,9 @@ public class Task {
 
     @Column(name = "project_id", nullable = false, updatable = false, columnDefinition = "uuid")
     private UUID projectId;
+
+    @Column(name = "ticket_number", nullable = false, updatable = false)
+    private long ticketNumber;
 
     @Column(name = "title", nullable = false, length = 150)
     private String title;
@@ -55,9 +59,10 @@ public class Task {
     protected Task() {
     }
 
-    private Task(UUID projectId, String title, String description, WorkflowState state,
+    private Task(UUID projectId, long ticketNumber, String title, String description, WorkflowState state,
                  Priority priority, int position) {
         this.projectId = projectId;
+        this.ticketNumber = ticketNumber;
         this.title = title;
         this.description = description;
         this.state = state;
@@ -74,6 +79,7 @@ public class Task {
     public static final class Builder {
 
         private UUID projectId;
+        private Long ticketNumber;
         private String title;
         private String description;
         private WorkflowState state;
@@ -85,6 +91,11 @@ public class Task {
 
         public Builder projectId(UUID projectId) {
             this.projectId = projectId;
+            return this;
+        }
+
+        public Builder ticketNumber(long ticketNumber) {
+            this.ticketNumber = ticketNumber;
             return this;
         }
 
@@ -116,6 +127,7 @@ public class Task {
         public Task build() {
             return new Task(
                     Objects.requireNonNull(projectId, "projectId"),
+                    Objects.requireNonNull(ticketNumber, "ticketNumber"),
                     Objects.requireNonNull(title, "title"),
                     description,
                     Objects.requireNonNull(state, "state"),
@@ -130,6 +142,10 @@ public class Task {
 
     public UUID getProjectId() {
         return projectId;
+    }
+
+    public long getTicketNumber() {
+        return ticketNumber;
     }
 
     public String getTitle() {

@@ -8,6 +8,7 @@ import com.example.kanban.support.LocalUserFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestConstructor;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -27,6 +29,7 @@ class TaskRepositoryTest {
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
     private final JdbcTemplate jdbcTemplate;
+    private long nextTicketNumber = 1;
 
     TaskRepositoryTest(ProjectRepository projectRepository, TaskRepository taskRepository, JdbcTemplate jdbcTemplate) {
         this.projectRepository = projectRepository;
@@ -120,6 +123,18 @@ class TaskRepositoryTest {
                 .containsExactly("other");
     }
 
+    @Test
+    void ticketNumbersCanRepeatAcrossProjectsButNotWithinOne() {
+        Project first = project("First");
+        Project second = project("Second");
+        taskRepository.saveAndFlush(task(first, "one", WorkflowState.BACKLOG, Priority.MEDIUM, 0, 1));
+        taskRepository.saveAndFlush(task(second, "one", WorkflowState.BACKLOG, Priority.MEDIUM, 0, 1));
+
+        assertThatThrownBy(() -> taskRepository.saveAndFlush(
+                task(first, "duplicate", WorkflowState.BACKLOG, Priority.MEDIUM, 1, 1)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
     private long totalFor(List<TaskRepository.ProjectTaskCount> counts, UUID projectId) {
         return counts.stream()
                 .filter(count -> count.getProjectId().equals(projectId))
@@ -129,12 +144,23 @@ class TaskRepositoryTest {
     }
 
     private Project project(String name) {
-        return projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID, name, null));
+        return projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID, prefixFor(name),
+                name, null));
+    }
+
+    private static String prefixFor(String name) {
+        return name.substring(0, Math.min(6, name.length())).toUpperCase();
     }
 
     private Task task(Project project, String title, WorkflowState state, Priority priority, int position) {
+        return task(project, title, state, priority, position, nextTicketNumber++);
+    }
+
+    private Task task(Project project, String title, WorkflowState state, Priority priority, int position,
+                      long ticketNumber) {
         return Task.builder()
                 .projectId(project.getId())
+                .ticketNumber(ticketNumber)
                 .title(title)
                 .state(state)
                 .priority(priority)

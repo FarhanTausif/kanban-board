@@ -21,6 +21,7 @@ class TaskTest {
         Instant after = Instant.now();
         assertThat(task.getId()).isNull();
         assertThat(task.getProjectId()).isEqualTo(PROJECT_ID);
+        assertThat(task.getTicketNumber()).isEqualTo(7);
         assertThat(task.getTitle()).isEqualTo("Write tests");
         assertThat(task.getDescription()).isEqualTo("Description");
         assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
@@ -42,6 +43,15 @@ class TaskTest {
         assertThatThrownBy(() -> fullBuilder().projectId(null).build())
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("projectId");
+        assertThatThrownBy(() -> Task.builder()
+                .projectId(PROJECT_ID)
+                .title("Write tests")
+                .state(WorkflowState.BACKLOG)
+                .priority(Priority.HIGH)
+                .position(3)
+                .build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("ticketNumber");
         assertThatThrownBy(() -> fullBuilder().title(null).build())
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("title");
@@ -89,6 +99,7 @@ class TaskTest {
     private Task.Builder fullBuilder() {
         return Task.builder()
                 .projectId(PROJECT_ID)
+                .ticketNumber(7)
                 .title("Write tests")
                 .description("Description")
                 .state(WorkflowState.BACKLOG)
@@ -99,6 +110,7 @@ class TaskTest {
     private Task.Builder builderWithoutPosition() {
         return Task.builder()
                 .projectId(PROJECT_ID)
+                .ticketNumber(7)
                 .title("Write tests")
                 .description("Description")
                 .state(WorkflowState.BACKLOG)
