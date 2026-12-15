@@ -48,7 +48,7 @@ class RestApiIntegrationTest {
         String projectId = idFrom(mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Integration", "description": "Full path"}
+                                {"name": "Integration", "description": "Full path", "projectPrefix": "INT"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").exists())
@@ -69,8 +69,10 @@ class RestApiIntegrationTest {
 
         mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.projectPrefix").value("INT"))
                 .andExpect(jsonPath("$.projectName").value("Integration"))
                 .andExpect(jsonPath("$.columns.BACKLOG[0].id").value(taskId))
+                .andExpect(jsonPath("$.columns.BACKLOG[0].ticketKey").value("INT-1"))
                 .andExpect(jsonPath("$.columns.BACKLOG[0].priority").value("HIGH"));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
@@ -118,12 +120,31 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
     }
 
+    @Test
+    void duplicateProjectPrefixIsRejectedAsConflict() throws Exception {
+        createProject("KAN");
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Second", "projectPrefix": "KAN"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"));
+    }
+
     private String createProject(String name) throws Exception {
         return idFrom(mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\": \"" + name + "\"}"))
+                        .content("{\"name\": \"" + name + "\", \"projectPrefix\": \""
+                                + prefixFor(name) + "\"}"))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Location"));
+    }
+
+    private static String prefixFor(String name) {
+        return name.substring(0, Math.min(10, name.length())).toUpperCase();
     }
 
     private static String idFrom(String location) {

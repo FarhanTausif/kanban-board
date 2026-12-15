@@ -1,6 +1,7 @@
 package com.example.kanban.controller;
 
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.TaskNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.Ordered;
@@ -37,6 +38,12 @@ public class RestExceptionHandler {
     @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class})
     public ProblemDetail handleNotFound(RuntimeException exception, HttpServletRequest request) {
         return problem(HttpStatus.NOT_FOUND, "not-found", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(ProjectPrefixAlreadyUsedException.class)
+    public ProblemDetail handleConflict(ProjectPrefixAlreadyUsedException exception,
+                                        HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, "conflict", exception.getMessage(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

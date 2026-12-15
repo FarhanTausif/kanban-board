@@ -5,6 +5,7 @@ import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.service.ProjectService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -50,13 +51,14 @@ class ProjectControllerTest {
     @Test
     void listProjectsReturnsJsonSummaries() throws Exception {
         when(projectService.listProjects()).thenReturn(List.of(
-                new ProjectSummaryResponse(PROJECT_ID, "Demo", "First board", 3, UPDATED_AT)));
+                new ProjectSummaryResponse(PROJECT_ID, "KAN", "Demo", "First board", 3, UPDATED_AT)));
 
         mockMvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].id").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$[0].projectPrefix").value("KAN"))
                 .andExpect(jsonPath("$[0].name").value("Demo"))
                 .andExpect(jsonPath("$[0].description").value("First board"))
                 .andExpect(jsonPath("$[0].taskCount").value(3))
@@ -71,7 +73,7 @@ class ProjectControllerTest {
         mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Demo", "description": "First board"}
+                                {"name": "Demo", "description": "First board", "projectPrefix": "kan"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -82,17 +84,50 @@ class ProjectControllerTest {
         verify(projectService).createProject(request.capture());
         assertThat(request.getValue().name()).isEqualTo("Demo");
         assertThat(request.getValue().description()).isEqualTo("First board");
+        assertThat(request.getValue().projectPrefix()).isEqualTo("kan");
+    }
+
+    @Test
+    void createProjectReportsADuplicatePrefixAsConflict() throws Exception {
+        when(projectService.createProject(any(ProjectRequest.class)))
+                .thenThrow(new ProjectPrefixAlreadyUsedException("KAN"));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("Project prefix KAN is already in use"));
+    }
+
+    @Test
+    void createProjectRejectsAnInvalidPrefix() throws Exception {
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "1"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors[0].field").value("projectPrefix"));
+
+        verifyNoInteractions(projectService);
     }
 
     @Test
     void getProjectReturnsProjectBody() throws Exception {
         when(projectService.getProject(PROJECT_ID)).thenReturn(
-                new ProjectResponse(PROJECT_ID, "Demo", "First board", CREATED_AT, UPDATED_AT));
+                new ProjectResponse(PROJECT_ID, "KAN", "Demo", "First board", CREATED_AT, UPDATED_AT));
 
         mockMvc.perform(get("/api/v1/projects/{projectId}", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$.projectPrefix").value("KAN"))
                 .andExpect(jsonPath("$.name").value("Demo"))
                 .andExpect(jsonPath("$.createdAt").value("2026-02-01T09:00:00Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-02-02T10:30:00Z"));
@@ -101,7 +136,7 @@ class ProjectControllerTest {
     @Test
     void updateProjectReturnsUpdatedBody() throws Exception {
         when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class))).thenReturn(
-                new ProjectResponse(PROJECT_ID, "Renamed", "Second board", CREATED_AT, UPDATED_AT));
+                new ProjectResponse(PROJECT_ID, "KAN", "Renamed", "Second board", CREATED_AT, UPDATED_AT));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -142,7 +177,7 @@ class ProjectControllerTest {
         mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "   "}
+                                {"name": "   ", "projectPrefix": "KAN"}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
