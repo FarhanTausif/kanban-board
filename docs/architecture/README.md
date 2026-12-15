@@ -1,8 +1,11 @@
 # Architecture Overview
 
 A multi-project Kanban board with a server-rendered Thymeleaf UI and a JSON REST API, built as a Spring Boot
-Layered Architecture application. The core rule: **source dependencies point inward.** Framework, database,
-and HTTP are details around a layered service core.
+Layered Architecture application. Every project owns one implicit board whose ordered columns are per-project
+`workflow_states` rows (seven defaults: Backlog, To Do, In Progress, Review, Verification, Blocked, Done).
+Tickets carry human-readable keys (`PREFIX-N`), type, optional story points, and references to users as
+assignee, reporter, and tester. The core rule: **source dependencies point inward.** Framework, database, and
+HTTP are details around a layered service core.
 
 **Diagrams:** the entity relationship diagram is in [ERD.md](ERD.md). Decisions are in
 [ADR-0012](ADR-0012-layered-architecture.md) (layered architecture),
@@ -11,7 +14,8 @@ and HTTP are details around a layered service core.
 [ADR-0015](ADR-0015-project-ownership.md) (project ownership),
 [ADR-0016](ADR-0016-single-local-user.md) (one local user until Spring Security),
 [ADR-0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) (generated ids, entity-owned timestamps),
-[ADR-0018](ADR-0018-api-url-versioning.md) (versioned `/api/v1` JSON surface),
+[ADR-0018](ADR-0018-api-url-versioning.md) (versioned `/api/v1` JSON surface; strict rule superseded
+pre-release by ADR-0022),
 [ADR-0019](ADR-0019-per-project-workflow-states.md) (per-project workflow states),
 [ADR-0020](ADR-0020-human-readable-ticket-keys.md) (ticket keys and numbering),
 [ADR-0021](ADR-0021-read-only-user-references.md) (read-only ticket user references), and
@@ -20,44 +24,47 @@ and HTTP are details around a layered service core.
 ## Layers
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│ Frameworks & drivers                                         │
-│  Spring Boot 4 · Spring MVC (Thymeleaf + REST/JSON)          │
-│  Jackson · Hibernate/JPA · PostgreSQL · RFC 9457 ProblemDetail│
-│  config  (composition root: Clock bean)                      │
-│  ┌────────────────────────────────────────────────────────┐  │
-│  │ Controller layer                                       │  │
-│  │ @Controller (Thymeleaf pages) @RestController (/api/v1)│  │
-│  │  ┌──────────────────────────────────────────────────┐  │  │
-│  │  │ Service layer                                    │  │  │
-│  │  │  ProjectService · TaskService                    │  │  │
-│  │  │  ┌────────────────────────────────────────────┐  │  │  │
-│  │  │  │ Repository layer                           │  │  │  │
-│  │  │  │  ProjectRepository · TaskRepository        │  │  │  │
-│  │  │  │  ┌──────────────────────────────────────┐  │  │  │  │
-│  │  │  │  │ Model layer                          │  │  │  │  │
-│  │  │  │  │ Project · Task · Priority · WorkflowState │  │  │  │
-│  │  │  │  └──────────────────────────────────────┘  │  │  │  │
-│  │  │  └────────────────────────────────────────────┘  │  │  │
-│  │  └──────────────────────────────────────────────────┘  │  │
-│  └────────────────────────────────────────────────────────┘  │
-└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│ Frameworks & drivers                                             │
+│  Spring Boot 4 · Spring MVC (Thymeleaf + REST/JSON)              │
+│  Jackson · Hibernate/JPA · PostgreSQL · RFC 9457 ProblemDetail   │
+│  config  (composition root: Clock, CurrentUserProvider, bootstrap)│
+│  ┌────────────────────────────────────────────────────────────┐  │
+│  │ Controller layer                                           │  │
+│  │ @Controller (Thymeleaf pages) @RestController (/api/v1)    │  │
+│  │  ┌──────────────────────────────────────────────────────┐  │  │
+│  │  │ Service layer                                        │  │  │
+│  │  │  ProjectService · TaskService · UserService          │  │  │
+│  │  │  ┌────────────────────────────────────────────────┐  │  │  │
+│  │  │  │ Repository layer                               │  │  │  │
+│  │  │  │  ProjectRepository · TaskRepository            │  │  │  │
+│  │  │  │  WorkflowStateRepository · UserRepository      │  │  │  │
+│  │  │  │  ┌──────────────────────────────────────────┐  │  │  │  │
+│  │  │  │  │ Model layer                              │  │  │  │  │
+│  │  │  │  │ Project · Task · User · WorkflowState   │  │  │  │  │
+│  │  │  │  │ Priority · TaskType · UserRole           │  │  │  │  │
+│  │  │  │  └──────────────────────────────────────────┘  │  │  │  │
+│  │  │  └────────────────────────────────────────────────┘  │  │  │
+│  │  └──────────────────────────────────────────────────────┘  │  │
+│  └────────────────────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ## Responsibilities
 
 | Layer | Package | Question it answers | Key types |
 | --- | --- | --- | --- |
-| Model | `com.example.kanban.model` | What is a project, what is a task, what is always true? | `Project`, `Task`, `Priority`, `WorkflowState` JPA entities |
-| Repository | `com.example.kanban.repository` | How is state stored? | `ProjectRepository`, `TaskRepository` Spring Data interfaces |
-| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `CurrentUserProvider` |
-| DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records and page form records |
-| Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api/v1`), exception handlers |
-| Config | `com.example.kanban.config` | How is everything assembled? | `AppConfig` (`Clock`, current-user bean), `LocalCurrentUserProvider`, `LocalUserBootstrap` |
-| Exception | `com.example.kanban.exception` | Which application failures are expected? | `ProjectNotFoundException`, `TaskNotFoundException` |
+| Model | `com.example.kanban.model` | What is a project, state, task, or user, and what is always true? | Entities `Project`, `WorkflowState`, `Task`, `User`; enums `Priority`, `TaskType`, `UserRole` |
+| Repository | `com.example.kanban.repository` | How is state stored and queried? | `ProjectRepository`, `TaskRepository`, `WorkflowStateRepository`, read-only `UserRepository` |
+| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `UserService`, `CurrentUserProvider`, `TextValidation`, `WorkflowStateDefaults` |
+| DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records, page form records, `UserSummaryResponse`, workflow state records |
+| Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api/v1`), scoped exception handlers |
+| Config | `com.example.kanban.config` | How is everything assembled? | `AppConfig` (`Clock`, `CurrentUserProvider`), `LocalUserProperties`, `LocalCurrentUserProvider`, `LocalUserBootstrap` |
+| Exception | `com.example.kanban.exception` | Which application failures are expected? | `ProjectNotFoundException`, `TaskNotFoundException`, `ProjectPrefixAlreadyUsedException`, `WorkflowStateNotFoundException`, `WorkflowStateInUseException` |
 
 Both controller styles call the same service layer. Neither knows the other exists. Services accept request
-DTOs and return response DTOs; entities never leave the service layer.
+DTOs and return response DTOs; entities never leave the service layer. `UserService` is a read-only directory
+(ADR-0021); there is no login, user creation, or account mutation in this phase.
 
 ## Dependency matrix
 
@@ -84,9 +91,10 @@ model → (nothing)
 | Config | allowed | allowed | allowed | allowed | allowed | allowed | — |
 
 Dependencies point inward. `config` may depend on everything because it is the composition root, and nothing
-depends on `config`.
+depends on `config`. Controllers never import JPA entities (`Project`, `Task`, `User`, `WorkflowState`) and
+`UserRepository` never exposes `password_hash`.
 
-## Package map (target)
+## Package map
 
 ```
 com.example.kanban
@@ -94,81 +102,129 @@ com.example.kanban
 ├── config           AppConfig (Clock + CurrentUserProvider), LocalUserProperties,
 │                    LocalCurrentUserProvider, LocalUserBootstrap
 ├── controller       ProjectPageController, BoardPageController,
-│                    ProjectController, TaskController, BoardController,
-│                    RestExceptionHandler, PageExceptionHandler
-├── dto              ProjectRequest, TaskRequest, MoveTaskRequest,
-│                    ProjectForm, TaskForm, MoveTaskForm,
-│                    CreateProjectRequest, UpdateProjectRequest,
+│                    ProjectController, TaskController, BoardController, UserController,
+│                    PageExceptionHandler, RestExceptionHandler
+├── dto              ProjectRequest, TaskRequest, MoveTaskRequest, WorkflowStateRequest,
+│                    ProjectForm, ProjectEditForm, TaskForm, MoveTaskForm,
+│                    CreateProjectRequest, UpdateProjectRequest, WorkflowStateInput,
 │                    CreateTaskRequest, UpdateTaskRequest,
-│                    ProjectResponse, TaskResponse, BoardResponse,
-│                    ProjectSummaryResponse, CreatedResponse
-├── exception        ProjectNotFoundException, TaskNotFoundException
-├── model            Project, Task, Priority, WorkflowState
-├── repository       ProjectRepository, TaskRepository, ProjectTaskCount
-└── service          ProjectService, TaskService, CurrentUserProvider
+│                    ProjectResponse, ProjectSummaryResponse, TaskResponse, BoardResponse,
+│                    BoardColumnResponse, WorkflowStateResponse, UserSummaryResponse,
+│                    CreatedResponse
+├── exception        ProjectNotFoundException, TaskNotFoundException,
+│                    ProjectPrefixAlreadyUsedException, WorkflowStateNotFoundException,
+│                    WorkflowStateInUseException
+├── model            Project, WorkflowState, Task, User entities;
+│                    Priority, TaskType, UserRole enums
+├── repository       ProjectRepository, TaskRepository, WorkflowStateRepository,
+│                    UserRepository, TaskRepository.ProjectTaskCount
+└── service          ProjectService, TaskService, UserService, CurrentUserProvider,
+                     TextValidation, WorkflowStateDefaults
 ```
 
 ## Request flows
 
-**List projects (page)**
+**List projects (page and API)**
 
 ```
-GET /projects
-  → ProjectPageController (@Controller)
+GET /projects  or  GET /api/v1/projects
+  → ProjectPageController / ProjectController
   → ProjectService.listProjects (read-only @Transactional)
   → ProjectRepository.findAllOrderedByName()
   → TaskRepository.countByProject()             (one grouped JPQL query)
-  → List<ProjectSummaryResponse> → projects model → projects.html → 200 text/html
+  → List<ProjectSummaryResponse> (includes projectPrefix, taskCount, updatedAt)
 ```
 
-**List projects (API)**
+**Create project (API; page mirrors via form POST)**
 
 ```
-GET /api/v1/projects
-  → ProjectController (@RestController)
-  → ProjectService.listProjects (read-only @Transactional)
-  → ProjectRepository.findAllOrderedByName()
-  → TaskRepository.countByProject()
-  → List<ProjectSummaryResponse> → ProjectSummaryResponse[] → 200 application/json
+POST /api/v1/projects
+  → ProjectController (@Valid CreateProjectRequest)
+  → ProjectService.createProject (write @Transactional)
+  → normalize/validate projectPrefix and name
+  → default workflow states unless request supplies an ordered list
+  → ProjectRepository.existsByProjectPrefix(prefix)  (else 409)
+  → Project(owner = CurrentUserProvider.currentUserId(), prefix, name, description)
+  → ProjectRepository.saveAndFlush(project)
+  → WorkflowStateRepository.saveAll(default/user states)
+  ← 201 Created, Location, CreatedResponse
 ```
 
-**Create task (page)**
+The prefix is required, unique, uppercase, 2–10 letters/digits starting with a letter, and immutable after
+creation. If `workflowStates` is omitted, the seven predefined states are created; if present, it must contain
+at least one non-blank name with no duplicate names case-insensitively.
+
+**Update project and workflow states**
 
 ```
-POST /projects/{p}/tasks
-  → BoardPageController (@Valid TaskForm + BindingResult)
+PUT /api/v1/projects/{p}  or  POST /projects/{p}
+  → ProjectService.updateProject (write @Transactional)
+  → findProject(p)                               (else 404)
+  → validate name; ignore any prefix (immutable)
+  → if workflowStates == null: leave states unchanged
+  → otherwise plan the complete ordered state list:
+      - entries with id must match a project-scoped existing state
+        (rename/reorder; duplicate id/name is 400; foreign id is 404)
+      - entries without id add states at their list position
+      - omitted existing states are removed only if no tasks reference them
+        (else WorkflowStateInUseException → 409)
+  → project.setName/setDescription/touch/save
+  → apply state deletes then temporary-name rename flush then saves,
+    normalizing positions to 0..n-1
+  ← ProjectResponse (with ordered workflowStates)
+```
+
+The page edit form is loaded from `GET /projects?edit={id}`, carries existing state ids alongside names, and
+renders duplicate-prefix and in-use-state failures as field errors rather than page-level errors.
+
+**Create task (page and API)**
+
+```
+POST /projects/{p}/tasks  or  POST /api/v1/projects/{p}/tasks
+  → BoardPageController / TaskController (@Valid form/request)
   → TaskService.createTask (write @Transactional)
-  → ProjectRepository.existsById(p)             (else 404 page)
-  → TaskRepository.nextPosition(p, BACKLOG)
-  → Task entity → TaskRepository.save(task)
-  ← 303 redirect to /projects/{p}/board
+  → ProjectRepository.findByIdForUpdate(p)       (PESSIMISTIC_WRITE lock; else 404)
+  → WorkflowStateRepository.findByProjectIdOrderByPositionAsc(p) first state
+  → validate title, storyPoints >= 0, assignee/tester user ids exist
+  → defaults: priority = MEDIUM when null, type = TASK when null
+  → reporter = CurrentUserProvider.currentUserId()
+  → TaskRepository.nextPosition(p, initialState.id)
+  → project.nextTicketNumber()                    (counter increment under lock)
+  → taskRepository.save(task)
+  ← redirect to the board / 201 Created, Location, CreatedResponse
 ```
 
-**Create task (API)**
+**Move task (page and API)**
 
 ```
-POST /api/v1/projects/{p}/tasks
-  → TaskController (@Valid CreateTaskRequest)
-  → TaskService.createTask (write @Transactional)
-  → ProjectRepository.existsById(p)             (else 404)
-  → TaskRepository.nextPosition(p, BACKLOG)
-  → Task entity → TaskRepository.save(task)
-  ← 201 Created, Location: /api/v1/projects/{p}/tasks/{t}, CreatedResponse
-```
-
-**Move task (API)**
-
-```
-PUT /api/v1/projects/{p}/tasks/{t}/state
-  → TaskController (@Valid MoveTaskRequest)
+PUT /api/v1/projects/{p}/tasks/{t}/state  or  POST /projects/{p}/tasks/{t}/state
+  → MoveTaskRequest / MoveTaskForm with target stateId
   → TaskService.moveTask (write @Transactional)
-  → TaskRepository.findByProjectIdAndId(p, t)   (else 404)
-  → no-op if state unchanged
-  → nextPosition(p, targetState) before task.setState/setPosition/setUpdatedAt
+  → TaskRepository.findByProjectIdAndId(p, t)    (else 404)
+  → no-op if task.stateId == target stateId
+  → WorkflowStateRepository.findByProjectIdAndId(p, target stateId)
+    (missing or other-project state → WorkflowStateNotFoundException → 404)
+  → nextPosition(p, targetStateId) before task.setStateId/setPosition/touch
     (a JPQL read auto-flushes, so changing state first would make the task count itself)
   → save
-  ← 200, TaskResponse
+  ← 200 TaskResponse / redirect to the board
 ```
+
+**Board read (page and API)**
+
+```
+GET /projects/{p}/board  or  GET /api/v1/projects/{p}/board
+  → TaskService.getBoard (read-only @Transactional)
+  → findProject(p)                               (else 404)
+  → WorkflowStateRepository.findByProjectIdOrderByPositionAsc(p)
+  → TaskRepository.findAllForProject(p)          (ordered by position)
+  → group tasks by stateId, preserving task position order within each column
+  → BoardResponse(projectId, projectPrefix, projectName,
+                  columns: List<BoardColumnResponse(stateId, stateName, position, tasks)>)
+```
+
+The board page also loads `UserService.listUsers()` for the assignee/tester pickers and exposes `users`,
+`userNames`, `priorities`, and `types` in addition to the board and task forms.
 
 **Delete project (either surface)**
 
@@ -177,66 +233,115 @@ DELETE /api/v1/projects/{p}   or   POST /projects/{p}/delete
   → ProjectService.deleteProject (single @Transactional method)
   → ProjectRepository.existsById(p)               (else 404)
   → TaskRepository.deleteByProjectId(p)
+  → WorkflowStateRepository.deleteByProjectId(p)
   → ProjectRepository.deleteById(p)
-  ← 204 No Content            or   303 redirect to /projects
+  ← 204 No Content            or   redirect to /projects
+```
+
+`ON DELETE RESTRICT` foreign keys are the final safety net for raw SQL deletes.
+
+**List users (API; page directory for pickers)**
+
+```
+GET /api/v1/users  or  UserService.listUsers()
+  → UserRepository.findAllOrderedByUsername()     (LOWER(username), username)
+  → List<UserSummaryResponse(id, username)>
 ```
 
 ## Invariants and rules
 
-Service-enforced:
+Service-enforced / schema-backed:
 
-1. Project name is non-null, trimmed, and non-empty (≤120).
-2. Task title is non-null, trimmed, and non-empty (≤150).
-3. A task always has exactly one project and one state.
-4. Priority is never null; `MEDIUM` is the default.
-5. Position is `>= 0`.
-6. `createdAt` and `updatedAt` are set by the entity (`Instant.now()` in the constructor, `touch()` on
-   mutation); services never read the wall clock.
-7. Moving to the same state is a no-op and does not change `updatedAt`.
-8. Services map entities to DTOs; entities never leave the service layer.
+1. Project name is non-null, trimmed, non-empty, and at most 120 characters; names may repeat.
+2. Project prefix is required on create, trimmed/normalized uppercase, 2–10 characters matching
+   `^[A-Z][A-Z0-9]{1,9}$`, unique across projects, and immutable after creation.
+3. Every project has at least one workflow state; default states are `Backlog`, `To Do`, `In Progress`,
+   `Review`, `Verification`, `Blocked`, `Done` in that order.
+4. Workflow state names are trimmed, non-empty, at most 80 characters, unique per project
+   case-insensitively; positions are normalized to `0..n-1`; a state with tasks cannot be removed (409).
+5. Task title is non-null, trimmed, non-empty, and at most 150 characters.
+6. A task always has exactly one project and one state from that project; a task or state from another project
+   is reported as missing (404).
+7. `priority` is never null; new tasks default to `MEDIUM`; `type` is never null and new tasks default to
+   `TASK`; both are stored as enum names and `priority` never affects ordering/filtering.
+8. `position >= 0`; creating or moving a task appends to the end of the destination `(project, state)` column;
+   moving to the same state is a no-op and does not change `updatedAt`.
+9. Ticket numbers start at 1 per project, are unique within the project, and are immutable. Creation locks the
+   project row (`PESSIMISTIC_WRITE`) and increments `ticket_counter`; the derived key is
+   `projectPrefix + "-" + ticketNumber`.
+10. `storyPoints` is optional, zero or more when present, and cleared when null on update. `assigneeId` and
+    `testerId` are optional, must reference existing user rows, and are cleared when null on update.
+11. `reporterId` is required, resolved from `CurrentUserProvider` on create, and never accepted from a request
+    DTO or changed by update.
+12. `createdAt` and `updatedAt` are set by the entity (`Instant.now()` in constructors, `touch()` on
+    mutation); services never read the wall clock. `Project.nextTicketNumber()` owns the counter increment.
+13. Services map entities to DTOs; entities never leave the service layer.
 
 Application-enforced:
 
-9. Cross-project task access is reported as missing (404).
-10. New/moved tasks append to the end of the destination column. A move reads the destination position before
-    it changes the task's state, because Hibernate flushes pending changes before a JPQL query.
-11. Positions are scoped per `(project, state)`.
-12. Project deletion removes its tasks first, then the project, in one `@Transactional` method.
-13. Board columns are ordered by enum; cards by `position`.
-14. Priority never affects ordering.
-15. No `@Autowired` in `src/main`; constructor injection only (ADR-0013).
+14. Task operations take a `projectId` and use scoped repository methods only; there is no unscoped task or
+    workflow-state lookup available to services. Cross-project task access and state ids are 404.
+15. Project deletion removes tasks, then workflow states, then the project in one `@Transactional` method.
+16. Board columns are ordered by `workflow_states.position`; cards are ordered by `tasks.position` within a
+    column. Priority never participates in ordering.
+17. No `@Autowired` in `src/main`; constructor injection only (ADR-0013).
+18. A `Project` row is locked for task creation ticket allocation; the `(project_id, ticket_number)` unique
+    constraint is the safety net. Project and workflow-state writes and reads stay inside service transactions.
+19. User ids are global (not project-scoped); a missing user id is a validation failure (400), not an ignored
+    value. `UserSummaryResponse(id, username)` is the only user shape crossing HTTP; credentials never appear
+    in controllers, DTOs, page models, or JSON.
 
 Controller-enforced:
 
-16. Page mutations use POST-redirect-GET; no business rules in templates.
-17. Every task route includes the project id; no task-only URL.
-18. Form validation re-renders the page with field errors and preserved input.
-19. `th:text` only for user content; `th:utext` is forbidden.
-20. Controllers never import JPA entities; they work with DTOs.
-21. Errors render `error/400` or `error/404`, never JSON on a page route.
-22. Both advices are scoped with `assignableTypes`, because page and REST controllers share `controller`, and
+20. Page mutations use POST-redirect-GET; no business rules in templates.
+21. Every task route includes the project id; no task-only URL. The page move form submits `stateId`; the API
+    move payload carries `stateId`.
+22. Form validation re-renders the page with field errors and preserved input; project create maps duplicate
+    prefixes and project update maps invalid state lists and in-use-state removal to field errors. Board page
+    exceptions for missing workflow states map to 404 and invalid input to 400.
+23. `th:text` only for user content; `th:utext` is forbidden.
+24. Controllers never import JPA entities; they work with DTOs. The board page uses `UserService` for the
+    read-only picker directory and `TaskType`/`Priority` enums for selects.
+25. Errors render `error/400` or `error/404` on page routes, never JSON. `PageExceptionHandler` maps
+    `ProjectNotFoundException`, `TaskNotFoundException`, `WorkflowStateNotFoundException` to 404 and
+    `BindException`, `MethodArgumentTypeMismatchException`, `IllegalArgumentException` to 400.
+26. Both advices are scoped with `assignableTypes`, because page and REST controllers share `controller`, and
     both are ordered first so Boot's general `ProblemDetailsExceptionHandler` cannot take their failures.
+    The REST advice covers `ProjectController`, `TaskController`, `BoardController`, and `UserController`.
 
 REST-enforced:
 
-23. Resource-oriented paths under `/api/v1`; no verbs in URLs.
-24. Create returns `201` + `Location`; delete returns `204`; updates return `200`.
-25. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`.
-26. JSON only; no cookies, CSRF, or CORS in the MVP.
-27. The scoped REST advice is ordered first so its handlers win over Boot's general `ProblemDetailsExceptionHandler`;
-    framework failures it does not declare (415, non-UUID path segment, unmapped path) fall through to Boot and
-    still use `application/problem+json`.
+27. Resource-oriented paths under `/api/v1`; no verbs in URLs. `GET /api/v1/users` is a read-only directory.
+28. Create returns `201` + `Location`; delete returns `204`; updates/reads return `200`.
+29. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`. `RestExceptionHandler` maps missing
+    project/task/state to 404 (`https://kanban.example/errors/not-found`), duplicate prefix and in-use state to
+    409 (`.../conflict`), validation/illegal-argument failures to 400 (`.../validation`), field validation
+    errors with an `errors` array, and unreadable bodies to 400 (`.../malformed-request`).
+30. Framework failures the REST advice does not declare (415, non-UUID path segment, unmapped path) fall
+    through to Boot and still use `application/problem+json`.
+31. JSON only; no cookies, CSRF, or CORS in the MVP. Before the first release, breaking changes evolve
+    `/api/v1` in place (ADR-0022); from the first release onward, additive changes stay in `v1` and breaking
+    changes add `/api/v2` (ADR-0018).
+32. Enums are serialized by name (`MEDIUM`, `URGENT`, `TASK`, `SUB_TASK`); workflow states are exposed by
+    `stateId`/`stateName`, not an enum. Timestamps are ISO-8601 UTC `Instant` values. Projects are ordered by
+    `LOWER(name), name`; tasks by `position`; users by `LOWER(username), username`; workflow states by
+    `position`.
 
-Ownership (schema-enforced, V3):
+Ownership and user references (schema-enforced, V2/V3/V7):
 
 - Every project has exactly one owner: `projects.owner_id` is `NOT NULL` and references `users(id)`.
-- A user may own zero or many projects; deleting a user with projects is blocked by `ON DELETE RESTRICT`.
-- Tasks inherit ownership through their project and have no `owner_id`.
+  A user may own zero or many projects; deleting a referenced user is blocked by `ON DELETE RESTRICT`.
+- Tasks inherit project ownership through their project and have no `owner_id`.
+- `users` is mapped by read-only `model.User`; `UserRepository` exposes lookups only (`findById`,
+  `existsById`, `findAllOrderedByUsername`) and never save/delete. `password_hash` has no accessor and stays
+  out of every DTO.
+- Owner and reporter resolution use `service.CurrentUserProvider`. Until Spring Security, the configured
+  `config.LocalCurrentUserProvider` supplies one local user, seeded by `LocalUserBootstrap` (ADR-0016).
+  Request DTOs never carry an owner id or reporter id.
 - Owner-scoped queries and cross-owner 404 behavior are deferred to the security phase (ADR-0015); the MVP
-  still lists all projects until then.
-- The service resolves the owner through `service.CurrentUserProvider`. Until Spring Security, the configured
-  `config.LocalCurrentUserProvider` supplies one local user, seeded by `LocalUserBootstrap` (ADR-0016). Request
-  DTOs never carry an owner id.
+  still lists all projects.
+- `assignee_id`, `reporter_id`, and `tester_id` are ticket relationships (ADR-0021), not account roles. A
+  ticket may have an assignee or tester cleared on update; the reporter stays fixed after creation.
 
 ## Cross-cutting concerns
 
@@ -245,20 +350,25 @@ Ownership (schema-enforced, V3):
 | Layering | Packages with inward dependencies | 0012 |
 | Transactions | `@Transactional` on service mutations and multi-read queries; single reads rely on Spring Data | 0012 |
 | Time | Entity-owned timestamps: constructors use `Instant.now()`, `touch()` refreshes `updatedAt`; `Clock` only for non-entity time | 0017 |
-| IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)` | 0017 |
+| IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)` | 0017, 0020 |
+| Ticket keys | Unique immutable `projectPrefix` + locked project `ticket_counter` + immutable project-local `ticketNumber`; derived key `PREFIX-N`; unique constraint safety net | 0020 |
 | Dependency injection | Constructor injection; no `@Autowired` in `src/main` | 0013 |
-| Schema | Flyway migrations; Hibernate `validate` | 0004 (historical), 0012 |
-| Project/board model | Project entity; board is a projection | 0007 |
-| Task scoping | Project-scoped repository methods; 404 on mismatch | 0007 |
-| Priority | String-persisted enum; display only | 0008 |
-| Project deletion | Explicit cascade in one `@Transactional` method; FK `RESTRICT` | 0009 |
+| Schema | Flyway migrations V1–V7; Hibernate `validate`; never edit applied migrations | 0004 (historical), 0012 |
+| Project/board model | Project entity; one implicit board; board is a projection; no board table | 0007 |
+| Workflow states | Per-project `workflow_states` rows ordered by `position`; tasks reference `stateId`; default seven states; at least one state; in-use removal is 409; names unique per project case-insensitively | 0019 |
+| Task scoping | Project-scoped task and state repository methods; cross-project access is 404 | 0007, 0019 |
+| Priority | String-persisted enum; display only; default `MEDIUM`; no ordering/filtering | 0008 |
+| Ticket metadata | `TaskType` enum default `TASK`; optional non-negative `storyPoints`; optional assignee/tester; immutable reporter | 0021 |
+| User directory | Read-only `User` entity/repository/service and `GET /api/v1/users`; only `id` and `username` leave HTTP; no login/user CRUD | 0014, 0021 |
+| Project deletion | Explicit cascade tasks → workflow states → project in one `@Transactional` method; FKs `RESTRICT` | 0009, 0019 |
 | Delivery | Thymeleaf pages plus `/api/v1` JSON over one service layer | 0011 |
 | Pages | `@Controller` + POST-redirect-GET + scoped advice | 0011, 0012 |
 | REST contract | `@RestController`, `/api/v1`, status codes, `Location` | 0010, 0011 |
-| Errors | page advice → error views; REST advice → `ProblemDetail` | 0011, 0012 |
-| Users schema | `users` table in V2; `projects.owner_id` in V3; no security wiring or owner scoping yet | 0014, 0015 |
-| Current user | `CurrentUserProvider` port; config-backed local user until Spring Security | 0016 |
-| Boundary enforcement | `scripts/verify-architecture.sh` | 0012 |
+| Pre-release API evolution | Breaking changes evolve `/api/v1` in place before first release; strict `v2` rule afterward; `409 Conflict` documented | 0022 |
+| Errors | page advice → error views; REST advice → `ProblemDetail` (`400`/`404`/`409`; framework `415` fall-through) | 0011, 0012, 0022 |
+| Users schema | `users` table in V2; `projects.owner_id` in V3; read-only user entity/references added V7; no security wiring or owner scoping yet | 0014, 0015, 0021 |
+| Current user | `CurrentUserProvider` port; config-backed local user until Spring Security; supplies owner and reporter | 0016, 0021 |
+| Boundary enforcement | `scripts/verify-architecture.sh`; credentials never in controller/dto | 0012, 0021 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
 
 ## Decisions
@@ -282,7 +392,7 @@ Ownership (schema-enforced, V3):
 | [0015](ADR-0015-project-ownership.md) | Projects belong to a user | accepted |
 | [0016](ADR-0016-single-local-user.md) | One local user until Spring Security | accepted |
 | [0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) | Hibernate-generated ids and entity-owned timestamps | accepted |
-| [0018](ADR-0018-api-url-versioning.md) | Version the JSON API in the URL | superseded by 0022 (pre-release only) |
+| [0018](ADR-0018-api-url-versioning.md) | Version the JSON API in the URL | superseded pre-release by 0022 (strict rule returns after first release) |
 | [0019](ADR-0019-per-project-workflow-states.md) | Per-project workflow states | accepted |
 | [0020](ADR-0020-human-readable-ticket-keys.md) | Human-readable ticket keys and per-project numbering | accepted |
 | [0021](ADR-0021-read-only-user-references.md) | Read-only user references for assignee, reporter, and tester | accepted |
@@ -292,8 +402,10 @@ Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
-pagination, CORS, Spring Security and multi-user authorization (ownership is already recorded
-by `projects.owner_id`), a SPA or mobile client over the same API, multiple boards per project,
-drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications,
-archiving. Each needs an ADR and must not bend the dependency rule. The API is already versioned in the URL
+pagination, CORS, Spring Security and multi-user authorization (ownership is already recorded by
+`projects.owner_id`), user management, changing/aliasing a project's ticket prefix, per-state categories or
+WIP limits, task reordering beyond append-to-end, a SPA or mobile client over the same API, multiple boards per
+project, drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications,
+archiving. A state-removal workflow that reassigns tasks instead of blocking in-use removal also needs its own
+decision. Each needs an ADR and must not bend the dependency rule. The API is already versioned in the URL
 (`/api/v1`, ADR-0018) and may evolve in place until the first release (ADR-0022).

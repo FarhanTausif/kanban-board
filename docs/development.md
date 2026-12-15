@@ -17,7 +17,7 @@
 | `KANBAN_DB_PASSWORD` | **yes** | — | Application DB password; no default in YAML |
 | `KANBAN_DB_NAME` | no | `kanban_db` | Main database |
 | `KANBAN_TEST_DB_NAME` | no | `kanban_test` | Test database |
-| `KANBAN_LOCAL_USER_ID` | no | `00000000-0000-0000-0000-000000000001` | Owner id used by the MVP until Spring Security (ADR-0016) |
+| `KANBAN_LOCAL_USER_ID` | no | `00000000-0000-0000-0000-000000000001` | Owner/reporter id used by the MVP until Spring Security (ADR-0016) |
 | `KANBAN_LOCAL_USER_USERNAME` | no | `local-user` | Username of the seeded local user |
 | `KANBAN_LOCAL_USER_ENABLED` | no | `true` | Set `false` to stop seeding the local user; tests always disable it |
 | `PGSUPERUSER` / `PGPASSWORD` | only for `dev-db.sh` | — | Admin credentials used to create role/databases (`PGSUPERPASSWORD` also accepted) |
@@ -31,8 +31,8 @@ Never commit `.env` or real credentials. `.env` is ignored by git.
 
 ## Database
 
-The current machine already has `kanban_db`, `kanban_test`, the `kanban_user` role, and a Flyway history table
-with `V1`, `V2`, and `V3` applied. To make the setup reproducible on a new machine:
+The current machine has `kanban_db`, `kanban_test`, and the `kanban_user` role; Flyway applies the migrations
+through `V7` on startup and in tests. To make the setup reproducible on a new machine:
 
 ```bash
 ./scripts/dev-db.sh
@@ -54,6 +54,18 @@ sudo -u postgres createdb -O kanban_user kanban_test
 
 Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`.
 
+Current schema history (`V1`–`V7`):
+
+| Migration | Purpose |
+| --- | --- |
+| `V1__create_projects_and_tasks.sql` | Creates legacy `projects` and `tasks` (initial FK/checks and global state column) |
+| `V2__create_users.sql` | Creates `users` with unique username, role check, and encoded password groundwork (ADR-0014) |
+| `V3__add_project_owner.sql` | Adds required `projects.owner_id` FK to `users` and owner index (ADR-0015) |
+| `V4__add_project_prefix_and_ticket_numbers.sql` | Adds unique immutable project prefixes, ticket counters, and per-project ticket numbers (ADR-0020) |
+| `V5__add_workflow_states_and_task_state_id.sql` | Creates per-project `workflow_states`, seeds seven defaults, adds `tasks.state_id` FK/index (ADR-0019) |
+| `V6__drop_legacy_task_state.sql` | Drops the legacy global `tasks.state` column and its check constraint (ADR-0019) |
+| `V7__add_ticket_metadata.sql` | Adds `type`, `story_points`, `assignee_id`, `reporter_id`, `tester_id`, backfills reporter from project owner, adds checks/FKs/indexes (ADR-0021) |
+
 ## Run
 
 ```bash
@@ -64,13 +76,27 @@ Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`
 - Project board: `http://localhost:8080/projects/{projectId}/board`.
 - API base: <http://localhost:8080/api/v1/projects>.
 - Board JSON: `http://localhost:8080/api/v1/projects/{projectId}/board`.
+- User directory: <http://localhost:8080/api/v1/users> (read-only `id`/`username`).
 - Config: `src/main/resources/application.yaml`.
-- Hikari connects to `kanban_db`; Flyway applies `V1` (`projects` + `tasks`), `V2` (`users`), and `V3`
-  (`projects.owner_id`) on startup.
+- Hikari connects to `kanban_db`; Flyway applies `V1`–`V7` on startup.
 - `LocalUserBootstrap` seeds the configured local user (`kanban.local-user.id`) before the first project is
-  created, so `projects.owner_id` is always satisfied. The bootstrap is idempotent and disabled in the test
-  profile; there is no seed migration. See ADR-0016.
+  created, so `projects.owner_id` and `tasks.reporter_id` are always satisfied. The bootstrap is idempotent and
+  disabled in the test profile; there is no seed migration. See ADR-0016.
 - Architecture: `docs/architecture/README.md`; schema diagram: `docs/architecture/ERD.md`.
+
+Key behavior to know when trying the app:
+
+- New projects require a unique uppercase-normalizable prefix (2–10 letters/digits starting with a letter) and
+  start with the seven default workflow states unless the request supplies an ordered state list. The prefix is
+  immutable and appears in every ticket key (`PREFIX-N`).
+- Project edit can rename/reorder existing states, add states, and remove task-free states. A state that still
+  contains tasks cannot be removed (`409` on the API, field error on the page).
+- Board columns are ordered by workflow-state `position`; cards are ordered by `position` within each column.
+  Moving a task sends the destination `stateId`, not a fixed enum name.
+- Task types are `EPIC`, `STORY`, `TASK`, `BUG`, `ENHANCEMENT`, `SUB_TASK` (default `TASK`); priorities are
+  `LOW`, `MEDIUM`, `HIGH`, `URGENT` (default `MEDIUM`). Story points are optional and non-negative.
+- Assignee and tester are optional user ids from the read-only user directory. The reporter is resolved from the
+  configured local user on creation and cannot be changed through request bodies. There is no login or user CRUD.
 
 ## Manual smoke test
 
@@ -78,14 +104,19 @@ Both surfaces work now. With the app running:
 
 ### Pages
 
-1. Open `/projects`, create a project with a name and optional description.
-2. Open its board; create tasks with different priorities.
-3. Move a task through all four states and confirm it appends to the target column.
-4. Submit an empty task title; confirm the form re-renders with the field error and the values preserved.
-5. Open a second project and confirm its board is independent.
-6. Edit and delete a task.
-7. Delete the first project; confirm the task count in the dialog and that `/projects` no longer lists it.
-8. Open a task URL with the wrong project id; expect the 404 page.
+1. Open `/projects`, create a project with a unique prefix, name, optional description, and the default or
+   customized workflow states (reorder/add/remove rows in the state builder).
+2. Open its board; create tasks with different types, priorities, optional story points, and optional
+   assignee/tester. Confirm the ticket key appears as `PREFIX-1`, `PREFIX-2`, ...
+3. Move a task between the project's configured columns and confirm it appends to the target column.
+4. Submit an empty task title; confirm the form re-renders with the field error and values preserved. Try a
+   negative story point value and confirm the field error.
+5. Open a second project and confirm its board, workflow columns, and ticket numbering are independent.
+6. Edit the project: rename/reorder/add a state, attempt to remove a state that contains tasks (expect a field
+   error), then remove an empty state successfully.
+7. Edit and delete a task.
+8. Delete the first project; confirm the task count in the dialog and that `/projects` no longer lists it.
+9. Open a task URL with the wrong project id; expect the 404 page.
 
 ### API
 
@@ -95,52 +126,68 @@ BASE=http://localhost:8080/api/v1
 # 1. Empty project list -> 200 []
 curl -i "$BASE/projects"
 
-# 2. Create a project -> 201 + Location
+# 2. User directory (read-only ids/usernames) -> 200 []
+curl -s "$BASE/users"
+
+# 3. Create a project -> 201 + Location
 curl -i -X POST "$BASE/projects" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Demo","description":"First board"}'
+  -d '{"projectPrefix":"DEMO","name":"Demo","description":"First board","workflowStates":["Backlog","In Progress","Done"]}'
 
 PROJECT_ID=<id from the response>
 
-# 3. Create tasks with different priorities -> 201 + Location
+# 4. Read the project (workflow state ids) and board -> 200
+curl -s "$BASE/projects/$PROJECT_ID"
+curl -s "$BASE/projects/$PROJECT_ID/board"
+
+STATE_ID=<the stateId of the target board column from the board response>
+
+# 5. Create a task -> 201 + Location
 curl -i -X POST "$BASE/projects/$PROJECT_ID/tasks" \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Write the API","priority":"HIGH"}'
+  -d '{"title":"Write the API","priority":"HIGH","type":"STORY","storyPoints":3}'
 
 TASK_ID=<id from the response>
 
-# 4. Read the board and the task list -> 200
+# 6. Read the board and the task list -> 200
 curl -s "$BASE/projects/$PROJECT_ID/board"
 curl -s "$BASE/projects/$PROJECT_ID/tasks"
 
-# 5. Move the task -> 200 with the updated task
+# 7. Move the task -> 200 with the updated task
 curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID/state" \
   -H 'Content-Type: application/json' \
-  -d '{"state":"IN_PROGRESS"}'
+  -d "{\"stateId\":\"$STATE_ID\"}"
 
-# 6. Update title/description/priority -> 200
+# 8. Update title/description/priority/type/story points -> 200
 curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID" \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Write the REST API","description":"Done","priority":"URGENT"}'
+  -d '{"title":"Write the REST API","description":"Done","priority":"URGENT","type":"BUG","storyPoints":5}'
 
-# 7. Second project: its board and task list are independent
+# 9. Second project: its board, states, and ticket numbers are independent
 curl -i -X POST "$BASE/projects" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Second"}'
+  -d '{"projectPrefix":"SECOND","name":"Second"}'
 
-# 8. Cross-project task id -> 404
+# 10. Cross-project task id -> 404
 curl -i "$BASE/projects/<other-project-id>/tasks/$TASK_ID"
 
-# 9. Invalid body -> 400 application/problem+json
+# 11. Duplicate prefix -> 409; invalid body -> 400 application/problem+json
+curl -i -X POST "$BASE/projects" \
+  -H 'Content-Type: application/json' \
+  -d '{"projectPrefix":"DEMO","name":"Duplicate"}'
 curl -i -X POST "$BASE/projects" \
   -H 'Content-Type: application/json' \
   -d '{"name":"   "}'
 
-# 10. Delete the task, then the project -> 204, then GET -> 404
+# 12. Delete the task, then the project -> 204, then GET -> 404
 curl -i -X DELETE "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID"
 curl -i -X DELETE "$BASE/projects/$PROJECT_ID"
 curl -i "$BASE/projects/$PROJECT_ID"
 ```
+
+The move request (`PUT .../state`) replaces the task's state sub-resource with the target workflow state's
+project-scoped `stateId`; moving to the task's current state is a no-op. Request DTOs never accept `ownerId` or
+`reporterId`.
 
 ## Test
 
@@ -170,13 +217,13 @@ src/main/java/com/example/kanban
 ├── config                       # Clock + CurrentUserProvider wiring, local user bootstrap
 ├── controller                   # @Controller pages + @RestController /api/v1 + advices
 ├── dto                          # request/response records and page forms
-├── exception                    # ProjectNotFoundException, TaskNotFoundException
-├── model                        # Project, Task, Priority, WorkflowState
-├── repository                   # Spring Data repositories + JPQL
-└── service                      # ProjectService, TaskService
+├── exception                    # five application exceptions
+├── model                        # Project, WorkflowState, Task, User; Priority, TaskType, UserRole
+├── repository                   # Project/Task/WorkflowState repositories, read-only UserRepository
+└── service                      # ProjectService, TaskService, UserService, CurrentUserProvider
 src/main/resources
 ├── application.yaml
-├── db/migration                 # Flyway (V1: projects + tasks, V2: users, V3: ownership)
+├── db/migration                 # Flyway V1–V7
 ├── static                       # css, js, vendored Bootstrap
 └── templates                    # projects.html, board.html, fragments, error
 src/test/java/com/example/kanban
@@ -194,18 +241,22 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | `Connection refused` on 5432 | PostgreSQL not running | `pg_isready`; start the service |
 | `password authentication failed for user "postgres"` in `dev-db.sh` | The superuser uses peer auth, not a password | `sudo -u postgres psql -c "CREATE DATABASE kanban_test OWNER kanban_user;"` |
 | Tests fail connecting to `kanban_test` | Test database missing | `sudo -u postgres createdb -O kanban_user kanban_test` |
-| `Schema-validation: missing table "tasks"` | Entity added before V1, or the migration never ran | Check `flyway_schema_history`; do not add entities before the migration |
-| Flyway checksum mismatch | An applied migration was edited | Revert it; add `V4__...` instead |
+| `Schema-validation: missing table "tasks"` | Entity added before the migration ran | Check `flyway_schema_history`; apply migrations before mapping the entity |
+| Flyway checksum mismatch | An applied migration was edited | Revert it; add a new `V8__...` file |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
-| `users` table exists but nothing can log in | Expected: V2 is security groundwork only | Do not add Spring Security without a superseding ADR (ADR-0014) |
-| Project insert fails with `owner_id` null or FK violation | The local user is missing and the bootstrap is disabled | Enable `kanban.local-user.enabled` or insert the configured user; `owner_id` references `users(id)` (ADR-0015, ADR-0016) |
+| `users` table exists but nothing can log in | Expected: V2/V7 are read-only directory groundwork | Do not add Spring Security or user CRUD without a superseding ADR (ADR-0014, ADR-0021) |
+| Project insert fails with `owner_id` or task insert with `reporter_id` FK violation | The local user is missing and the bootstrap is disabled | Enable `kanban.local-user.enabled` or insert the configured user; references use `users(id)` (ADR-0015, ADR-0016, ADR-0021) |
 | Local user is not created on startup | `kanban.local-user.enabled: false` or the username is taken by another id | Check the property and `users` rows; the bootstrap uses `ON CONFLICT DO NOTHING` |
-| Project delete fails with an FK violation | Tasks were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
-| Tasks leak into another project | Unscoped task query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
+| `409 Conflict` on project create | Project prefix already used | Choose another 2–10 character prefix (letters/digits, starting with a letter) |
+| `409 Conflict` on project update | Tried to remove a workflow state that still contains tasks | Move or delete those tasks first |
+| `400` on move request | Missing/invalid `stateId` UUID, or state id belongs to another project (404) | Send a `stateId` from the project's board/`ProjectResponse` |
+| `400` on `priority`, `type`, or `state` | Value is not an accepted enum name / legacy field used | Use `LOW/MEDIUM/HIGH/URGENT`, `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK`, or `stateId`; workflow states are row data, not enum names |
+| Project delete fails with an FK violation | Tasks or workflow states were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
+| Tasks leak into another project | Unscoped task/state query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
+| Ticket numbers collide under concurrent creates | Project row not locked for allocation | Create task uses `ProjectRepository.findByIdForUpdate`; unique `(project_id, ticket_number)` is the safety net |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
-| `400` on `state` or `priority` | Value is not an enum name | Use `BACKLOG/IN_PROGRESS/REVIEW/DONE` or `LOW/MEDIUM/HIGH/URGENT` |
 | Response is HTML or a redirect on `/api/v1` | A page controller is mapped under `/api/v1`, or a view name is returned | Keep `@RestController` classes on `/api/v1`; no `ModelAndView` |
-| API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Scope `@RestControllerAdvice` with `assignableTypes` and map every application exception |
+| API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Scope `@RestControllerAdvice` with `assignableTypes` (including `UserController`) and map every application exception |
 | Browser shows a JSON error for a page | `@RestControllerAdvice` is unscoped and captured a page controller | Scope it with `assignableTypes`; render `error/400`/`error/404` from the page advice |
 | `@Autowired` appears in a service | Field/setter injection habit | Use constructor injection with `final` fields; the architecture guard fails otherwise |
 | `TemplateInputException` / template not found | View name and file disagree, or `templates/` is missing | View name is the path under `templates/` without `.html` |
