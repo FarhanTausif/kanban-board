@@ -7,8 +7,9 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 
 /**
- * The seven ordered columns every new project starts with (ADR-0019). Existing projects are back-filled by
- * {@code V5}; new projects receive these rows from {@code ProjectService}.
+ * The seven ordered columns every new project starts with unless the create request supplies explicit
+ * states (ADR-0019). Existing projects are back-filled by {@code V5}; new projects receive these rows from
+ * {@code ProjectService}.
  */
 final class WorkflowStateDefaults {
 
@@ -19,8 +20,12 @@ final class WorkflowStateDefaults {
     }
 
     static List<WorkflowState> forProject(UUID projectId) {
-        return IntStream.range(0, NAMES.size())
-                .mapToObj(position -> new WorkflowState(projectId, NAMES.get(position), position))
+        return forProject(projectId, NAMES);
+    }
+
+    static List<WorkflowState> forProject(UUID projectId, List<String> names) {
+        return IntStream.range(0, names.size())
+                .mapToObj(position -> new WorkflowState(projectId, names.get(position), position))
                 .toList();
     }
 }

@@ -18,6 +18,8 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
 
     Optional<Task> findByProjectIdAndId(UUID projectId, UUID id);
 
+    boolean existsByProjectIdAndStateId(UUID projectId, UUID stateId);
+
     @Query("""
            SELECT t FROM Task t
            WHERE t.projectId = :projectId
