@@ -9,6 +9,7 @@ import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.model.Project;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.repository.WorkflowStateRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,12 +23,15 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
+    private final WorkflowStateRepository workflowStateRepository;
     private final CurrentUserProvider currentUserProvider;
 
     public ProjectService(ProjectRepository projectRepository, TaskRepository taskRepository,
+                          WorkflowStateRepository workflowStateRepository,
                           CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
+        this.workflowStateRepository = workflowStateRepository;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -42,7 +46,8 @@ public class ProjectService {
                 projectPrefix,
                 TextValidation.requireNonBlank(request.name(), "name"),
                 request.description());
-        Project saved = projectRepository.save(project);
+        Project saved = projectRepository.saveAndFlush(project);
+        workflowStateRepository.saveAll(WorkflowStateDefaults.forProject(saved.getId()));
         return new CreatedResponse(saved.getId());
     }
 
@@ -66,6 +71,7 @@ public class ProjectService {
             throw new ProjectNotFoundException(projectId);
         }
         taskRepository.deleteByProjectId(projectId);
+        workflowStateRepository.deleteByProjectId(projectId);
         projectRepository.deleteById(projectId);
     }
 

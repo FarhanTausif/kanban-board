@@ -17,6 +17,9 @@ import java.util.UUID;
  * A task belongs to exactly one project and one workflow state. The project id is stored as a UUID column
  * rather than a JPA association, so a task can never be loaded outside its project. {@code ticketNumber} is
  * unique within the project and immutable; the display key is derived from the project prefix (ADR-0020).
+ *
+ * <p>During the V5 expand phase the task dual-writes the legacy {@code state} enum and the new
+ * {@code stateId} reference to {@code workflow_states}; V6 drops the legacy column (ADR-0019).
  */
 @Entity
 @Table(name = "tasks")
@@ -43,6 +46,9 @@ public class Task {
     @Column(name = "state", nullable = false, length = 30)
     private WorkflowState state;
 
+    @Column(name = "state_id", nullable = false, columnDefinition = "uuid")
+    private UUID stateId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "priority", nullable = false, length = 20)
     private Priority priority;
@@ -60,12 +66,13 @@ public class Task {
     }
 
     private Task(UUID projectId, long ticketNumber, String title, String description, WorkflowState state,
-                 Priority priority, int position) {
+                 UUID stateId, Priority priority, int position) {
         this.projectId = projectId;
         this.ticketNumber = ticketNumber;
         this.title = title;
         this.description = description;
         this.state = state;
+        this.stateId = stateId;
         this.priority = priority;
         this.position = position;
         this.createdAt = Instant.now();
@@ -83,6 +90,7 @@ public class Task {
         private String title;
         private String description;
         private WorkflowState state;
+        private UUID stateId;
         private Priority priority;
         private Integer position;
 
@@ -114,6 +122,11 @@ public class Task {
             return this;
         }
 
+        public Builder stateId(UUID stateId) {
+            this.stateId = stateId;
+            return this;
+        }
+
         public Builder priority(Priority priority) {
             this.priority = priority;
             return this;
@@ -131,6 +144,7 @@ public class Task {
                     Objects.requireNonNull(title, "title"),
                     description,
                     Objects.requireNonNull(state, "state"),
+                    Objects.requireNonNull(stateId, "stateId"),
                     Objects.requireNonNull(priority, "priority"),
                     Objects.requireNonNull(position, "position"));
         }
@@ -170,6 +184,14 @@ public class Task {
 
     public void setState(WorkflowState state) {
         this.state = state;
+    }
+
+    public UUID getStateId() {
+        return stateId;
+    }
+
+    public void setStateId(UUID stateId) {
+        this.stateId = stateId;
     }
 
     public Priority getPriority() {

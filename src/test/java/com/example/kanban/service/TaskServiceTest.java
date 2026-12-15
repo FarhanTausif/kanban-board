@@ -11,8 +11,10 @@ import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.WorkflowState;
+import com.example.kanban.model.WorkflowStateDefinition;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.repository.WorkflowStateRepository;
 import com.example.kanban.support.TestEntities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,10 @@ class TaskServiceTest {
     private static final UUID OWNER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID TASK_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID BACKLOG_STATE_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID IN_PROGRESS_STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final UUID REVIEW_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
+    private static final UUID DONE_STATE_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
     private static final Instant CREATED_AT = Instant.parse("2026-01-01T09:00:00Z");
 
     @Mock
@@ -49,11 +55,14 @@ class TaskServiceTest {
     @Mock
     private TaskRepository taskRepository;
 
+    @Mock
+    private WorkflowStateRepository workflowStateRepository;
+
     private TaskService taskService;
 
     @BeforeEach
     void setUp() {
-        taskService = new TaskService(projectRepository, taskRepository);
+        taskService = new TaskService(projectRepository, taskRepository, workflowStateRepository);
         lenient().when(taskRepository.save(any(Task.class)))
                 .thenAnswer(invocation -> TestEntities.withId(invocation.getArgument(0), TASK_ID));
     }
@@ -62,6 +71,7 @@ class TaskServiceTest {
     void createTaskAppendsToBacklogAllocatesATicketAndDefaultsPriorityToMedium() {
         Project project = project();
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+        stubState(WorkflowState.BACKLOG);
         when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(4);
 
         Instant before = Instant.now();
@@ -80,6 +90,7 @@ class TaskServiceTest {
         assertThat(task.getTitle()).isEqualTo("Write tests");
         assertThat(task.getDescription()).isEqualTo("Description");
         assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
+        assertThat(task.getStateId()).isEqualTo(BACKLOG_STATE_ID);
         assertThat(task.getPriority()).isEqualTo(Priority.MEDIUM);
         assertThat(task.getPosition()).isEqualTo(4);
         assertThat(task.getCreatedAt()).isBetween(before, after);
@@ -89,6 +100,7 @@ class TaskServiceTest {
     @Test
     void createTaskKeepsTheRequestedPriority() {
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        stubState(WorkflowState.BACKLOG);
         when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(0);
 
         taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, Priority.URGENT));
@@ -104,6 +116,7 @@ class TaskServiceTest {
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null)))
                 .isInstanceOf(ProjectNotFoundException.class);
+        verifyNoInteractions(workflowStateRepository);
         verify(taskRepository, never()).nextPosition(any(), any());
         verify(taskRepository, never()).save(any());
     }
@@ -111,10 +124,24 @@ class TaskServiceTest {
     @Test
     void createTaskRejectsBlankTitle() {
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        stubState(WorkflowState.BACKLOG);
         when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.BACKLOG)).thenReturn(0);
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("  ", null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void createTaskThrowsWhenTheBacklogWorkflowStateIsMissing() {
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdAndNameIgnoreCase(PROJECT_ID, "Backlog"))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Backlog");
+        verify(taskRepository, never()).nextPosition(any(), any());
         verify(taskRepository, never()).save(any());
     }
 
@@ -212,6 +239,7 @@ class TaskServiceTest {
         assertThat(response.state()).isEqualTo(WorkflowState.BACKLOG);
         assertThat(response.ticketKey()).isEqualTo("KAN-1");
         assertThat(response.updatedAt()).isEqualTo(CREATED_AT);
+        verifyNoInteractions(workflowStateRepository);
         verify(taskRepository, never()).nextPosition(any(), any());
         verify(taskRepository, never()).save(any());
     }
@@ -221,6 +249,7 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, WorkflowState.BACKLOG, 0, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        stubState(WorkflowState.REVIEW);
         when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.REVIEW)).thenReturn(5);
 
         Instant before = Instant.now();
@@ -229,6 +258,7 @@ class TaskServiceTest {
         Instant after = Instant.now();
 
         assertThat(response.state()).isEqualTo(WorkflowState.REVIEW);
+        assertThat(task.getStateId()).isEqualTo(REVIEW_STATE_ID);
         assertThat(response.position()).isEqualTo(5);
         assertThat(response.updatedAt()).isBetween(before, after);
         verify(taskRepository).save(task);
@@ -239,9 +269,11 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, WorkflowState.BACKLOG, 5, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        stubState(WorkflowState.DONE);
         when(taskRepository.nextPosition(PROJECT_ID, WorkflowState.DONE)).thenAnswer(invocation -> {
             // The query auto-flushes pending changes, so the task must still be in its source state here.
             assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
+            assertThat(task.getStateId()).isEqualTo(BACKLOG_STATE_ID);
             assertThat(task.getPosition()).isEqualTo(5);
             return 2;
         });
@@ -250,6 +282,7 @@ class TaskServiceTest {
                 new MoveTaskRequest(WorkflowState.DONE));
 
         assertThat(response.state()).isEqualTo(WorkflowState.DONE);
+        assertThat(task.getStateId()).isEqualTo(DONE_STATE_ID);
         assertThat(response.position()).isEqualTo(2);
     }
 
@@ -302,9 +335,28 @@ class TaskServiceTest {
                 .ticketNumber(ticketNumber)
                 .title("Task")
                 .state(state)
+                .stateId(stateIdFor(state))
                 .priority(Priority.MEDIUM)
                 .position(position)
                 .build();
         return TestEntities.withAudit(task, id, CREATED_AT, updatedAt);
+    }
+
+    private WorkflowStateDefinition stubState(WorkflowState state) {
+        WorkflowStateDefinition definition = TestEntities.withId(
+                new WorkflowStateDefinition(PROJECT_ID, state.defaultStateName(), state.ordinal()),
+                stateIdFor(state));
+        when(workflowStateRepository.findByProjectIdAndNameIgnoreCase(PROJECT_ID, state.defaultStateName()))
+                .thenReturn(Optional.of(definition));
+        return definition;
+    }
+
+    private static UUID stateIdFor(WorkflowState state) {
+        return switch (state) {
+            case BACKLOG -> BACKLOG_STATE_ID;
+            case IN_PROGRESS -> IN_PROGRESS_STATE_ID;
+            case REVIEW -> REVIEW_STATE_ID;
+            case DONE -> DONE_STATE_ID;
+        };
     }
 }

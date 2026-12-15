@@ -7,8 +7,10 @@ import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.model.Project;
+import com.example.kanban.model.WorkflowStateDefinition;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.repository.WorkflowStateRepository;
 import com.example.kanban.support.TestEntities;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,14 +51,18 @@ class ProjectServiceTest {
     private TaskRepository taskRepository;
 
     @Mock
+    private WorkflowStateRepository workflowStateRepository;
+
+    @Mock
     private CurrentUserProvider currentUserProvider;
 
     private ProjectService projectService;
 
     @BeforeEach
     void setUp() {
-        projectService = new ProjectService(projectRepository, taskRepository, currentUserProvider);
-        lenient().when(projectRepository.save(any(Project.class)))
+        projectService = new ProjectService(projectRepository, taskRepository, workflowStateRepository,
+                currentUserProvider);
+        lenient().when(projectRepository.saveAndFlush(any(Project.class)))
                 .thenAnswer(invocation -> TestEntities.withId(invocation.getArgument(0), PROJECT_ID));
     }
 
@@ -70,7 +76,7 @@ class ProjectServiceTest {
         Instant after = Instant.now();
 
         ArgumentCaptor<Project> saved = ArgumentCaptor.forClass(Project.class);
-        verify(projectRepository).save(saved.capture());
+        verify(projectRepository).saveAndFlush(saved.capture());
         Project project = saved.getValue();
         assertThat(response.id()).isEqualTo(PROJECT_ID);
         assertThat(project.getId()).isEqualTo(response.id());
@@ -81,13 +87,24 @@ class ProjectServiceTest {
         assertThat(project.getDescription()).isEqualTo("Description");
         assertThat(project.getCreatedAt()).isBetween(before, after);
         assertThat(project.getUpdatedAt()).isEqualTo(project.getCreatedAt());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<WorkflowStateDefinition>> states = ArgumentCaptor.forClass(List.class);
+        verify(workflowStateRepository).saveAll(states.capture());
+        assertThat(states.getValue()).extracting(WorkflowStateDefinition::getProjectId)
+                .containsOnly(PROJECT_ID);
+        assertThat(states.getValue()).extracting(WorkflowStateDefinition::getName)
+                .containsExactly("Backlog", "To Do", "In Progress", "Review", "Verification", "Blocked", "Done");
+        assertThat(states.getValue()).extracting(WorkflowStateDefinition::getPosition)
+                .containsExactly(0, 1, 2, 3, 4, 5, 6);
     }
 
     @Test
     void createProjectRejectsBlankName() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("   ", null, "KAN")))
                 .isInstanceOf(IllegalArgumentException.class);
-        verify(projectRepository, never()).save(any());
+        verify(projectRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(workflowStateRepository);
     }
 
     @Test
@@ -95,7 +112,8 @@ class ProjectServiceTest {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "1")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("projectPrefix");
-        verify(projectRepository, never()).save(any());
+        verify(projectRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(workflowStateRepository);
     }
 
     @Test
@@ -104,7 +122,8 @@ class ProjectServiceTest {
 
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "kan")))
                 .isInstanceOf(ProjectPrefixAlreadyUsedException.class);
-        verify(projectRepository, never()).save(any());
+        verify(projectRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(workflowStateRepository);
     }
 
     @Test
@@ -157,13 +176,14 @@ class ProjectServiceTest {
     }
 
     @Test
-    void deleteProjectDeletesTasksBeforeTheProject() {
+    void deleteProjectDeletesTasksThenStatesBeforeTheProject() {
         when(projectRepository.existsById(PROJECT_ID)).thenReturn(true);
 
         projectService.deleteProject(PROJECT_ID);
 
-        InOrder order = inOrder(taskRepository, projectRepository);
+        InOrder order = inOrder(taskRepository, workflowStateRepository, projectRepository);
         order.verify(taskRepository).deleteByProjectId(PROJECT_ID);
+        order.verify(workflowStateRepository).deleteByProjectId(PROJECT_ID);
         order.verify(projectRepository).deleteById(PROJECT_ID);
     }
 
@@ -173,7 +193,7 @@ class ProjectServiceTest {
 
         assertThatThrownBy(() -> projectService.deleteProject(PROJECT_ID))
                 .isInstanceOf(ProjectNotFoundException.class);
-        verifyNoInteractions(taskRepository);
+        verifyNoInteractions(taskRepository, workflowStateRepository);
     }
 
     @Test

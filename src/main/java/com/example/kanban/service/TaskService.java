@@ -11,8 +11,10 @@ import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.WorkflowState;
+import com.example.kanban.model.WorkflowStateDefinition;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.repository.WorkflowStateRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,10 +29,13 @@ public class TaskService {
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
+    private final WorkflowStateRepository workflowStateRepository;
 
-    public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository) {
+    public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository,
+                       WorkflowStateRepository workflowStateRepository) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
+        this.workflowStateRepository = workflowStateRepository;
     }
 
     /**
@@ -42,6 +47,7 @@ public class TaskService {
     public CreatedResponse createTask(UUID projectId, TaskRequest request) {
         Project project = projectRepository.findByIdForUpdate(projectId)
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        WorkflowStateDefinition backlog = findState(projectId, WorkflowState.BACKLOG);
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         int position = taskRepository.nextPosition(projectId, WorkflowState.BACKLOG);
         long ticketNumber = project.nextTicketNumber();
@@ -51,6 +57,7 @@ public class TaskService {
                 .title(TextValidation.requireNonBlank(request.title(), "title"))
                 .description(request.description())
                 .state(WorkflowState.BACKLOG)
+                .stateId(backlog.getId())
                 .priority(priority)
                 .position(position)
                 .build();
@@ -99,10 +106,12 @@ public class TaskService {
         if (task.getState() == targetState) {
             return toResponse(task, project);
         }
+        WorkflowStateDefinition target = findState(projectId, targetState);
         // Read the destination position before mutating the task: Hibernate flushes pending changes before a
         // JPQL query, so changing the state first would make this task count itself in the target column.
         int position = taskRepository.nextPosition(projectId, targetState);
         task.setState(targetState);
+        task.setStateId(target.getId());
         task.setPosition(position);
         task.touch();
         taskRepository.save(task);
@@ -130,6 +139,13 @@ public class TaskService {
     private Project findProject(UUID projectId) {
         return projectRepository.findById(projectId)
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
+    }
+
+    private WorkflowStateDefinition findState(UUID projectId, WorkflowState state) {
+        return workflowStateRepository
+                .findByProjectIdAndNameIgnoreCase(projectId, state.defaultStateName())
+                .orElseThrow(() -> new IllegalStateException(
+                        "Project " + projectId + " has no workflow state " + state.defaultStateName()));
     }
 
     private TaskResponse toResponse(Task task, Project project) {

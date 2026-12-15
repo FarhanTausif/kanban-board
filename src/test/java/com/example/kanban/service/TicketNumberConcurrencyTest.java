@@ -1,7 +1,7 @@
 package com.example.kanban.service;
 
+import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.TaskRequest;
-import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
@@ -35,15 +35,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TicketNumberConcurrencyTest {
 
     private final TaskService taskService;
+    private final ProjectService projectService;
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
     private final JdbcTemplate jdbcTemplate;
 
     private UUID projectId;
 
-    TicketNumberConcurrencyTest(TaskService taskService, ProjectRepository projectRepository,
-                                TaskRepository taskRepository, JdbcTemplate jdbcTemplate) {
+    TicketNumberConcurrencyTest(TaskService taskService, ProjectService projectService,
+                                ProjectRepository projectRepository, TaskRepository taskRepository,
+                                JdbcTemplate jdbcTemplate) {
         this.taskService = taskService;
+        this.projectService = projectService;
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
         this.jdbcTemplate = jdbcTemplate;
@@ -52,16 +55,13 @@ class TicketNumberConcurrencyTest {
     @BeforeEach
     void createProject() {
         LocalUserFixture.insert(jdbcTemplate);
-        Project project = projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID,
-                "CONC", "Concurrent creates", null));
-        projectId = project.getId();
+        projectId = projectService.createProject(new ProjectRequest("Concurrent creates", null, "CONC")).id();
     }
 
     @AfterEach
     void deleteProject() {
         if (projectId != null) {
-            taskRepository.deleteByProjectId(projectId);
-            projectRepository.deleteById(projectId);
+            projectService.deleteProject(projectId);
         }
     }
 

@@ -4,6 +4,7 @@ import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.WorkflowState;
+import com.example.kanban.model.WorkflowStateDefinition;
 import com.example.kanban.support.LocalUserFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,14 +28,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class TaskRepositoryTest {
 
+    private static final List<String> DEFAULT_STATE_NAMES = List.of(
+            "Backlog", "To Do", "In Progress", "Review", "Verification", "Blocked", "Done");
+
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
+    private final WorkflowStateRepository workflowStateRepository;
     private final JdbcTemplate jdbcTemplate;
     private long nextTicketNumber = 1;
 
-    TaskRepositoryTest(ProjectRepository projectRepository, TaskRepository taskRepository, JdbcTemplate jdbcTemplate) {
+    TaskRepositoryTest(ProjectRepository projectRepository, TaskRepository taskRepository,
+                       WorkflowStateRepository workflowStateRepository, JdbcTemplate jdbcTemplate) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
+        this.workflowStateRepository = workflowStateRepository;
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -135,6 +143,32 @@ class TaskRepositoryTest {
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void taskStateIdMustReferenceAnExistingWorkflowState() {
+        Project project = project("Board");
+        Task orphan = Task.builder()
+                .projectId(project.getId())
+                .ticketNumber(99)
+                .title("orphan")
+                .state(WorkflowState.BACKLOG)
+                .stateId(UUID.randomUUID())
+                .priority(Priority.MEDIUM)
+                .position(0)
+                .build();
+
+        assertThatThrownBy(() -> taskRepository.saveAndFlush(orphan))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void taskPersistsItsWorkflowStateReference() {
+        Project project = project("Board");
+        Task saved = taskRepository.saveAndFlush(
+                task(project, "Task", WorkflowState.REVIEW, Priority.MEDIUM, 0));
+
+        assertThat(saved.getStateId()).isEqualTo(stateIdFor(project, WorkflowState.REVIEW));
+    }
+
     private long totalFor(List<TaskRepository.ProjectTaskCount> counts, UUID projectId) {
         return counts.stream()
                 .filter(count -> count.getProjectId().equals(projectId))
@@ -144,8 +178,14 @@ class TaskRepositoryTest {
     }
 
     private Project project(String name) {
-        return projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID, prefixFor(name),
-                name, null));
+        Project project = projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID,
+                prefixFor(name), name, null));
+        List<WorkflowStateDefinition> states = new ArrayList<>();
+        for (int position = 0; position < DEFAULT_STATE_NAMES.size(); position++) {
+            states.add(new WorkflowStateDefinition(project.getId(), DEFAULT_STATE_NAMES.get(position), position));
+        }
+        workflowStateRepository.saveAllAndFlush(states);
+        return project;
     }
 
     private static String prefixFor(String name) {
@@ -163,8 +203,17 @@ class TaskRepositoryTest {
                 .ticketNumber(ticketNumber)
                 .title(title)
                 .state(state)
+                .stateId(stateIdFor(project, state))
                 .priority(priority)
                 .position(position)
                 .build();
     }
+
+    private UUID stateIdFor(Project project, WorkflowState state) {
+        return workflowStateRepository
+                .findByProjectIdAndNameIgnoreCase(project.getId(), state.defaultStateName())
+                .orElseThrow()
+                .getId();
+    }
+
 }

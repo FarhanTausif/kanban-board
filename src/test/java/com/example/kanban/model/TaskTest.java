@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class TaskTest {
 
     private static final UUID PROJECT_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final UUID OTHER_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
 
     @Test
     void builderStoresAllFieldsAndOwnsCreationTimestamps() {
@@ -25,6 +27,7 @@ class TaskTest {
         assertThat(task.getTitle()).isEqualTo("Write tests");
         assertThat(task.getDescription()).isEqualTo("Description");
         assertThat(task.getState()).isEqualTo(WorkflowState.BACKLOG);
+        assertThat(task.getStateId()).isEqualTo(STATE_ID);
         assertThat(task.getPriority()).isEqualTo(Priority.HIGH);
         assertThat(task.getPosition()).isEqualTo(3);
         assertThat(task.getCreatedAt()).isBetween(before, after);
@@ -47,6 +50,7 @@ class TaskTest {
                 .projectId(PROJECT_ID)
                 .title("Write tests")
                 .state(WorkflowState.BACKLOG)
+                .stateId(STATE_ID)
                 .priority(Priority.HIGH)
                 .position(3)
                 .build())
@@ -58,6 +62,9 @@ class TaskTest {
         assertThatThrownBy(() -> fullBuilder().state(null).build())
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("state");
+        assertThatThrownBy(() -> fullBuilder().stateId(null).build())
+                .isInstanceOf(NullPointerException.class)
+                .hasMessageContaining("stateId");
         assertThatThrownBy(() -> fullBuilder().priority(null).build())
                 .isInstanceOf(NullPointerException.class)
                 .hasMessageContaining("priority");
@@ -86,12 +93,14 @@ class TaskTest {
         task.setTitle("Ship it");
         task.setDescription(null);
         task.setState(WorkflowState.REVIEW);
+        task.setStateId(OTHER_STATE_ID);
         task.setPriority(Priority.URGENT);
         task.setPosition(0);
 
         assertThat(task.getTitle()).isEqualTo("Ship it");
         assertThat(task.getDescription()).isNull();
         assertThat(task.getState()).isEqualTo(WorkflowState.REVIEW);
+        assertThat(task.getStateId()).isEqualTo(OTHER_STATE_ID);
         assertThat(task.getPriority()).isEqualTo(Priority.URGENT);
         assertThat(task.getPosition()).isZero();
     }
@@ -103,6 +112,7 @@ class TaskTest {
                 .title("Write tests")
                 .description("Description")
                 .state(WorkflowState.BACKLOG)
+                .stateId(STATE_ID)
                 .priority(Priority.HIGH)
                 .position(3);
     }
@@ -114,6 +124,7 @@ class TaskTest {
                 .title("Write tests")
                 .description("Description")
                 .state(WorkflowState.BACKLOG)
+                .stateId(STATE_ID)
                 .priority(Priority.HIGH);
     }
 }
