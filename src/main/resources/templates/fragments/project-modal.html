@@ -5,7 +5,7 @@
 <div th:fragment="create" class="modal fade" id="project-create-modal" tabindex="-1"
      aria-labelledby="project-create-title" aria-hidden="true"
      th:attr="data-open=${openProjectModal == 'create'}">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <form method="post" th:action="@{/projects}" th:object="${createProjectForm}" novalidate>
                 <div class="modal-header">
@@ -29,14 +29,62 @@
                         <div class="invalid-feedback" th:if="${#fields.hasErrors('projectPrefix')}"
                              th:errors="*{projectPrefix}">Prefix is required.</div>
                         <div class="form-text">2&ndash;10 letters or digits, starting with a letter. Used in
-                            ticket keys such as KAN-1.
+                            ticket keys such as KAN-1. The prefix cannot be changed later.
                         </div>
                     </div>
-                    <div class="mb-0">
+                    <div class="mb-3">
                         <label class="form-label" for="project-create-description">Description</label>
                         <textarea class="form-control" id="project-create-description" rows="3"
                                   th:field="*{description}"></textarea>
                     </div>
+                    <fieldset class="mb-0" data-state-builder
+                              data-name-field="workflowStateNames"
+                              data-row-prefix="project-create-state">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <legend class="form-label mb-0">Workflow states</legend>
+                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                    data-add-state>Add state</button>
+                        </div>
+                        <p class="form-text mt-0">Board columns appear in this order. Use the arrows to reorder
+                            and remove the states this project does not need.</p>
+                        <div class="invalid-feedback d-block" th:if="${#fields.hasErrors('workflowStateNames')}"
+                             th:errors="*{workflowStateNames}">Add at least one workflow state.</div>
+                        <div class="vstack gap-2" data-state-list>
+                            <th:block th:if="${createProjectForm.workflowStateNames() != null}">
+                                <div class="state-row border rounded p-2" data-state-row
+                                     th:each="stateName, stat : ${createProjectForm.workflowStateNames()}"
+                                     th:attr="data-state-position=${stat.index}">
+                                    <div class="d-flex flex-wrap align-items-start gap-2">
+                                        <label class="visually-hidden" data-state-label
+                                               th:for="|project-create-state-${stat.index}|"
+                                               th:text="|Workflow state ${stat.count} name|">Workflow state 1 name</label>
+                                        <input type="text" class="form-control flex-grow-1" data-state-name
+                                               th:id="|project-create-state-${stat.index}|"
+                                               th:name="|workflowStateNames[${stat.index}]|"
+                                               th:value="${stateName}" maxlength="80"
+                                               list="workflow-state-presets" placeholder="State name"
+                                               th:classappend="${#fields.hasErrors('workflowStateNames[__${stat.index}__]')} ? 'is-invalid'">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                data-move-state="up" th:disabled="${stat.first}"
+                                                th:attr="aria-label=|Move state ${stat.count} up|"
+                                                title="Move up">&#8593;</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                data-move-state="down" th:disabled="${stat.last}"
+                                                th:attr="aria-label=|Move state ${stat.count} down|"
+                                                title="Move down">&#8595;</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                                data-remove-state
+                                                th:disabled="${#lists.size(createProjectForm.workflowStateNames()) == 1}"
+                                                th:attr="aria-label=|Remove state ${stat.count}|"
+                                                title="Remove">Remove</button>
+                                    </div>
+                                    <div class="invalid-feedback d-block"
+                                         th:if="${#fields.hasErrors('workflowStateNames[__${stat.index}__]')}"
+                                         th:errors="*{workflowStateNames[__${stat.index}__]}">State name is required.</div>
+                                </div>
+                            </th:block>
+                        </div>
+                    </fieldset>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -50,7 +98,7 @@
 <div th:fragment="edit" class="modal fade" id="project-edit-modal" tabindex="-1"
      aria-labelledby="project-edit-title" aria-hidden="true"
      th:attr="data-open=${openProjectModal == 'edit'}, data-edit-id=${editingProjectId}">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <form method="post"
                   th:action="${editingProjectId == null} ? @{/projects} : @{/projects/{id}(id=${editingProjectId})}"
@@ -74,11 +122,64 @@
                                th:field="*{projectPrefix}">
                         <div class="form-text">The prefix is fixed after creation.</div>
                     </div>
-                    <div class="mb-0">
+                    <div class="mb-3">
                         <label class="form-label" for="project-edit-description">Description</label>
                         <textarea class="form-control" id="project-edit-description" rows="3"
                                   th:field="*{description}"></textarea>
                     </div>
+                    <fieldset class="mb-0" data-state-builder
+                              data-name-field="workflowStateNames"
+                              data-id-field="workflowStateIds"
+                              data-row-prefix="project-edit-state">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <legend class="form-label mb-0">Workflow states</legend>
+                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                    data-add-state>Add state</button>
+                        </div>
+                        <p class="form-text mt-0">Board columns appear in this order. Existing states keep
+                            their tasks when renamed or reordered; a state with tasks cannot be removed.</p>
+                        <div class="invalid-feedback d-block" th:if="${#fields.hasErrors('workflowStateNames')}"
+                             th:errors="*{workflowStateNames}">Add at least one workflow state.</div>
+                        <div class="vstack gap-2" data-state-list>
+                            <th:block th:if="${editProjectForm.workflowStateNames() != null}">
+                                <div class="state-row border rounded p-2" data-state-row
+                                     th:each="stateName, stat : ${editProjectForm.workflowStateNames()}"
+                                     th:with="stateIds=${editProjectForm.workflowStateIds()}"
+                                     th:attr="data-state-position=${stat.index}">
+                                    <input type="hidden" data-state-id
+                                           th:name="|workflowStateIds[${stat.index}]|"
+                                           th:value="${stateIds != null and stat.index &lt; #lists.size(stateIds) ? stateIds.get(stat.index) : ''}">
+                                    <div class="d-flex flex-wrap align-items-start gap-2">
+                                        <label class="visually-hidden" data-state-label
+                                               th:for="|project-edit-state-${stat.index}|"
+                                               th:text="|Workflow state ${stat.count} name|">Workflow state 1 name</label>
+                                        <input type="text" class="form-control flex-grow-1" data-state-name
+                                               th:id="|project-edit-state-${stat.index}|"
+                                               th:name="|workflowStateNames[${stat.index}]|"
+                                               th:value="${stateName}" maxlength="80"
+                                               list="workflow-state-presets" placeholder="State name"
+                                               th:classappend="${#fields.hasErrors('workflowStateNames[__${stat.index}__]')} ? 'is-invalid'">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                data-move-state="up" th:disabled="${stat.first}"
+                                                th:attr="aria-label=|Move state ${stat.count} up|"
+                                                title="Move up">&#8593;</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                data-move-state="down" th:disabled="${stat.last}"
+                                                th:attr="aria-label=|Move state ${stat.count} down|"
+                                                title="Move down">&#8595;</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                                data-remove-state
+                                                th:disabled="${#lists.size(editProjectForm.workflowStateNames()) == 1}"
+                                                th:attr="aria-label=|Remove state ${stat.count}|"
+                                                title="Remove">Remove</button>
+                                    </div>
+                                    <div class="invalid-feedback d-block"
+                                         th:if="${#fields.hasErrors('workflowStateNames[__${stat.index}__]')}"
+                                         th:errors="*{workflowStateNames[__${stat.index}__]}">State name is required.</div>
+                                </div>
+                            </th:block>
+                        </div>
+                    </fieldset>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>

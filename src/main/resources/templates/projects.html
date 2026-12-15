@@ -29,6 +29,35 @@
     </div>
 </main>
 
+<datalist id="workflow-state-presets">
+    <option value="Backlog"></option>
+    <option value="To Do"></option>
+    <option value="In Progress"></option>
+    <option value="Review"></option>
+    <option value="Verification"></option>
+    <option value="Blocked"></option>
+    <option value="Done"></option>
+</datalist>
+
+<template id="workflow-state-row-template">
+    <div class="state-row border rounded p-2" data-state-row data-state-position="0">
+        <input type="hidden" data-state-id disabled>
+        <div class="d-flex flex-wrap align-items-start gap-2">
+            <label class="visually-hidden" data-state-label for="workflow-state-name">Workflow state name</label>
+            <input type="text" class="form-control flex-grow-1" data-state-name
+                   id="workflow-state-name" name="workflowStateNames" maxlength="80"
+                   list="workflow-state-presets" placeholder="State name">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-move-state="up"
+                    aria-label="Move state up" title="Move up">&#8593;</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-move-state="down"
+                    aria-label="Move state down" title="Move down">&#8595;</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-remove-state
+                    aria-label="Remove state" title="Remove">Remove</button>
+        </div>
+        <div class="invalid-feedback d-block" data-state-error hidden></div>
+    </div>
+</template>
+
 <th:block th:replace="~{fragments/project-modal :: create}"></th:block>
 <th:block th:replace="~{fragments/project-modal :: edit}"></th:block>
 <th:block th:replace="~{fragments/header :: scripts}"></th:block>

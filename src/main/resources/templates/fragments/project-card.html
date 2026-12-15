@@ -20,12 +20,8 @@
         </p>
         <div class="mt-auto d-flex flex-wrap gap-2">
             <a class="btn btn-sm btn-primary" th:href="@{/projects/{id}/board(id=${project.id()})}">Open board</a>
-            <button type="button" class="btn btn-sm btn-outline-secondary"
-                    data-bs-toggle="modal" data-bs-target="#project-edit-modal"
-                    th:attr="data-project-id=${project.id()},
-                             data-project-name=${project.name()},
-                             data-project-prefix=${project.projectPrefix()},
-                             data-project-description=${project.description()}">Edit</button>
+            <a class="btn btn-sm btn-outline-secondary"
+               th:href="@{/projects(edit=${project.id()})}">Edit</a>
             <form method="post" th:action="@{/projects/{id}/delete(id=${project.id()})}"
                   th:with="confirmMessage=|Delete project '${project.name()}' and its ${project.taskCount()} task(s)?|"
                   th:attr="data-confirm=${confirmMessage}">
