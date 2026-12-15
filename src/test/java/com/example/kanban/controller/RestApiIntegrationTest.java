@@ -12,6 +12,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.UUID;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -71,17 +73,23 @@ class RestApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.projectPrefix").value("INT"))
                 .andExpect(jsonPath("$.projectName").value("Integration"))
-                .andExpect(jsonPath("$.columns.BACKLOG[0].id").value(taskId))
-                .andExpect(jsonPath("$.columns.BACKLOG[0].ticketKey").value("INT-1"))
-                .andExpect(jsonPath("$.columns.BACKLOG[0].priority").value("HIGH"));
+                .andExpect(jsonPath("$.columns[0].stateName").value("Backlog"))
+                .andExpect(jsonPath("$.columns[0].position").value(0))
+                .andExpect(jsonPath("$.columns[0].tasks[0].id").value(taskId))
+                .andExpect(jsonPath("$.columns[0].tasks[0].ticketKey").value("INT-1"))
+                .andExpect(jsonPath("$.columns[0].tasks[0].stateName").value("Backlog"))
+                .andExpect(jsonPath("$.columns[0].tasks[0].priority").value("HIGH"))
+                .andExpect(jsonPath("$.columns[6].stateName").value("Done"));
 
+        String doneStateId = stateId(projectId, "Done");
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"state": "DONE"}
-                                """))
+                                {"stateId": "%s"}
+                                """.formatted(doneStateId)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.state").value("DONE"))
+                .andExpect(jsonPath("$.stateId").value(doneStateId))
+                .andExpect(jsonPath("$.stateName").value("Done"))
                 .andExpect(jsonPath("$.position").value(0));
 
         mockMvc.perform(delete("/api/v1/projects/{projectId}", projectId))
@@ -132,6 +140,12 @@ class RestApiIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"));
+    }
+
+    private String stateId(String projectId, String name) {
+        return jdbcTemplate.queryForObject(
+                "SELECT id::text FROM workflow_states WHERE project_id = ?::uuid AND lower(name) = lower(?)",
+                String.class, UUID.fromString(projectId), name);
     }
 
     private String createProject(String name) throws Exception {
