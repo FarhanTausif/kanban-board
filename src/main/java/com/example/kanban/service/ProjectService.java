@@ -5,6 +5,7 @@ import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.model.Project;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
@@ -32,8 +33,13 @@ public class ProjectService {
 
     @Transactional
     public CreatedResponse createProject(ProjectRequest request) {
+        String projectPrefix = TextValidation.requireProjectPrefix(request.projectPrefix());
+        if (projectRepository.existsByProjectPrefix(projectPrefix)) {
+            throw new ProjectPrefixAlreadyUsedException(projectPrefix);
+        }
         Project project = new Project(
                 currentUserProvider.currentUserId(),
+                projectPrefix,
                 TextValidation.requireNonBlank(request.name(), "name"),
                 request.description());
         Project saved = projectRepository.save(project);
@@ -71,6 +77,7 @@ public class ProjectService {
         return projectRepository.findAllOrderedByName().stream()
                 .map(project -> new ProjectSummaryResponse(
                         project.getId(),
+                        project.getProjectPrefix(),
                         project.getName(),
                         project.getDescription(),
                         taskCounts.getOrDefault(project.getId(), 0L),
@@ -84,7 +91,7 @@ public class ProjectService {
     }
 
     private ProjectResponse toResponse(Project project) {
-        return new ProjectResponse(project.getId(), project.getName(), project.getDescription(),
-                project.getCreatedAt(), project.getUpdatedAt());
+        return new ProjectResponse(project.getId(), project.getProjectPrefix(), project.getName(),
+                project.getDescription(), project.getCreatedAt(), project.getUpdatedAt());
     }
 }

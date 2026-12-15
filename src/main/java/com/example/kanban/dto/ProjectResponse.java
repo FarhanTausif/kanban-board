@@ -3,5 +3,6 @@ package com.example.kanban.dto;
 import java.time.Instant;
 import java.util.UUID;
 
-public record ProjectResponse(UUID id, String name, String description, Instant createdAt, Instant updatedAt) {
+public record ProjectResponse(UUID id, String projectPrefix, String name, String description,
+                              Instant createdAt, Instant updatedAt) {
 }
