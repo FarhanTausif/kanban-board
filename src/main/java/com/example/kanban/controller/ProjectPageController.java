@@ -1,7 +1,9 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.ProjectEditForm;
 import com.example.kanban.dto.ProjectForm;
 import com.example.kanban.dto.ProjectRequest;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.service.ProjectService;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
@@ -48,20 +50,29 @@ public class ProjectPageController {
             model.addAttribute(OPEN_MODAL, "create");
             return renderProjects(model);
         }
-        projectService.createProject(new ProjectRequest(form.name(), form.description()));
+        try {
+            projectService.createProject(
+                    new ProjectRequest(form.name(), form.description(), form.projectPrefix()));
+        } catch (ProjectPrefixAlreadyUsedException exception) {
+            binding.rejectValue("projectPrefix", "duplicate",
+                    "This prefix is already used by another project.");
+            model.addAttribute(OPEN_MODAL, "create");
+            return renderProjects(model);
+        }
         return "redirect:/projects";
     }
 
     @PostMapping("/projects/{projectId}")
     public String updateProject(@PathVariable UUID projectId,
-                                @Valid @ModelAttribute(EDIT_FORM) ProjectForm form,
+                                @Valid @ModelAttribute(EDIT_FORM) ProjectEditForm form,
                                 BindingResult binding, Model model) {
         if (binding.hasErrors()) {
             model.addAttribute("editingProjectId", projectId);
             model.addAttribute(OPEN_MODAL, "edit");
             return renderProjects(model);
         }
-        projectService.updateProject(projectId, new ProjectRequest(form.name(), form.description()));
+        projectService.updateProject(projectId,
+                new ProjectRequest(form.name(), form.description(), null));
         return "redirect:/projects";
     }
 
@@ -74,10 +85,10 @@ public class ProjectPageController {
     private String renderProjects(Model model) {
         model.addAttribute("projects", projectService.listProjects());
         if (!model.containsAttribute(CREATE_FORM)) {
-            model.addAttribute(CREATE_FORM, new ProjectForm("", ""));
+            model.addAttribute(CREATE_FORM, new ProjectForm("", "", ""));
         }
         if (!model.containsAttribute(EDIT_FORM)) {
-            model.addAttribute(EDIT_FORM, new ProjectForm("", ""));
+            model.addAttribute(EDIT_FORM, new ProjectEditForm("", "", ""));
         }
         return "projects";
     }

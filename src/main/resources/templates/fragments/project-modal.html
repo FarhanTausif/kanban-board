@@ -21,6 +21,17 @@
                         <div class="invalid-feedback" th:if="${#fields.hasErrors('name')}"
                              th:errors="*{name}">Name is required.</div>
                     </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="project-create-prefix">Prefix</label>
+                        <input type="text" class="form-control text-uppercase" id="project-create-prefix"
+                               maxlength="10" th:field="*{projectPrefix}"
+                               th:classappend="${#fields.hasErrors('projectPrefix')} ? 'is-invalid'">
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('projectPrefix')}"
+                             th:errors="*{projectPrefix}">Prefix is required.</div>
+                        <div class="form-text">2&ndash;10 letters or digits, starting with a letter. Used in
+                            ticket keys such as KAN-1.
+                        </div>
+                    </div>
                     <div class="mb-0">
                         <label class="form-label" for="project-create-description">Description</label>
                         <textarea class="form-control" id="project-create-description" rows="3"
@@ -56,6 +67,12 @@
                                th:classappend="${#fields.hasErrors('name')} ? 'is-invalid'">
                         <div class="invalid-feedback" th:if="${#fields.hasErrors('name')}"
                              th:errors="*{name}">Name is required.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="project-edit-prefix">Prefix</label>
+                        <input type="text" class="form-control" id="project-edit-prefix" readonly
+                               th:field="*{projectPrefix}">
+                        <div class="form-text">The prefix is fixed after creation.</div>
                     </div>
                     <div class="mb-0">
                         <label class="form-label" for="project-edit-description">Description</label>

@@ -26,6 +26,7 @@
                 form.action = '/projects/' + button.dataset.projectId;
             }
             setValue(modal, '#project-edit-name', button.dataset.projectName);
+            setValue(modal, '#project-edit-prefix', button.dataset.projectPrefix);
             setValue(modal, '#project-edit-description', button.dataset.projectDescription);
         }
 

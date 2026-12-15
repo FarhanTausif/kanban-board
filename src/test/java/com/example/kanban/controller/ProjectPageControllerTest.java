@@ -3,6 +3,7 @@ package com.example.kanban.controller;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.service.ProjectService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,7 +48,7 @@ class ProjectPageControllerTest {
     @Test
     void getProjectsRendersPageWithProjects() throws Exception {
         when(projectService.listProjects()).thenReturn(List.of(
-                new ProjectSummaryResponse(PROJECT_ID, "Demo", "First board", 2, UPDATED_AT)));
+                new ProjectSummaryResponse(PROJECT_ID, "KAN", "Demo", "First board", 2, UPDATED_AT)));
 
         mockMvc.perform(get("/projects"))
                 .andExpect(status().isOk())
@@ -55,7 +56,9 @@ class ProjectPageControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(model().attribute("projects", hasSize(1)))
                 .andExpect(content().string(containsString("Demo")))
+                .andExpect(content().string(containsString("KAN")))
                 .andExpect(content().string(containsString("First board")))
+                .andExpect(content().string(containsString("id=\"project-create-prefix\"")))
                 .andExpect(content().string(containsString("id=\"project-create-modal\"")))
                 .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
                 .andExpect(content().string(containsString("/vendor/bootstrap/bootstrap.min.css")))
@@ -93,11 +96,12 @@ class ProjectPageControllerTest {
     void createProjectRedirectsToProjects() throws Exception {
         mockMvc.perform(post("/projects")
                         .param("name", "Demo")
-                        .param("description", "First board"))
+                        .param("description", "First board")
+                        .param("projectPrefix", "kan"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));
 
-        verify(projectService).createProject(eq(new ProjectRequest("Demo", "First board")));
+        verify(projectService).createProject(eq(new ProjectRequest("Demo", "First board", "kan")));
         verify(projectService, never()).listProjects();
     }
 
@@ -107,7 +111,8 @@ class ProjectPageControllerTest {
 
         mockMvc.perform(post("/projects")
                         .param("name", "   ")
-                        .param("description", "First board"))
+                        .param("description", "First board")
+                        .param("projectPrefix", "KAN"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects"))
                 .andExpect(model().attributeHasFieldErrors("createProjectForm", "name"))
@@ -119,6 +124,37 @@ class ProjectPageControllerTest {
     }
 
     @Test
+    void invalidPrefixRerendersWithPrefixFieldErrorAndOpenModal() throws Exception {
+        when(projectService.listProjects()).thenReturn(List.of());
+
+        mockMvc.perform(post("/projects")
+                        .param("name", "Demo")
+                        .param("projectPrefix", "1"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects"))
+                .andExpect(model().attributeHasFieldErrors("createProjectForm", "projectPrefix"))
+                .andExpect(model().attribute("openProjectModal", "create"));
+
+        verify(projectService, never()).createProject(any());
+    }
+
+    @Test
+    void duplicatePrefixRerendersTheCreateModalWithAnError() throws Exception {
+        when(projectService.listProjects()).thenReturn(List.of());
+        when(projectService.createProject(any(ProjectRequest.class)))
+                .thenThrow(new ProjectPrefixAlreadyUsedException("KAN"));
+
+        mockMvc.perform(post("/projects")
+                        .param("name", "Demo")
+                        .param("projectPrefix", "KAN"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects"))
+                .andExpect(model().attributeHasFieldErrors("createProjectForm", "projectPrefix"))
+                .andExpect(model().attribute("openProjectModal", "create"))
+                .andExpect(content().string(containsString("already used by another project")));
+    }
+
+    @Test
     void updateProjectRedirectsToProjects() throws Exception {
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "Renamed")
@@ -127,7 +163,7 @@ class ProjectPageControllerTest {
                 .andExpect(redirectedUrl("/projects"));
 
         verify(projectService).updateProject(eq(PROJECT_ID),
-                eq(new ProjectRequest("Renamed", "Second board")));
+                eq(new ProjectRequest("Renamed", "Second board", null)));
     }
 
     @Test
@@ -177,7 +213,7 @@ class ProjectPageControllerTest {
     void projectContentIsEscaped() throws Exception {
         String hostile = "<script>alert('x')</script>";
         when(projectService.listProjects()).thenReturn(List.of(
-                new ProjectSummaryResponse(PROJECT_ID, hostile, hostile, 0, UPDATED_AT)));
+                new ProjectSummaryResponse(PROJECT_ID, "KAN", hostile, hostile, 0, UPDATED_AT)));
 
         mockMvc.perform(get("/projects"))
                 .andExpect(status().isOk())
