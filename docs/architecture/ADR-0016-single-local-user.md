@@ -82,3 +82,12 @@ authenticated account or deleted. Owner-scoped queries and cross-owner 404 behav
   `application-test.yaml`.
 - Schema: no migration; `V1`–`V3` unchanged.
 - Review rejects `owner_id` on a request DTO, a second assumed user, or a production seed migration.
+
+## Implementation note (2026-12-15)
+
+[ADR-0021](ADR-0021-read-only-user-references.md) reuses the same provider as the default ticket reporter:
+`TaskService.createTask` resolves `reporterId` from `CurrentUserProvider`, so the configured local user owns
+new projects and reports new tickets. Request DTOs still never carry `owner_id` or `reporter_id`. The
+bootstrap, the `'!'` password marker, and the "no `User` entity" clause change only in that a read-only
+`model.User` now maps the table; there is still no login.
+

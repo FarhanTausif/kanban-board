@@ -10,8 +10,12 @@ and HTTP are details around a layered service core.
 [ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md) (users table groundwork),
 [ADR-0015](ADR-0015-project-ownership.md) (project ownership),
 [ADR-0016](ADR-0016-single-local-user.md) (one local user until Spring Security),
-[ADR-0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) (generated ids, entity-owned timestamps), and
-[ADR-0018](ADR-0018-api-url-versioning.md) (versioned `/api/v1` JSON surface).
+[ADR-0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) (generated ids, entity-owned timestamps),
+[ADR-0018](ADR-0018-api-url-versioning.md) (versioned `/api/v1` JSON surface),
+[ADR-0019](ADR-0019-per-project-workflow-states.md) (per-project workflow states),
+[ADR-0020](ADR-0020-human-readable-ticket-keys.md) (ticket keys and numbering),
+[ADR-0021](ADR-0021-read-only-user-references.md) (read-only ticket user references), and
+[ADR-0022](ADR-0022-pre-release-api-evolution.md) (pre-release `v1` evolution).
 
 ## Layers
 
@@ -263,7 +267,7 @@ Ownership (schema-enforced, V3):
 | --- | --- | --- |
 | [0001](ADR-0001-clean-architecture.md) | Clean Architecture with inward dependencies | superseded by 0012 |
 | [0002](ADR-0002-single-gradle-module.md) | Single Gradle module | accepted |
-| [0003](ADR-0003-enum-workflow-states.md) | Enum-based workflow states | accepted |
+| [0003](ADR-0003-enum-workflow-states.md) | Enum-based workflow states | superseded by 0019 |
 | [0004](ADR-0004-separate-jpa-model.md) | Separate JPA entity and domain model | superseded by 0012 |
 | [0005](ADR-0005-transaction-boundary.md) | Transaction boundary via `TransactionTemplate` decorators | superseded by 0012 |
 | [0006](ADR-0006-integration-testing.md) | Integration testing without Docker | accepted |
@@ -278,14 +282,18 @@ Ownership (schema-enforced, V3):
 | [0015](ADR-0015-project-ownership.md) | Projects belong to a user | accepted |
 | [0016](ADR-0016-single-local-user.md) | One local user until Spring Security | accepted |
 | [0017](ADR-0017-hibernate-ids-and-entity-timestamps.md) | Hibernate-generated ids and entity-owned timestamps | accepted |
-| [0018](ADR-0018-api-url-versioning.md) | Version the JSON API in the URL | accepted |
+| [0018](ADR-0018-api-url-versioning.md) | Version the JSON API in the URL | superseded by 0022 (pre-release only) |
+| [0019](ADR-0019-per-project-workflow-states.md) | Per-project workflow states | accepted |
+| [0020](ADR-0020-human-readable-ticket-keys.md) | Human-readable ticket keys and per-project numbering | accepted |
+| [0021](ADR-0021-read-only-user-references.md) | Read-only user references for assignee, reporter, and tester | accepted |
+| [0022](ADR-0022-pre-release-api-evolution.md) | Evolve `/api/v1` in place before the first release | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 ## Extended later
 
 pagination, CORS, Spring Security and multi-user authorization (ownership is already recorded
-by `projects.owner_id`), a SPA or mobile client over the same API, multiple boards per project, per-board
-workflow states, drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications,
+by `projects.owner_id`), a SPA or mobile client over the same API, multiple boards per project,
+drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications,
 archiving. Each needs an ADR and must not bend the dependency rule. The API is already versioned in the URL
-(`/api/v1`, ADR-0018).
+(`/api/v1`, ADR-0018) and may evolve in place until the first release (ADR-0022).

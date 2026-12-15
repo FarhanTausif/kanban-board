@@ -58,3 +58,11 @@ is always accessed through project-scoped ports and routes. Workflow states rema
 After ADR-0012, "port" in this record means the project-scoped repository method
 (`findByProjectIdAndId`, `findAllForProject`, `nextPosition`) and the matching service method. The decision
 is unchanged.
+
+## Implementation note (2026-12-15)
+
+[ADR-0019](ADR-0019-per-project-workflow-states.md) removes the "single global enum" sentence: each project now
+owns an ordered `workflow_states` list, and `tasks.state_id` references it. The board is still a projection
+with no `boards` table, board columns now come from `workflow_states.position` instead of enum order, and cards
+remain ordered by `position` within `(project, state_id)`.
+

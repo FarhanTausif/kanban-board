@@ -1,6 +1,6 @@
 # ADR-0003: Enum-based workflow states
 
-- **Status:** accepted
+- **Status:** superseded by [ADR-0019](ADR-0019-per-project-workflow-states.md)
 - **Date:** 2026-11-30
 - **Deciders:** project author
 
@@ -52,3 +52,11 @@ We will model workflow states as a Java enum in the domain, persisted as a strin
 
 The enum now lives in `com.example.kanban.model` as part of the layered model (ADR-0012). The decision is
 unchanged.
+
+## Superseded (2026-12-15)
+
+[ADR-0019](ADR-0019-per-project-workflow-states.md) replaces the global enum with a per-project
+`workflow_states` table. The enum, `chk_task_state`, and `tasks.state` are removed by
+`V6__drop_legacy_task_state.sql`; tasks then reference `workflow_states(id)` through `state_id`. Renaming a
+state no longer rewrites task rows, and adding a state no longer needs a code change.
+
