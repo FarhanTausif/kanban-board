@@ -37,10 +37,10 @@
         <form method="post" class="d-flex gap-1 mt-2"
               th:action="@{/projects/{p}/tasks/{t}/state(p=${task.projectId()}, t=${task.id()})}">
             <label class="visually-hidden" th:attr="for=|state-${task.id()}|">Move to</label>
-            <select class="form-select form-select-sm" name="state" th:attr="id=|state-${task.id()}|">
-                <option th:each="state : ${states}" th:value="${state}"
-                        th:selected="${state == task.state()}"
-                        th:text="${#strings.capitalize(#strings.toLowerCase(#strings.replace(state.name(), '_', ' ')))}">
+            <select class="form-select form-select-sm" name="stateId" th:attr="id=|state-${task.id()}|">
+                <option th:each="state : ${board.columns()}" th:value="${state.stateId()}"
+                        th:selected="${state.stateId() == task.stateId()}"
+                        th:text="${state.stateName()}">
                     Backlog
                 </option>
             </select>

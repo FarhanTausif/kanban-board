@@ -1,11 +1,11 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskForm;
 import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.model.Priority;
-import com.example.kanban.model.WorkflowState;
 import com.example.kanban.service.TaskService;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
@@ -69,7 +69,7 @@ public class BoardPageController {
     @PostMapping("/projects/{projectId}/tasks/{taskId}/state")
     public String moveTask(@PathVariable UUID projectId, @PathVariable UUID taskId,
                            @Valid @ModelAttribute("moveTaskForm") MoveTaskForm form) {
-        taskService.moveTask(projectId, taskId, new MoveTaskRequest(form.state()));
+        taskService.moveTask(projectId, taskId, new MoveTaskRequest(form.stateId()));
         return redirectToBoard(projectId);
     }
 
@@ -80,7 +80,8 @@ public class BoardPageController {
     }
 
     private String renderBoard(UUID projectId, Model model) {
-        model.addAttribute("board", taskService.getBoard(projectId));
+        BoardResponse board = taskService.getBoard(projectId);
+        model.addAttribute("board", board);
         if (!model.containsAttribute(CREATE_FORM)) {
             model.addAttribute(CREATE_FORM, new TaskForm("", "", Priority.MEDIUM));
         }
@@ -88,7 +89,6 @@ public class BoardPageController {
             model.addAttribute(EDIT_FORM, new TaskForm("", "", Priority.MEDIUM));
         }
         model.addAttribute("priorities", Priority.values());
-        model.addAttribute("states", WorkflowState.values());
         return "board";
     }
 

@@ -2,6 +2,7 @@ package com.example.kanban.controller;
 
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.exception.WorkflowStateNotFoundException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -25,7 +26,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @ControllerAdvice(assignableTypes = {ProjectPageController.class, BoardPageController.class})
 public class PageExceptionHandler {
 
-    @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class})
+    @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class,
+            WorkflowStateNotFoundException.class})
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public String notFound() {
         return "error/404";

@@ -16,12 +16,11 @@
     </div>
 
     <div class="board">
-        <section class="board-column" th:each="entry : ${board.columns()}"
-                 th:with="state=${entry.key}, tasks=${entry.value}"
-                 th:attr="aria-label=|${state} column|">
+        <section class="board-column" th:each="column : ${board.columns()}"
+                 th:with="tasks=${column.tasks()}"
+                 th:attr="aria-label=|${column.stateName()} column|">
             <div class="board-column-header">
-                <h2 class="h6 mb-0 text-capitalize"
-                    th:text="${#strings.toLowerCase(#strings.replace(state.name(), '_', ' '))}">Backlog</h2>
+                <h2 class="h6 mb-0" th:text="${column.stateName()}">Backlog</h2>
                 <span class="badge text-bg-secondary" th:text="${#lists.size(tasks)}">0</span>
             </div>
             <p class="small text-body-secondary fst-italic mb-0" th:if="${#lists.isEmpty(tasks)}">
