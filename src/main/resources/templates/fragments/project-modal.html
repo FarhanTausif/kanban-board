@@ -104,7 +104,7 @@
     <div class="modal-dialog modal-lg modal-dialog-centered kb-modal-dialog">
         <div class="modal-content kb-modal-content">
             <form method="post"
-                  th:action="${editingProjectId == null} ? @{/projects} : @{/projects/{id}(id=${editingProjectId})}"
+                  th:action="${editProjectAction}"
                   th:object="${editProjectForm}" novalidate>
                 <div class="modal-header kb-modal-header">
                     <h2 class="modal-title kb-modal-title" id="project-edit-title">Edit project</h2>

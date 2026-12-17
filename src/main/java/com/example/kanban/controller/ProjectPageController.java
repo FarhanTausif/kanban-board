@@ -5,7 +5,6 @@ import com.example.kanban.dto.ProjectForm;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
-import com.example.kanban.dto.WorkflowStateResponse;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.service.ProjectService;
@@ -19,7 +18,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -55,7 +53,7 @@ public class ProjectPageController {
         if (edit != null) {
             ProjectResponse project = projectService.getProject(edit);
             if (!model.containsAttribute(EDIT_FORM)) {
-                model.addAttribute(EDIT_FORM, toEditForm(project));
+                model.addAttribute(EDIT_FORM, ProjectEditForm.from(project));
             }
             model.addAttribute(EDITING_PROJECT_ID, edit);
             model.addAttribute(OPEN_MODAL, "edit");
@@ -96,8 +94,7 @@ public class ProjectPageController {
             return renderProjects(model);
         }
         try {
-            projectService.updateProject(projectId, new ProjectRequest(form.name(), form.description(), null,
-                    stateRequests(form.workflowStateIds(), form.workflowStateNames())));
+            projectService.updateProject(projectId, form.toProjectRequest());
         } catch (IllegalArgumentException exception) {
             binding.rejectValue("workflowStateNames", "invalid", exception.getMessage());
             model.addAttribute(EDITING_PROJECT_ID, projectId);
@@ -128,44 +125,15 @@ public class ProjectPageController {
         if (!model.containsAttribute(EDIT_FORM)) {
             model.addAttribute(EDIT_FORM, new ProjectEditForm("", "", "", List.of(), List.of()));
         }
+        Object editingId = model.getAttribute(EDITING_PROJECT_ID);
+        model.addAttribute("editProjectAction",
+                editingId == null ? "/projects" : "/projects/" + editingId);
         return "projects";
-    }
-
-    private static ProjectEditForm toEditForm(ProjectResponse project) {
-        List<WorkflowStateResponse> states = project.workflowStates() == null
-                ? List.of()
-                : project.workflowStates();
-        List<String> stateIds = states.stream()
-                .map(state -> state.id().toString())
-                .toList();
-        List<String> stateNames = states.stream()
-                .map(WorkflowStateResponse::name)
-                .toList();
-        return new ProjectEditForm(project.name(), project.description(), project.projectPrefix(),
-                stateIds, stateNames);
     }
 
     private static List<WorkflowStateRequest> newStateRequests(List<String> stateNames) {
         return stateNames.stream()
                 .map(name -> new WorkflowStateRequest(null, name))
                 .toList();
-    }
-
-    private static List<WorkflowStateRequest> stateRequests(List<String> stateIds, List<String> stateNames) {
-        List<WorkflowStateRequest> states = new ArrayList<>();
-        for (int index = 0; index < stateNames.size(); index++) {
-            String rawId = stateIds != null && index < stateIds.size() ? stateIds.get(index) : null;
-            UUID stateId = rawId == null || rawId.isBlank() ? null : parseStateId(rawId);
-            states.add(new WorkflowStateRequest(stateId, stateNames.get(index)));
-        }
-        return states;
-    }
-
-    private static UUID parseStateId(String value) {
-        try {
-            return UUID.fromString(value.trim());
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException("Workflow state id is invalid.");
-        }
     }
 }

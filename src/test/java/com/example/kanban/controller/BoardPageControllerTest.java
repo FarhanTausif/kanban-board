@@ -3,14 +3,21 @@ package com.example.kanban.controller;
 import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ProjectEditForm;
+import com.example.kanban.dto.ProjectRequest;
+import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.dto.UserSummaryResponse;
+import com.example.kanban.dto.WorkflowStateRequest;
+import com.example.kanban.dto.WorkflowStateResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.TaskService;
 import com.example.kanban.service.UserService;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,10 +72,14 @@ class BoardPageControllerTest {
     @MockitoBean
     private UserService userService;
 
+    @MockitoBean
+    private ProjectService projectService;
+
     @BeforeEach
-    void stubUserDirectory() {
+    void stubBoardDependencies() {
         lenient().when(userService.listUsers()).thenReturn(List.of(
                 new UserSummaryResponse(ASSIGNEE_ID, "alice")));
+        lenient().when(projectService.getProject(PROJECT_ID)).thenReturn(boardProject());
     }
 
     @Test
@@ -98,7 +109,12 @@ class BoardPageControllerTest {
                 .andExpect(content().string(containsString("id=\"task-create-story-points\"")))
                 .andExpect(content().string(containsString("id=\"task-create-assignee\"")))
                 .andExpect(content().string(containsString("id=\"task-create-tester\"")))
-                .andExpect(content().string(containsString("alice")));
+                .andExpect(content().string(containsString("alice")))
+                .andExpect(content().string(containsString("Edit workflow")))
+                .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
+                .andExpect(content().string(containsString(
+                        "action=\"/projects/" + PROJECT_ID + "/board/edit\"")))
+                .andExpect(content().string(containsString("data-board-viewport")));
     }
 
     @Test
@@ -288,6 +304,90 @@ class BoardPageControllerTest {
     }
 
     @Test
+    void updateProjectFromBoardRedirectsToBoardAndMapsStateRows() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("description", "Updated")
+                        .param("workflowStateIds", BACKLOG_STATE_ID.toString(), "")
+                        .param("workflowStateNames", "Backlog", "New State"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(projectService).updateProject(eq(PROJECT_ID),
+                eq(new ProjectRequest("Renamed", "Updated", null, List.of(
+                        new WorkflowStateRequest(BACKLOG_STATE_ID, "Backlog"),
+                        new WorkflowStateRequest(null, "New State")))));
+    }
+
+    @Test
+    void invalidBoardProjectEditRerendersBoardWithEditModal() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "")
+                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
+                        .param("workflowStateNames", "Backlog"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(model().attribute("editingProjectId", PROJECT_ID))
+                .andExpect(content().string(containsString("data-open=\"true\"")))
+                .andExpect(content().string(containsString("is-invalid")));
+
+        verify(projectService, never()).updateProject(any(), any());
+    }
+
+    @Test
+    void boardProjectEditReportsInUseStateInTheModal() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new WorkflowStateInUseException(PROJECT_ID, BACKLOG_STATE_ID));
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("workflowStateIds", REVIEW_STATE_ID.toString())
+                        .param("workflowStateNames", "Review"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(content().string(containsString("still contains tasks")))
+                .andExpect(content().string(containsString("value=\"Review\"")));
+    }
+
+    @Test
+    void boardProjectEditRejectsInvalidStateIdString() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("workflowStateIds", "not-a-uuid")
+                        .param("workflowStateNames", "Review"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(content().string(containsString("Workflow state id is invalid.")))
+                .andExpect(content().string(containsString("value=\"Review\"")));
+
+        verify(projectService, never()).updateProject(any(), any());
+    }
+
+    @Test
+    void boardProjectEditForMissingProjectRendersNotFoundPage() throws Exception {
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new ProjectNotFoundException(PROJECT_ID));
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
+                        .param("workflowStateNames", "Backlog"))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
+    }
+
+    @Test
     void deleteTaskRedirectsToBoard() throws Exception {
         mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/delete", PROJECT_ID, TASK_ID))
                 .andExpect(status().is3xxRedirection())
@@ -369,5 +469,14 @@ class BoardPageControllerTest {
     private static TaskResponse task(UUID id, String title, UUID stateId, String stateName, Priority priority) {
         return new TaskResponse(id, PROJECT_ID, 1, "KAN-1", title, "Details", stateId, stateName, priority,
                 0, UPDATED_AT);
+    }
+
+    private static ProjectResponse boardProject() {
+        return new ProjectResponse(PROJECT_ID, "KAN", "Demo", "First board", UPDATED_AT, UPDATED_AT,
+                List.of(
+                        new WorkflowStateResponse(BACKLOG_STATE_ID, "Backlog", 0),
+                        new WorkflowStateResponse(IN_PROGRESS_STATE_ID, "In Progress", 1),
+                        new WorkflowStateResponse(REVIEW_STATE_ID, "Review", 2),
+                        new WorkflowStateResponse(DONE_STATE_ID, "Done", 3)));
     }
 }

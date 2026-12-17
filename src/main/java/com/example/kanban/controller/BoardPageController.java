@@ -3,11 +3,15 @@ package com.example.kanban.controller;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskForm;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ProjectEditForm;
+import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.UserSummaryResponse;
+import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.TaskService;
 import com.example.kanban.service.UserService;
 import jakarta.validation.Valid;
@@ -26,7 +30,8 @@ import java.util.UUID;
 
 /**
  * Thymeleaf page for one project's board. Every route carries the project id; a task id from another project
- * is reported as missing (404), exactly like the JSON API.
+ * is reported as missing (404), exactly like the JSON API. The board hosts the project edit modal in place so
+ * workflow states can be edited without leaving the board.
  */
 @Controller
 public class BoardPageController {
@@ -34,13 +39,20 @@ public class BoardPageController {
     static final String CREATE_FORM = "createTaskForm";
     static final String EDIT_FORM = "editTaskForm";
     static final String OPEN_MODAL = "openTaskModal";
+    static final String EDIT_PROJECT_FORM = "editProjectForm";
+    static final String OPEN_PROJECT_MODAL = "openProjectModal";
+    static final String EDITING_PROJECT_ID = "editingProjectId";
+    static final String EDIT_PROJECT_ACTION = "editProjectAction";
 
     private final TaskService taskService;
     private final UserService userService;
+    private final ProjectService projectService;
 
-    public BoardPageController(TaskService taskService, UserService userService) {
+    public BoardPageController(TaskService taskService, UserService userService,
+                               ProjectService projectService) {
         this.taskService = taskService;
         this.userService = userService;
+        this.projectService = projectService;
     }
 
     @GetMapping("/projects/{projectId}/board")
@@ -80,10 +92,36 @@ public class BoardPageController {
         return redirectToBoard(projectId);
     }
 
+    @PostMapping("/projects/{projectId}/board/edit")
+    public String updateProjectFromBoard(@PathVariable UUID projectId,
+                                         @Valid @ModelAttribute(EDIT_PROJECT_FORM) ProjectEditForm form,
+                                         BindingResult binding, Model model) {
+        if (binding.hasErrors()) {
+            return rerenderBoardWithProjectModal(projectId, model);
+        }
+        try {
+            projectService.updateProject(projectId, form.toProjectRequest());
+        } catch (IllegalArgumentException exception) {
+            binding.rejectValue("workflowStateNames", "invalid", exception.getMessage());
+            return rerenderBoardWithProjectModal(projectId, model);
+        } catch (WorkflowStateInUseException exception) {
+            binding.rejectValue("workflowStateNames", "in-use",
+                    "A removed workflow state still contains tasks. Move or delete its tasks first.");
+            return rerenderBoardWithProjectModal(projectId, model);
+        }
+        return redirectToBoard(projectId);
+    }
+
     @PostMapping("/projects/{projectId}/tasks/{taskId}/delete")
     public String deleteTask(@PathVariable UUID projectId, @PathVariable UUID taskId) {
         taskService.deleteTask(projectId, taskId);
         return redirectToBoard(projectId);
+    }
+
+    private String rerenderBoardWithProjectModal(UUID projectId, Model model) {
+        model.addAttribute(EDITING_PROJECT_ID, projectId);
+        model.addAttribute(OPEN_PROJECT_MODAL, "edit");
+        return renderBoard(projectId, model);
     }
 
     private String renderBoard(UUID projectId, Model model) {
@@ -95,6 +133,12 @@ public class BoardPageController {
         if (!model.containsAttribute(EDIT_FORM)) {
             model.addAttribute(EDIT_FORM, new TaskForm("", "", Priority.MEDIUM));
         }
+        if (!model.containsAttribute(EDIT_PROJECT_FORM)) {
+            ProjectResponse project = projectService.getProject(projectId);
+            model.addAttribute(EDIT_PROJECT_FORM, ProjectEditForm.from(project));
+        }
+        model.addAttribute(EDITING_PROJECT_ID, projectId);
+        model.addAttribute(EDIT_PROJECT_ACTION, "/projects/" + projectId + "/board/edit");
         List<UserSummaryResponse> users = userService.listUsers();
         Map<UUID, String> userNames = new LinkedHashMap<>();
         for (UserSummaryResponse user : users) {

@@ -12,6 +12,8 @@
             <a class="kb-back-link" th:href="@{/projects}">&#8592; All projects</a>
         </div>
         <div class="kb-board-actions">
+            <button type="button" class="kb-btn kb-btn-secondary" data-bs-toggle="modal"
+                    data-bs-target="#project-edit-modal">Edit workflow</button>
             <button type="button" class="kb-btn kb-btn-primary" data-bs-toggle="modal"
                     data-bs-target="#task-create-modal">New task</button>
         </div>
@@ -40,6 +42,8 @@
     </div>
 </main>
 
+<th:block th:replace="~{fragments/workflow-state-builder :: shared}"></th:block>
+<th:block th:replace="~{fragments/project-modal :: edit}"></th:block>
 <th:block th:replace="~{fragments/task-modal :: create}"></th:block>
 <th:block th:replace="~{fragments/task-modal :: edit}"></th:block>
 <th:block th:replace="~{fragments/header :: scripts}"></th:block>
