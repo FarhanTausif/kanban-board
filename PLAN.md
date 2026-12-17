@@ -3,7 +3,7 @@
 Single source of truth for scope, design, and progress. This document supersedes `kanban-plan.pdf` wherever
 they conflict. Binding rules live in `AGENTS.md`; architecture detail in `docs/architecture/README.md`.
 
-Last refined: 2026-12-15.
+Last refined: 2026-12-17.
 
 ## Status
 
@@ -12,8 +12,8 @@ Last refined: 2026-12-15.
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012/0013/0014/0015/0016, ERD, V1–V3 schema, architecture guard, docs and skills aligned |
 | 2 — Backend | ✅ done | `Project`/`Task` model, repositories + JPQL, `ProjectService`/`TaskService`, DTOs, exceptions, `CurrentUserProvider` + local user bootstrap, model/repository/service tests; extended by ADR-0019/0020/0021 for workflow states, ticket keys, and ticket metadata |
-| 3 — Web UI | ✅ done | Thymeleaf page controllers, form DTOs, templates + fragments, project workflow state builder, dynamic board columns, metadata task modals, vendored Bootstrap 5.3.9, scoped page advice, MockMvc page tests |
-| 4 — REST API | ✅ done | `/api/v1` JSON controllers including `GET /api/v1/users`, request/response DTOs, scoped `RestExceptionHandler` with 409 conflicts, MockMvc slice tests + full-path tests; delivered before phase 3 |
+| 3 — Web UI | ✅ done | Thymeleaf page controllers, form DTOs, templates + fragments, project workflow state builder, dynamic board columns, metadata task modals, vendored Bootstrap 5.3.9, scoped page advice, MockMvc page tests; extended by the UX follow-up: custom `kb-*` CSS, scrollable modals, viewport-pinned board scroll, in-place workflow editing on the board, drag-and-drop and within-column reordering (ADR-0023) |
+| 4 — REST API | ✅ done | `/api/v1` JSON controllers including `GET /api/v1/users` and `PUT .../tasks/{taskId}/position`, request/response DTOs, scoped `RestExceptionHandler` with 409 conflicts, MockMvc slice tests + full-path tests; delivered before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec (`docs/api/openapi.yaml`), example payloads, error catalog for the post-issue-#5 `v1` contract |
 | 6 — Quality | ⬜ not started | Complete test pyramid, ADRs, docs |
 
@@ -34,8 +34,23 @@ Branch `enhancement/5-project-task-enhancement` implements the project/task enha
 - [x] Documentation aligned: architecture, ERD, plan, agent guide, development/DoD guides, and skills.
 
 Phase 5 (API contract) is next and stays a separate change set. The OpenAPI document must describe the
-post-issue-#5 `v1` shapes, including workflow states, ticket keys, ticket metadata, user directory, and the
-`409 Conflict` catalog entry.
+post-issue-#5 `v1` shapes, including workflow states, ticket keys, ticket metadata, user directory, the
+`409 Conflict` catalog entry, and the additive `PUT .../tasks/{taskId}/position` endpoint.
+
+### UX/UI follow-up — complete
+
+- [x] Project create/edit modals scroll within the viewport so every workflow state remains reachable; the
+      header and footer stay fixed and validation errors preserve entered values. The project prefix stays
+      read-only and immutable.
+- [x] The board exposes **Edit workflow** in place, reusing the shared project edit modal with
+      `POST /projects/{projectId}/board/edit` delegating to `ProjectService.updateProject`.
+- [x] The board uses a viewport-fitted layout (`100dvh`) whose horizontal scrollbar stays at the bottom of the
+      screen while columns scroll vertically.
+- [x] Custom project-owned `kb-*` CSS (warm neutral canvas, ink text, teal primary, terracotta accent) replaces
+      generic Bootstrap button/component visuals; vendored Bootstrap supplies modal behaviour only.
+- [x] Cross-column drag-and-drop appends through the existing move form; same-column drag reorders through the
+      additive position endpoint with accessible select + Move and Move up/down fallbacks (ADR-0023).
+- [x] Gate: `./scripts/verify-architecture.sh` and `./gradlew check` green.
 
 ### Phase 0–1 — complete (environment, foundation, architecture; PR #1)
 
@@ -88,21 +103,23 @@ ticket-key, and user-reference/ticket-metadata evolution described above.
 ### Phase 3 — Web UI
 
 - [x] `ProjectPageController` (`/`, `/projects`, project create/edit/delete with `?edit={id}`) and
-      `BoardPageController` (board, task create/edit/move/delete); POST-redirect-GET; controllers delegate to
-      services and the board page loads the read-only user directory for assignee/tester pickers.
-- [x] `ProjectForm`, `ProjectEditForm`, `TaskForm`, and `MoveTaskForm` records with `@Valid @ModelAttribute` +
-      `BindingResult`; a failed submit re-renders the page with field errors, the entered values, and the modal
-      open. Project create maps duplicate-prefix failures and project update maps invalid state lists and
-      in-use-state removal to field errors.
-- [x] `projects.html` and `board.html` with the `header`, `project-card`, `project-modal`, `task-card`, and
-      `task-modal` fragments, plus `error/400` and `error/404`.
+      `BoardPageController` (board, task create/edit/move/reorder/delete, in-place project edit); POST-redirect-GET;
+      controllers delegate to services and the board page loads the read-only user directory for assignee/tester
+      pickers.
+- [x] `ProjectForm`, `ProjectEditForm`, `TaskForm`, `MoveTaskForm`, and `ReorderTaskForm` records with
+      `@Valid @ModelAttribute` + `BindingResult`; a failed submit re-renders the page with field errors, the
+      entered values, and the modal open. Project create maps duplicate-prefix failures and project update maps
+      invalid state lists and in-use-state removal to field errors.
+- [x] `projects.html` and `board.html` with the `header`, `project-card`, `project-modal`, `workflow-state-builder`,
+      `task-card`, and `task-modal` fragments, plus `error/400` and `error/404`.
 - [x] Project workflow state builder (add/reorder/remove state rows with preset datalist) and dynamic board
       columns from `BoardResponse.columns`; task cards show ticket key, type, priority, title, description
       preview, assignee, story points, and updated date; task modals capture type, story points, assignee, tester
       and prefill edit fields through `app.js`.
 - [x] Vendored Bootstrap 5.3.9 under `static/vendor/bootstrap/` with a `VERSION`/checksum manifest and its MIT
-      licence; `static/css/app.css` for the board and badges; `static/js/app.js` for modal auto-open, edit-modal
-      prefilling, delete confirmation, and the project state builder. No CDN.
+      licence; `static/css/app.css` owns the custom visual system, scrollable modals, board viewport, badges,
+      state builder, and drag-and-drop states; `static/js/app.js` handles modal auto-open, edit-modal prefilling,
+      delete confirmation, the project state builder, and drag-and-drop form submission. No CDN.
 - [x] `PageExceptionHandler` scoped with `assignableTypes` and ordered first, so page failures render HTML
       while the REST advice keeps `ProblemDetail`.
 - [x] MockMvc page tests: renders, redirects, validation re-render with modal flags, state-builder fields,
@@ -118,8 +135,8 @@ The services and DTOs from phase 2 are the whole contract, so the API needed no 
       `BoardController` (`/api/v1/projects/{projectId}/board`), and `UserController` (`/api/v1/users`); every
       method delegates to one service call.
 - [x] Request DTOs: `CreateProjectRequest`, `UpdateProjectRequest` (with `WorkflowStateInput`),
-      `CreateTaskRequest`, `UpdateTaskRequest`, `MoveTaskRequest`; controllers map them to the service
-      `ProjectRequest`/`TaskRequest`/`MoveTaskRequest`.
+      `CreateTaskRequest`, `UpdateTaskRequest`, `MoveTaskRequest`, `ReorderTaskRequest`; controllers map them to
+      the service `ProjectRequest`/`TaskRequest`/`MoveTaskRequest`/`ReorderTaskRequest`.
 - [x] Response DTOs: `CreatedResponse`, `ProjectSummaryResponse`, `ProjectResponse`,
       `WorkflowStateResponse`, `TaskResponse`, `BoardResponse`, `BoardColumnResponse`, `UserSummaryResponse`.
 - [x] `RestExceptionHandler`, scoped with `assignableTypes` (including `UserController`) and ordered first:
@@ -161,10 +178,14 @@ GET /projects                               GET  /api/v1/projects
   a required type and priority, optional story points, and optional assignee/tester references; the reporter is
   resolved from the current user.
 - New tasks append to the end of the project's first workflow column and move between columns through an
-  explicit state sub-resource carrying a state id.
-- The MVP ships a server-rendered Thymeleaf UI **and** a JSON REST API. Both call the same services.
-- Drag-and-drop, task reordering beyond append-to-end, priority filtering, user management/login, and changing
-  a project prefix after creation are post-MVP.
+  explicit state sub-resource carrying a state id; moving across columns appends to the destination. Tasks can
+  also be reordered within their column via drag-and-drop, Move up/down buttons, or the position sub-resource.
+- The board exposes **Edit workflow** in place, reusing the project edit modal and update validation, without
+  leaving the board; project prefixes remain immutable.
+- The MVP ships a server-rendered Thymeleaf UI **and** a JSON REST API. Both call the same services. The UI
+  uses a project-owned `kb-*` visual system; the board is viewport-pinned with horizontal scrolling and the
+  project modals scroll internally.
+- Priority filtering, user management/login, and changing a project prefix after creation are post-MVP.
 
 ## 2. Domain model (JPA entities)
 
@@ -207,7 +228,7 @@ GET /projects                               GET  /api/v1/projects
 | `storyPoints` | `Integer` | Optional; zero or more when present; null on update clears it |
 | `stateId` | `UUID` | Required; references a `workflow_states` row belonging to the task's project |
 | `priority` | `Priority` | Required, default `MEDIUM` on create; null on update leaves it unchanged |
-| `position` | `int` | `>= 0`, ordering within a project + state column; append-to-end |
+| `position` | `int` | `>= 0`, ordering within a project + state column; append-to-end on create/move; reorder normalizes the column to `0..n-1` |
 | `assigneeId` | `UUID` | Optional; must reference an existing `users` row; null on update clears it |
 | `reporterId` | `UUID` | Required; immutable; resolved from `CurrentUserProvider` on create |
 | `testerId` | `UUID` | Optional; must reference an existing `users` row; null on update clears it |
@@ -256,7 +277,9 @@ Invariants:
    another project is indistinguishable from a missing one: 404.
 7. `priority` is never null; new tasks default to `MEDIUM`. `type` is never null; new tasks default to `TASK`.
 8. `position >= 0`. Creating a task or moving it to another state appends it to the end of that state's column.
-   Moving to the current state is a no-op and does not change `updatedAt`.
+   Moving to the current state is a no-op and does not change `updatedAt`. Reordering within the current
+   column takes the zero-based final index after removing the task from its column, normalizes the column to
+   `0..n-1`, and touches only the moved task and tasks whose position changed; an out-of-range index is `400`.
 9. Ticket numbers start at 1 per project, are unique within the project, and are immutable. The display key is
    derived as `projectPrefix + "-" + ticketNumber`; the project row is locked during allocation so concurrent
    creates cannot share a number.
@@ -277,7 +300,7 @@ Similarly, never accept `reporterId` from a request DTO (ADR-0021).
 
 ## 3. Services
 
-Thirteen service methods across three services. Each takes plain Java input (DTOs or primitives) and returns
+Fourteen service methods across three services. Each takes plain Java input (DTOs or primitives) and returns
 plain Java output (DTOs or void). Page forms and API request records are mapped to these service DTOs by the
 controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf types.
 
@@ -294,6 +317,7 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
 | `TaskService.updateTask` | `projectId`, `taskId`, `TaskRequest` | `TaskResponse` | `TaskRepository`, `ProjectRepository`, `WorkflowStateRepository`, `UserRepository` |
 | `TaskService.deleteTask` | `projectId`, `taskId` | void | `TaskRepository` |
 | `TaskService.moveTask` | `projectId`, `taskId`, `MoveTaskRequest` | `TaskResponse` | `TaskRepository`, `ProjectRepository`, `WorkflowStateRepository` |
+| `TaskService.reorderTask` | `projectId`, `taskId`, `ReorderTaskRequest` | `TaskResponse` | `TaskRepository`, `ProjectRepository`, `WorkflowStateRepository` |
 | `TaskService.getBoard` | `projectId` | `BoardResponse` | `ProjectRepository`, `WorkflowStateRepository`, `TaskRepository` |
 | `UserService.listUsers` | — | `List<UserSummaryResponse>` | `UserRepository` |
 
@@ -328,7 +352,13 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
 - `moveTask` resolves the target `stateId` project-scoped; a missing/foreign state throws
   `WorkflowStateNotFoundException` (404). Same-state moves no-op and do not touch `updatedAt`. Otherwise it
   reads `nextPosition(projectId, targetStateId)` before mutating the task's state/position/timestamp, because a
-  JPQL read auto-flushes pending changes.
+  JPQL read auto-flushes pending changes. Cross-column moves always append to the end of the target column.
+- `reorderTask` loads the task and its current state project-scoped, reads the column through
+  `findAllForProjectState(projectId, stateId)` ordered by `position ASC, id ASC`, validates `position` against
+  the column bounds (`IllegalArgumentException` → 400), returns the current representation without touching
+  timestamps when the index is unchanged, and otherwise removes/reinserts the task at the requested final
+  index and normalizes positions to `0..n-1`. Only the moved task and tasks whose position changed are touched
+  and saved. Missing or cross-project task/state ids are `404`.
 - `getBoard` loads the project, ordered workflow states, and project tasks ordered by position, then groups
   tasks into ordered `BoardColumnResponse` entries with state id/name/position and task responses. Missing
   project → 404.
@@ -402,8 +432,9 @@ Notes:
 - `tasks.project_id`, `tasks.state_id`, and the user reference ids are UUID columns, not JPA associations.
   State lookup is project-scoped in the service, so a state id from another project behaves like a missing
   state (404).
-- No `UNIQUE (project_id, state_id, position)`: append-to-end plus future reordering allows gaps. No unique
-  `(project_id, position)` on `workflow_states`: swaps are normalized inside one transaction.
+- No `UNIQUE (project_id, state_id, position)`: append-to-end plus within-column reordering allows gaps and the
+  service normalizes positions inside one transaction. No unique `(project_id, position)` on `workflow_states`:
+  swaps are normalized inside one transaction.
 - `priority` and `type` are stored as enum names (`@Enumerated(EnumType.STRING)`); ordinals are forbidden.
   `WorkflowState` names are per-project row data, not an enum.
 - `users` is mapped read-only; `password_hash` stores encoded values only, has no accessor, and never leaves
@@ -426,8 +457,9 @@ templates/
 ├── fragments/
 │   ├── header.html                # head/nav/scripts; vendor Bootstrap + app.js
 │   ├── project-card.html          # prefix, name, description, count, updated, actions
-│   ├── project-modal.html         # create/edit project + workflow state builder
-│   ├── task-card.html             # ticket key, type, priority, title, assignee, story points, move/edit/delete
+│   ├── project-modal.html         # scrollable create/edit project modals + workflow state builder
+│   ├── workflow-state-builder.html # shared datalist and state-row template
+│   ├── task-card.html             # ticket key, type, priority, title, assignee, story points, DnD/move/reorder/edit/delete
 │   └── task-modal.html            # create/edit task with type, story points, assignee, tester
 └── error/
     ├── 400.html
@@ -437,17 +469,23 @@ templates/
 - `projects.html` iterates `ProjectSummaryResponse` items and shows an empty state when none exist. Cards show
   the project prefix badge, name, description, task count, updated time, and Open board/Edit/Delete actions;
   delete confirmation includes the task count.
-- `board.html` renders the project prefix and name, an ordered list of columns from `BoardResponse.columns`
-  (workflow state order), per-column counts and empty states, and cards in `position` order.
+- `board.html` renders the project prefix and name, an **Edit workflow** action opening the shared project edit
+  modal in place, a viewport-pinned horizontal board region whose columns come from `BoardResponse.columns`
+  (workflow state order) with internal vertical scrolling, per-column counts and empty states, and cards in
+  `position` order. The horizontal scrollbar stays at the bottom of the viewport.
 - `task-card.html` shows ticket key, human-readable type badge, priority badge, title, short description,
-  assignee username or "Unassigned", story points or "No estimate", updated time, edit/delete controls, and a
-  move form selecting from the project's workflow state ids.
+  assignee username or "Unassigned", story points or "No estimate", updated time, edit/delete controls, a move
+  form selecting from the project's workflow state ids, Move up/down reorder forms, and drag attributes/hidden
+  reorder form used by the JS enhancement.
 - `task-modal.html` is shared by create and edit; fields are title, description, type, priority, story points,
   assignee, and tester. It is opened by a model flag after validation failure; `app.js` prefills the edit modal
   from card data attributes.
-- Project create/edit modals include a prefix field (read-only on edit) and a workflow state builder:
-  create defaults to the seven preset names, rows can be added/reordered/removed, and edit rows carry existing
-  state ids alongside names. `GET /projects?edit={id}` loads the project and its current states for editing.
+- Project create/edit modals are viewport-height flex dialogs with a sticky header/footer and a scrollable body
+  so all workflow states remain reachable; they include a prefix field (read-only on edit) and a workflow state
+  builder: create defaults to the seven preset names, rows can be added/reordered/removed, and edit rows carry
+  existing state ids alongside names. `GET /projects?edit={id}` loads the project and its current states for
+  editing; the board renders the edit modal from `ProjectService.getProject` and posts to its board-scoped edit
+  route. Validation errors keep the modal open with entered values.
 - Do not sort in templates. Column order comes from `BoardResponse.columns` (workflow state position); card
   order comes from task `position`.
 - No business rules in templates. Escape user content with `th:text`; `th:utext` is forbidden.
@@ -461,10 +499,12 @@ templates/
 | POST | `/projects` | `createProject` | redirect to `/projects` |
 | POST | `/projects/{projectId}` | `updateProject` | redirect to `/projects` |
 | POST | `/projects/{projectId}/delete` | `deleteProject` | redirect to `/projects` |
-| GET | `/projects/{projectId}/board` | `getBoard` + `listUsers` for pickers | `board` view |
+| GET | `/projects/{projectId}/board` | `getBoard` + `getProject` + `listUsers` for pickers/edit modal | `board` view |
+| POST | `/projects/{projectId}/board/edit` | `updateProject` | redirect to the board |
 | POST | `/projects/{projectId}/tasks` | `createTask` | redirect to the board |
 | POST | `/projects/{projectId}/tasks/{taskId}` | `updateTask` | redirect to the board |
 | POST | `/projects/{projectId}/tasks/{taskId}/state` | `moveTask` | redirect to the board |
+| POST | `/projects/{projectId}/tasks/{taskId}/position` | `reorderTask` | redirect to the board |
 | POST | `/projects/{projectId}/tasks/{taskId}/delete` | `deleteTask` | redirect to the board |
 
 Every task route includes the project id. Never build a task-only URL.
@@ -486,6 +526,8 @@ public record TaskForm(@NotBlank @Size(max = 150) String title, String descripti
                        @Min(0) Integer storyPoints, UUID assigneeId, UUID testerId) {}
 
 public record MoveTaskForm(@NotNull UUID stateId) {}
+
+public record ReorderTaskForm(@NotNull @Min(0) Integer position) {}
 ```
 
 - `@Valid @ModelAttribute` plus `BindingResult`; on failure re-render the page with the modal open and the
@@ -497,8 +539,9 @@ public record MoveTaskForm(@NotNull UUID stateId) {}
   to `workflowStateNames` and `WorkflowStateInUseException` to an in-use field error. Both keep the modal open
   with entered values.
 - Unknown enum values in create/edit task modals bind as field errors and re-render with the modal open. The
-  move form has no `BindingResult`; malformed input/cross-project/missing state ids result in the scoped error
-  page (404 for missing project/task/state, 400 for malformed input).
+  move and reorder forms have no `BindingResult`; malformed input/cross-project/missing state ids or
+  out-of-range positions result in the scoped error page (404 for missing project/task/state, 400 for
+  malformed input and invalid positions).
 - The controller maps forms to service calls; services return DTOs for the page model. The controller never sees
   or maps JPA entities.
 
@@ -506,8 +549,10 @@ public record MoveTaskForm(@NotNull UUID stateId) {}
 
 - `projects` view: `List<ProjectSummaryResponse>`, create/edit forms, and edit modal state
   (`openProjectModal`, `editingProjectId`).
-- `board` view: `BoardResponse`, create/edit task forms, `users` (`List<UserSummaryResponse>`), `userNames`
-  (`Map<UUID, String>`), `priorities`, `types`, and modal state (`openTaskModal`, `editingTaskId`).
+- `board` view: `BoardResponse`, create/edit task forms, the project edit modal form/action and modal state
+  (`editProjectForm`, `editProjectAction`, `openProjectModal`, `editingProjectId`), `users`
+  (`List<UserSummaryResponse>`), `userNames` (`Map<UUID, String>`), `priorities`, `types`, and task modal state
+  (`openTaskModal`, `editingTaskId`).
 - No JPA entities, no Spring types, no Thymeleaf types in page model attributes.
 
 ### Page error handling
@@ -531,11 +576,16 @@ cannot distinguish them: scope each advice with `assignableTypes` instead.
 
 ### Static assets
 
-- Vendor Bootstrap 5.3.9 under `src/main/resources/static/vendor/bootstrap/`; no CDN.
-- `static/css/app.css` for board layout, priority/type badges, and state builder styling.
-- `static/js/app.js` only for modal auto-open, task edit-modal prefilling, delete confirmation, and the project
-  workflow state builder. Mutations stay as form POSTs; no business rules live in JavaScript.
-- Drag-and-drop is out of scope.
+- Vendor Bootstrap 5.3.9 under `src/main/resources/static/vendor/bootstrap/`; no CDN. Bootstrap supplies modal
+  behaviour only; the project-owned `kb-*` CSS in `static/css/app.css` owns the visual system (warm neutral
+  canvas, ink text, teal primary, terracotta accent), scrollable modals, viewport-pinned board scrolling, column
+  scrolling, badges, state builder, and drag-and-drop states.
+- `static/js/app.js` handles modal auto-open/focus, task edit-modal prefilling, delete confirmation, the project
+  workflow state builder, and HTML5 drag-and-drop form submission. Mutations stay as form POSTs; no business
+  rules live in JavaScript.
+- Drag-and-drop is a progressive enhancement: cross-column drag submits the card's move form (append-to-end),
+  same-column drag submits the hidden position form with the computed final index, and select + Move and Move
+  up/down controls remain the accessible fallbacks (ADR-0023).
 
 ### Accessibility and UX
 
@@ -545,6 +595,8 @@ cannot distinguish them: scope each advice with `assignableTypes` instead.
 - Empty states for no projects, empty columns, and no tasks.
 - Delete actions use POST + confirmation, never a GET link, and the project dialog states the task count.
 - Priority and type are conveyed by visible text, not colour alone.
+- Drag-and-drop is optional: keyboard and touch users can change state with select + Move and reorder with the
+  per-card Move up/Move down buttons; drag handles and disabled edge buttons expose text labels.
 
 ## 6. REST API
 
@@ -565,6 +617,7 @@ strict ADR-0018 rule applies (additive changes in `v1`, breaking changes in `/ap
 | GET | `/api/v1/projects/{projectId}/tasks/{taskId}` | `getTask` | 200 | `TaskResponse` |
 | PUT | `/api/v1/projects/{projectId}/tasks/{taskId}` | `updateTask` | 200 | `TaskResponse` |
 | PUT | `/api/v1/projects/{projectId}/tasks/{taskId}/state` | `moveTask` | 200 | `TaskResponse` |
+| PUT | `/api/v1/projects/{projectId}/tasks/{taskId}/position` | `reorderTask` | 200 | `TaskResponse` |
 | DELETE | `/api/v1/projects/{projectId}/tasks/{taskId}` | `deleteTask` | 204 | — |
 | GET | `/api/v1/users` | `listUsers` | 200 | `UserSummaryResponse[]` |
 
@@ -576,10 +629,10 @@ Conventions:
 - `PUT` is idempotent and returns the updated representation with `200`.
 - `DELETE` returns `204 No Content`; the resource is gone after the call.
 - `GET` collections return `200` with an array; single resources return `200` with an object.
-- Validation failures, malformed bodies, illegal service input (for example negative story points or a missing
-  user id), and unknown enum values return `400`; unknown project/task/state and cross-project task/state access
-  return `404`; duplicate project prefix and removing a workflow state that still contains tasks return
-  `409 Conflict`; an unsupported media type returns `415`.
+- Validation failures, malformed bodies, illegal service input (for example negative story points, a missing
+  user id, or an out-of-range reorder position), and unknown enum values return `400`; unknown project/task/state
+  and cross-project task/state access return `404`; duplicate project prefix and removing a workflow state that
+  still contains tasks return `409 Conflict`; an unsupported media type returns `415`.
 - Enums are serialized by name (`MEDIUM`, `URGENT`, `TASK`, `SUB_TASK`). Workflow states are exposed by their
   stable `stateId` and current `stateName`/column name, not an enum. Timestamps are ISO-8601 UTC `Instant`
   values.
@@ -613,6 +666,8 @@ public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title, String 
                                 UUID assigneeId, UUID testerId) {}        // null type keeps current; null optional fields clear
 
 public record MoveTaskRequest(@NotNull UUID stateId) {}
+
+public record ReorderTaskRequest(@NotNull @Min(0) Integer position) {}
 ```
 
 `CreateProjectRequest.workflowStates` is optional (omitted uses the seven defaults); when present it must be
@@ -620,7 +675,9 @@ non-empty. On update, omitted `workflowStates` leaves states unchanged; entries 
 existing state, entries without an id add a state, and omitted existing states are removed when task-free.
 `UpdateProjectRequest` has no prefix field because prefixes are immutable. On task update, `priority` is
 required; `type` is optional (null keeps current); null `storyPoints`/`assigneeId`/`testerId` clear those
-optional fields. `reporterId` never appears in a request DTO.
+optional fields. `reporterId` never appears in a request DTO. `ReorderTaskRequest.position` is the zero-based
+final index within the task's current column; an index outside `0..size-1` is `IllegalArgumentException` →
+`400`, and a missing/cross-project task is `404` (ADR-0023).
 
 ### Response DTOs (`dto`)
 
@@ -677,8 +734,8 @@ Mappings:
   (`https://kanban.example/errors/conflict`).
 - `MethodArgumentNotValidException` → `400` (`.../validation`) with an `errors` array of
   `{ "field": "...", "message": "..." }`.
-- `IllegalArgumentException` (service validation such as bad story points, missing assignee/tester user id, or
-  workflow state validation) → `400` (`.../validation`).
+- `IllegalArgumentException` (service validation such as bad story points, missing assignee/tester user id,
+  out-of-range reorder position, or workflow state validation) → `400` (`.../validation`).
 - `HttpMessageNotReadableException` → `400` (`.../malformed-request`).
 - Framework failures such as unsupported media type (415), non-UUID path segment, or unmapped path fall
   through to Boot's own `ProblemDetail` handling and still use `application/problem+json`.
@@ -711,6 +768,14 @@ boolean existsByProjectIdAndStateId(UUID projectId, UUID stateId);
        ORDER BY t.position ASC
        """)
 List<Task> findAllForProject(@Param("projectId") UUID projectId);
+
+@Query("""
+       SELECT t FROM Task t
+       WHERE t.projectId = :projectId AND t.stateId = :stateId
+       ORDER BY t.position ASC, t.id ASC
+       """)
+List<Task> findAllForProjectState(@Param("projectId") UUID projectId,
+                                  @Param("stateId") UUID stateId);
 
 @Query("""
        SELECT COALESCE(MAX(t.position), -1) + 1
@@ -776,7 +841,7 @@ own change set; neither gate depends on the other because both call the same ser
 | 2 — Backend | `Project`/`WorkflowState`/`Task`/`User` model, repositories + JPQL, `ProjectService`/`TaskService`/`UserService`, DTOs, exceptions, local user | Model + repository + service tests; schema validation |
 | 3 — Web UI | Page controllers, form DTOs, templates, fragments, workflow state builder, scoped `@ControllerAdvice` | MockMvc render/redirect/validation/404-page tests |
 | 4 — REST API | `@RestController` classes, request/response DTOs, scoped `@RestControllerAdvice` | MockMvc tests for status codes, JSON, `Location`, `ProblemDetail`, 409 |
-| 5 — API contract | `docs/api/openapi.yaml` (documents post-issue-#5 `v1`), example payloads, error catalog | Spec validates and matches the implemented `/api/v1` routes |
+| 5 — API contract | `docs/api/openapi.yaml` (documents post-issue-#5 `v1` plus `PUT .../tasks/{taskId}/position`), example payloads, error catalog | Spec validates and matches the implemented `/api/v1` routes |
 | 6 — Quality | Complete test pyramid, ADRs, docs | `./gradlew check`, arch guard, DoD |
 
 Use `/phase <n>`. Run `/verify` before claiming a gate passed.
@@ -797,7 +862,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Timestamps | Entity-owned: constructors use `Instant.now()`, `touch()` refreshes `updatedAt`; `Clock` only for non-entity time such as the bootstrap (ADR-0017) |
 | Board ordering | Workflow state `position` for columns; task `position` for cards |
 | Boundary enforcement | `scripts/verify-architecture.sh` |
-| Task reordering | Append-to-end only in MVP |
+| Task reordering | Append-to-end on create and cross-column move; within-column reorder normalizes `0..n-1` (ADR-0023) |
 
 ### Multi-project, workflow, tickets, users, and REST refinement
 
@@ -814,7 +879,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | User references | `User` read-only mapping of `users`; `UserRepository` looks up only; `UserSummaryResponse(id, username)` only user shape outside persistence; missing user id is 400; users are global, not project-scoped; no user CRUD or credentials exposure (ADR-0021) |
 | User directory | `GET /api/v1/users` ordered by `LOWER(username), username`; page assignee/tester selects use `UserService.listUsers()` (ADR-0021) |
 | Scoping | All task and workflow-state service methods and routes are project-scoped; cross-project access is 404 |
-| Positions | Tasks per `(projectId, stateId)`, append-to-end, gaps allowed; workflow states normalized `0..n-1` by position |
+| Positions | Tasks per `(projectId, stateId)`; append-to-end on create/move with gaps allowed; within-column reorder takes the final index and normalizes `0..n-1`; workflow states normalized `0..n-1` by position (ADR-0023) |
 | Priority | `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, string + check constraint, no ordering/filtering |
 | Task type | `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK`, default `TASK`, string + check constraint, display/classification only |
 | Story points | Optional integer `>= 0`; API/form allow null; update with null clears |
@@ -825,6 +890,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | Controllers | Two styles in `controller`: `@Controller` (Thymeleaf pages) and `@RestController` (`/api/v1` JSON); both call services |
 | DTO boundary | Services accept request DTOs and return response DTOs; entities never leave the service layer |
 | Web routing | POST-redirect-GET; page mutations are POST because HTML forms cannot send `PUT`/`DELETE` |
+| Board UX | Custom `kb-*` visual system; viewport-pinned board horizontal scrolling and column scrolling; scrollable project modals; in-place workflow editing on the board; HTML5 drag-and-drop over existing forms with select + Move and Move up/down fallbacks (ADR-0023) |
 | API style | Resource-oriented `/api/v1` paths, standard verbs, `Location` on create, RFC 9457 errors |
 | API versioning | `/api/v1` is the current contract; pre-release breaking changes evolve it in place (ADR-0022), and ADR-0018's strict additive/v2 rule returns from the first release; pages stay unversioned |
 | Error handling | Two `assignableTypes`-scoped advices ordered first: page views for page controllers; `ProblemDetail` for REST controllers, including 409 conflicts and 400/404/415 as documented |
@@ -841,8 +907,8 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
   `/api/v1/projects/{id}/board`.
 - Schema: `tasks` alone becomes users, projects, workflow_states, and tasks; workflow states are per-project
   rows and tickets gain metadata/user references.
-- Service methods: seven task service methods, five project service methods, and one read-only user directory
-  method; 13 total.
+- Service methods: eight task service methods, five project service methods, and one read-only user directory
+  method; 14 total.
 - Architecture: Clean Architecture/Ports & Adapters replaced by Spring Boot Layered Architecture (ADR-0012),
   with constructor injection only (ADR-0013).
 - DTO boundary: services return DTOs; controllers never see JPA entities.
@@ -857,16 +923,19 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
    cascade order (tasks → workflow states → project); count aggregation; prefix normalization/duplicates;
    workflow state create/update/reorder/remove/in-use/last-state validation; ticket allocation under lock;
    same-state no-op; metadata defaults/clearing/missing-user validation; reporter immutability; updated responses
-   returned by update/move; user directory ordering.
+   returned by update/move; reorder up/down/end, gap normalization, same-index no-op, invalid index, and
+   cross-project/missing tasks; user directory ordering.
 3. **Persistence** — all four tables, foreign keys, checks, unique constraints, ownership, enum/type strings,
-   per-project task positions, workflow state unique names/positions, ticket-number uniqueness, locks,
-   JPQL ordering/counts, and user reference restrictions.
+   per-project task positions, project-and-state-scoped column ordering, workflow state unique names/positions,
+   ticket-number uniqueness, locks, JPQL ordering/counts, and user reference restrictions.
 4. **Web** — view names, model attributes, redirects, rendered project/board fragments, workflow state builder
-   fields and modal flags, metadata modals/cards, validation re-render, 404/400 pages, `th:text` escaping, and
-   locally served assets.
+   fields and modal flags, in-place board workflow edit and validation re-render, metadata modals/cards,
+   move/reorder controls and drag-and-drop attributes, viewport/scrollable-modal structure, 404/400 pages,
+   `th:text` escaping, and locally served assets.
 5. **REST** — status codes (`200`/`201`/`204`/`400`/`404`/`409`/`415`), `Location`, JSON bodies, ticket keys,
-   state ids/names, ordered board columns, user directory, metadata defaults/clears, validation 400 with
-   `errors`, missing/cross-project 404, `ProblemDetail` media types/types, and full-path wiring.
+   state ids/names, ordered board columns, position reorder and invalid/cross-project cases, user directory,
+   metadata defaults/clears, validation 400 with `errors`, missing/cross-project 404, `ProblemDetail` media
+   types/types, and full-path wiring.
 
 Full conventions: `.opencode/skills/testing/SKILL.md`.
 
@@ -881,13 +950,16 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
   the configured local user seeded by `LocalUserBootstrap` (ADR-0016).
 - Projects can be created with a unique immutable prefix and either the seven default workflow states or a
   custom ordered non-empty list; duplicate prefixes are rejected (409 API, field error UI).
-- Projects can be edited (name/description and workflow states) and deleted from both surfaces; workflow states
-  can be added, renamed, reordered, and removed when task-free; removing an in-use state is rejected (409 API,
-  field error UI); at least one state always remains.
+- Projects can be edited (name/description and workflow states) and deleted from both surfaces, including
+  in-place workflow editing on the board; workflow states can be added, renamed, reordered, and removed when
+  task-free; removing an in-use state is rejected (409 API, field error UI); at least one state always remains.
+  Project create/edit modals scroll internally so all state rows remain reachable; the prefix stays read-only
+  and immutable.
 - `GET /projects` renders every project with prefix, task count, and last update; `GET /api/v1/projects` returns
   the same list as JSON.
-- `GET /projects/{id}/board` renders that project's ordered workflow columns and tasks; every project's board
-  is independent.
+- `GET /projects/{id}/board` renders that project's ordered workflow columns and tasks within a
+  viewport-pinned board whose horizontal scrollbar stays at the bottom of the screen; every project's board
+  is independent. The board offers **Edit workflow** in place.
 - Deleting a project removes its tasks, workflow states, and the project in one transaction on both surfaces;
   FKs remain `RESTRICT`.
 - Tickets receive project-local sequential numbers allocated under a pessimistic project lock and expose derived
@@ -896,6 +968,11 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
   both surfaces.
 - New tasks start in the project's first workflow state and append to the end of the column. Moving reads the
   destination position before changing state, appends to the destination column, and no-ops on same state.
+- Tasks can be reordered within their current column through drag-and-drop, Move up/down buttons, or
+  `PUT`/`POST .../tasks/{taskId}/position`; cross-column drag appends via the existing move form. The reorder
+  index is the zero-based final index after removing the task, invalid indexes return `400`, cross-project or
+  missing tasks return `404`, the column is normalized to `0..n-1`, and same-index reorders do not touch
+  `updatedAt`. The select + Move and Move up/down controls remain accessible fallbacks (ADR-0023).
 - Task metadata is supported end-to-end: required `type` defaulting to `TASK`, required `priority` defaulting to
   `MEDIUM`, optional non-negative `storyPoints`, optional existing assignee/tester, and immutable reporter
   resolved from `CurrentUserProvider`; null optional fields clear on update.
@@ -904,7 +981,7 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
 - The read-only user directory is available: `GET /api/v1/users` returns only `id`/`username` ordered by
   username; page pickers use it; missing assignee/tester user ids are rejected with 400; `password_hash` never
   appears outside model/repository; no user CRUD/login/Spring Security exists yet.
-- The REST API supports all 13 service methods with `201` + `Location`, `204`, and RFC 9457 `ProblemDetail`
+- The REST API supports all 14 service methods with `201` + `Location`, `204`, and RFC 9457 `ProblemDetail`
   including `409 Conflict`; `/api/v1` evolves in place pre-release (ADR-0022).
 - Service tests run with mocked repositories (no Spring context needed for pure logic).
 - Services return DTOs; controllers never import or return JPA entities.
@@ -919,9 +996,10 @@ Detailed checklist: `docs/definition-of-done.md`.
 
 Authentication/authorization enforcement, user management, and owner-scoped queries/cross-owner 404 behavior
 (the `users` table, `projects.owner_id`, and read-only user references are groundwork), multiple boards per
-project, drag-and-drop, task reordering beyond append-to-end, priority ordering/filtering, changing/aliasing a
-project prefix, per-state categories/WIP limits, state-removal reassignment workflows, due dates, labels,
-comments, activity history, notifications, pagination, CORS, project name uniqueness, archiving, soft delete.
+project, cross-column insertion at an arbitrary index (cross-column moves append to the end),
+priority ordering/filtering, changing/aliasing a project prefix, per-state categories/WIP limits,
+state-removal reassignment workflows, due dates, labels, comments, activity history, notifications, pagination,
+CORS, project name uniqueness, archiving, soft delete, and multi-select drag.
 API versioning is not out of scope: the JSON API lives under `/api/v1` and evolves in place until first release
 (ADR-0018, ADR-0022). Design so the remaining items can be added.
 

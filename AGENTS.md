@@ -17,7 +17,7 @@ Mockito · Testcontainers (optional, Docker required).
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012–0016, ERD, V1–V3 schema, architecture guard |
 | 2 — Backend | ✅ done | `Project`/`WorkflowState`/`Task`/`User` model, repositories + JPQL, services, DTOs, local user provider, tests |
-| 3 — Web UI | ✅ done | Thymeleaf page controllers, form DTOs, workflow state builder, dynamic board columns, ticket metadata modals, vendored Bootstrap 5.3.9, scoped page advice, MockMvc page tests |
+| 3 — Web UI | ✅ done | Thymeleaf page controllers, form DTOs, workflow state builder, dynamic board columns, ticket metadata modals, vendored Bootstrap 5.3.9, scoped page advice, MockMvc page tests; UX follow-up adds custom `kb-*` styling, scrollable modals, viewport-pinned board scrolling, in-place workflow editing on the board, and drag-and-drop / within-column task reordering (ADR-0023) |
 | 4 — REST API | ✅ done | `/api/v1` JSON controllers including `GET /api/v1/users`, request/response DTOs, scoped `RestExceptionHandler` with conflicts, slice + full-path tests; shipped before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog for the post-issue-#5 `v1` contract |
 | 6 — Quality | ⬜ not started | Full test pyramid, ADRs, docs |
@@ -156,18 +156,26 @@ Rules:
 - **Positions:** 0-based per `(project, stateId)`, append-to-end on create/move, gaps tolerated. Create starts
   in the project's first workflow state; a move reads `nextPosition` before changing the task's state because
   a JPQL read auto-flushes pending changes; same-state moves are no-ops and do not touch `updatedAt`.
-  Reordering is post-MVP.
+  Within-column reordering uses `TaskService.reorderTask` (`PUT .../tasks/{taskId}/position` or page
+  `POST .../position`): `position` is the zero-based final index after removing the task from its column,
+  invalid indexes are `400`, and the column is normalized to `0..n-1` while touching only moved/changed tasks
+  (ADR-0023).
 - **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages; `@RestController` serves
   JSON under `/api/v1`. Both call services only. The REST surface also includes the read-only
   `GET /api/v1/users` directory; there is no user mutation endpoint.
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
   content, no business rules in templates. Only `model.Priority` and `model.TaskType` enums may be imported by
   controllers/service DTOs; never JPA entities. Project create maps duplicate-prefix failures to a field
-  error; project update maps invalid state lists and in-use-state removal to field errors.
+  error; project update maps invalid state lists and in-use-state removal to field errors. The board exposes
+  **Edit workflow** in place via the shared project edit modal posting to `/projects/{projectId}/board/edit`.
+  Custom `kb-*` CSS owns the visual system; Bootstrap provides modal behavior only. Drag-and-drop and
+  Move up/down submit the existing move/reorder forms; the last card/member actions are fallbacks, not JS
+  business logic.
 - **API:** resource-oriented paths under `/api/v1`; no verbs in paths; task resources always nest under their
-  project. State changes use `PUT .../state` with `{ "stateId": "<uuid>" }`. The API is pre-release and evolves
-  `/api/v1` in place (ADR-0022); after the first release, additive changes stay in `v1` and breaking changes
-  add `/api/v2` (ADR-0018).
+  project. State changes use `PUT .../state` with `{ "stateId": "<uuid>" }` (append-to-end). Reordering within
+  the current state uses `PUT .../position` with `{ "position": <index> }` (ADR-0023). The API is pre-release
+  and evolves `/api/v1` in place (ADR-0022); after the first release, additive changes stay in `v1` and
+  breaking changes add `/api/v2` (ADR-0018).
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
   validation/malformed input/illegal service input, `404` for missing or cross-project resources, `409` for
   duplicate project prefix or removing an in-use workflow state, `415` for an unsupported media type.
@@ -199,12 +207,12 @@ This project is also a Spring learning vehicle. Prefer explicit, idiomatic Sprin
 
 Authentication/authorization enforcement, user management, login, and owner-scoped queries/cross-owner 404
 behavior (the `users` table, `projects.owner_id`, and read-only ticket user references are groundwork), multiple
-boards per project, drag-and-drop, task reordering beyond append-to-end, priority ordering/filtering, changing
-or aliasing a project's ticket prefix, per-state categories or WIP limits, a state-removal workflow that
-reassigns tasks instead of blocking in-use removal, due dates, labels, comments, activity history, notifications,
-pagination, CORS, project name uniqueness, archiving, soft delete. API versioning is no longer out of scope:
-the JSON API lives under `/api/v1` and evolves in place until first release (ADR-0018, ADR-0022). Design so the
-remaining items can be added, but do not build them.
+boards per project, cross-column insertion at an arbitrary index (cross-column moves append to the end),
+priority ordering/filtering, changing or aliasing a project's ticket prefix, per-state categories or WIP
+limits, a state-removal workflow that reassigns tasks instead of blocking in-use removal, due dates, labels,
+comments, activity history, notifications, pagination, CORS, project name uniqueness, archiving, soft delete.
+API versioning is no longer out of scope: the JSON API lives under `/api/v1` and evolves in place until first
+release (ADR-0018, ADR-0022). Design so the remaining items can be added, but do not build them.
 
 ## Harness
 

@@ -72,7 +72,8 @@ Current schema history (`V1`–`V7`):
 ./gradlew bootRun
 ```
 
-- UI: <http://localhost:8080/projects> (Thymeleaf; Bootstrap is served from `static/vendor/`, no CDN).
+- UI: <http://localhost:8080/projects> (Thymeleaf; custom `kb-*` CSS, vendored Bootstrap supplies modal behaviour
+  only, no CDN).
 - Project board: `http://localhost:8080/projects/{projectId}/board`.
 - API base: <http://localhost:8080/api/v1/projects>.
 - Board JSON: `http://localhost:8080/api/v1/projects/{projectId}/board`.
@@ -89,10 +90,19 @@ Key behavior to know when trying the app:
 - New projects require a unique uppercase-normalizable prefix (2–10 letters/digits starting with a letter) and
   start with the seven default workflow states unless the request supplies an ordered state list. The prefix is
   immutable and appears in every ticket key (`PREFIX-N`).
-- Project edit can rename/reorder existing states, add states, and remove task-free states. A state that still
-  contains tasks cannot be removed (`409` on the API, field error on the page).
+- Project create/edit modals scroll internally with a fixed header and footer so every workflow state remains
+  reachable; validation failures keep the modal open with entered values. Project edit can rename/reorder
+  existing states, add states, and remove task-free states. A state that still contains tasks cannot be removed
+  (`409` on the API, field error on the page). The prefix stays read-only and immutable.
+- The board is viewport-pinned (`100dvh`): its horizontal scrollbar stays at the bottom of the screen while
+  columns scroll vertically. **Edit workflow** opens the shared project edit modal in place and posts to
+  `/projects/{projectId}/board/edit`, redirecting back to the board (ADR-0023).
 - Board columns are ordered by workflow-state `position`; cards are ordered by `position` within each column.
-  Moving a task sends the destination `stateId`, not a fixed enum name.
+  Moving a task sends the destination `stateId`, appends to that column, and is a no-op on the same state.
+  Within a column, drag-and-drop or the Move up/down buttons post the zero-based final `position` to
+  `/projects/{projectId}/tasks/{taskId}/position`; the column is normalized to `0..n-1`, an out-of-range
+  position is `400`, and a same-index reorder does not change `updatedAt`. Drag-and-drop is a progressive
+  enhancement over the forms; select + Move and Move up/down are the accessible fallbacks (ADR-0023).
 - Task types are `EPIC`, `STORY`, `TASK`, `BUG`, `ENHANCEMENT`, `SUB_TASK` (default `TASK`); priorities are
   `LOW`, `MEDIUM`, `HIGH`, `URGENT` (default `MEDIUM`). Story points are optional and non-negative.
 - Assignee and tester are optional user ids from the read-only user directory. The reporter is resolved from the
@@ -105,18 +115,24 @@ Both surfaces work now. With the app running:
 ### Pages
 
 1. Open `/projects`, create a project with a unique prefix, name, optional description, and the default or
-   customized workflow states (reorder/add/remove rows in the state builder).
+   customized workflow states (reorder/add/remove rows in the state builder). With a long state list, confirm
+   the modal scrolls internally while its header/footer stay fixed.
 2. Open its board; create tasks with different types, priorities, optional story points, and optional
    assignee/tester. Confirm the ticket key appears as `PREFIX-1`, `PREFIX-2`, ...
-3. Move a task between the project's configured columns and confirm it appends to the target column.
-4. Submit an empty task title; confirm the form re-renders with the field error and values preserved. Try a
+3. Move a task between the project's configured columns with select + Move and confirm it appends to the target
+   column. Drag a card to another column and confirm it appends there too.
+4. Add several tasks to one column; reorder them with Move up/down and by dragging within the column. Confirm
+   the new order survives a refresh. Confirm the board's horizontal scrollbar stays at the bottom of the
+   viewport while columns scroll vertically.
+5. Submit an empty task title; confirm the form re-renders with the field error and values preserved. Try a
    negative story point value and confirm the field error.
-5. Open a second project and confirm its board, workflow columns, and ticket numbering are independent.
-6. Edit the project: rename/reorder/add a state, attempt to remove a state that contains tasks (expect a field
-   error), then remove an empty state successfully.
-7. Edit and delete a task.
-8. Delete the first project; confirm the task count in the dialog and that `/projects` no longer lists it.
-9. Open a task URL with the wrong project id; expect the 404 page.
+6. Open a second project and confirm its board, workflow columns, and ticket numbering are independent.
+7. From the board, open **Edit workflow**: rename/reorder/add a state, confirm the prefix is read-only, attempt
+   to remove a state that contains tasks (expect a field error with the modal still open), then remove an empty
+   state successfully and confirm the redirect back to the board.
+8. Edit and delete a task from the board.
+9. Delete the first project; confirm the task count in the dialog and that `/projects` no longer lists it.
+10. Open a task URL with the wrong project id; expect the 404 page.
 
 ### API
 
@@ -153,25 +169,30 @@ TASK_ID=<id from the response>
 curl -s "$BASE/projects/$PROJECT_ID/board"
 curl -s "$BASE/projects/$PROJECT_ID/tasks"
 
-# 7. Move the task -> 200 with the updated task
+# 7. Move the task -> 200 with the updated task (append-to-end)
 curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID/state" \
   -H 'Content-Type: application/json' \
   -d "{\"stateId\":\"$STATE_ID\"}"
 
-# 8. Update title/description/priority/type/story points -> 200
+# 8. Reorder within the current column (zero-based final index) -> 200
+curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID/position" \
+  -H 'Content-Type: application/json' \
+  -d '{"position":0}'
+
+# 9. Update title/description/priority/type/story points -> 200
 curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID" \
   -H 'Content-Type: application/json' \
   -d '{"title":"Write the REST API","description":"Done","priority":"URGENT","type":"BUG","storyPoints":5}'
 
-# 9. Second project: its board, states, and ticket numbers are independent
+# 10. Second project: its board, states, and ticket numbers are independent
 curl -i -X POST "$BASE/projects" \
   -H 'Content-Type: application/json' \
   -d '{"projectPrefix":"SECOND","name":"Second"}'
 
-# 10. Cross-project task id -> 404
+# 11. Cross-project task id -> 404
 curl -i "$BASE/projects/<other-project-id>/tasks/$TASK_ID"
 
-# 11. Duplicate prefix -> 409; invalid body -> 400 application/problem+json
+# 12. Duplicate prefix -> 409; invalid body -> 400 application/problem+json
 curl -i -X POST "$BASE/projects" \
   -H 'Content-Type: application/json' \
   -d '{"projectPrefix":"DEMO","name":"Duplicate"}'
@@ -179,14 +200,17 @@ curl -i -X POST "$BASE/projects" \
   -H 'Content-Type: application/json' \
   -d '{"name":"   "}'
 
-# 12. Delete the task, then the project -> 204, then GET -> 404
+# 13. Delete the task, then the project -> 204, then GET -> 404
 curl -i -X DELETE "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID"
 curl -i -X DELETE "$BASE/projects/$PROJECT_ID"
 curl -i "$BASE/projects/$PROJECT_ID"
 ```
 
 The move request (`PUT .../state`) replaces the task's state sub-resource with the target workflow state's
-project-scoped `stateId`; moving to the task's current state is a no-op. Request DTOs never accept `ownerId` or
+project-scoped `stateId`; moving to the task's current state is a no-op and cross-column moves append to the
+destination. The position request (`PUT .../position`) takes the zero-based final index after removing the task
+from its current column, normalizes the column to `0..n-1`, rejects indexes outside `0..size-1` with `400`, and
+leaves `updatedAt` unchanged for a same-index request (ADR-0023). Request DTOs never accept `ownerId` or
 `reporterId`.
 
 ## Test
@@ -250,6 +274,8 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | `409 Conflict` on project create | Project prefix already used | Choose another 2–10 character prefix (letters/digits, starting with a letter) |
 | `409 Conflict` on project update | Tried to remove a workflow state that still contains tasks | Move or delete those tasks first |
 | `400` on move request | Missing/invalid `stateId` UUID, or state id belongs to another project (404) | Send a `stateId` from the project's board/`ProjectResponse` |
+| `400` on position request | Missing/negative position or index outside the current column (`0..size-1`) | Send the zero-based final index after removing the task from its current column |
+| `404` on position request | Task does not exist in this project or is outside its current column | Use the project-scoped task id; reorder only within the task's current column |
 | `400` on `priority`, `type`, or `state` | Value is not an accepted enum name / legacy field used | Use `LOW/MEDIUM/HIGH/URGENT`, `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK`, or `stateId`; workflow states are row data, not enum names |
 | Project delete fails with an FK violation | Tasks or workflow states were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
 | Tasks leak into another project | Unscoped task/state query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |

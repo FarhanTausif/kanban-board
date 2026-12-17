@@ -26,6 +26,13 @@ optional, deferred, or "will do later".
 - [ ] `POST /projects/{id}` updates the project and redirects; the edit form is loaded from
       `GET /projects?edit={id}` with the prefix read-only.
       Verify: MockMvc redirect/view assertions + manual walkthrough.
+- [ ] The board exposes **Edit workflow** in place through the shared project edit modal, posting to
+      `/projects/{id}/board/edit` and redirecting back to the board on success; validation errors re-render the
+      board with the modal open and entered values preserved while the prefix stays read-only.
+      Verify: board edit success/error MockMvc tests + template review.
+- [ ] Project create/edit modals scroll internally with fixed headers and footers so every workflow state remains
+      reachable.
+      Verify: CSS/template review + manual walkthrough.
 - [ ] Project prefixes are unique, normalized uppercase, and immutable after creation; duplicates return `409`
       on the API and a `projectPrefix` field error on the page.
       Verify: service/API/page tests + constraint test.
@@ -43,8 +50,10 @@ optional, deferred, or "will do later".
 - [ ] `DELETE /api/v1/projects/{id}` returns `204`; a follow-up `GET` returns `404`.
       Verify: MockMvc status assertions.
 - [ ] Every project opens its own board through `GET /projects/{id}/board` and
-      `GET /api/v1/projects/{id}/board`, with columns ordered by workflow state position.
-      Verify: page + JSON board tests with tasks in multiple states.
+      `GET /api/v1/projects/{id}/board`, with columns ordered by workflow state position. The board page is
+      viewport-pinned with horizontal scrolling at the bottom of the screen, per-column vertical scrolling,
+      and an in-place **Edit workflow** action.
+      Verify: page + JSON board tests with tasks in multiple states; viewport/modal markup assertions.
 - [ ] Two projects can hold tasks with the same state position/task position without interfering; a state id
       from another project behaves as missing (`404`).
       Verify: persistence test with identical positions in both projects; cross-project state service/API tests.
@@ -80,6 +89,13 @@ optional, deferred, or "will do later".
       Verify: service validation tests, page/API tests, V7 constraint/FK tests, request DTO review.
 - [ ] Positions are per `(project, stateId)` and never negative.
       Verify: `nextPosition` tests; check-constraint rejection.
+- [ ] Within-column reordering is available through drag-and-drop, Move up/down buttons, and
+      `PUT /api/v1/projects/{p}/tasks/{t}/position` / page `POST .../position`. The position is the zero-based
+      final index after removing the task; invalid indexes return `400`, missing/cross-project tasks return
+      `404`, the column normalizes to `0..n-1`, same-index requests leave `updatedAt` unchanged, and only
+      moved/changed tasks are touched. Cross-column drag appends through the existing move form; select + Move
+      and Move up/down remain accessible fallbacks.
+      Verify: `TaskService.reorderTask`, repository, REST, page, and full-path tests + manual walkthrough.
 - [ ] Board columns come from workflow-state position order and cards from task position order within each
       column.
       Verify: page + board JSON tests with mixed state positions and task positions.
@@ -88,16 +104,21 @@ optional, deferred, or "will do later".
 
 - [ ] Page controllers are `@Controller`; they return view names and redirects, never JSON.
       Verify: review; page controllers in `controller` have no `@RestController` and no `@ResponseBody`.
-- [ ] All ten page routes in `PLAN.md` exist with the documented methods.
+- [ ] All twelve page routes in `PLAN.md` exist with the documented methods.
       Verify: MockMvc view-name and redirect tests per route.
 - [ ] `projects.html` shows cards (prefix, name, count, update, actions) or an explicit empty state; its
-      project modals include a prefix field (read-only on edit) and a workflow state builder that can add,
-      reorder, and remove rows while preserving state ids on edit.
-      Verify: rendering tests with zero/several projects and workflow state builder assertions.
-- [ ] `board.html` renders dynamic columns from `BoardResponse.columns` with per-column empty states; cards show
-      ticket key, type, priority, title, description preview, assignee (or "Unassigned"), story points (or "No
-      estimate"), updated time, and move/edit/delete controls using workflow state ids.
-      Verify: rendering tests for cards, columns, metadata, and move selects.
+      project modals scroll internally with fixed headers/footers, include a prefix field (read-only on edit),
+      and include a workflow state builder that can add, reorder, and remove rows while preserving state ids on
+      edit.
+      Verify: rendering tests with zero/several projects, workflow state builder assertions, and modal markup
+      review.
+- [ ] `board.html` renders dynamic columns from `BoardResponse.columns` with per-column empty states and a
+      viewport-pinned layout whose horizontal scrollbar stays at the bottom; cards show ticket key, type,
+      priority, title, description preview, assignee (or "Unassigned"), story points (or "No estimate"), updated
+      time, move/edit/delete controls using workflow state ids, and Move up/down reorder controls. The header
+      exposes **Edit workflow** opening the shared project modal.
+      Verify: rendering tests for cards, columns, metadata, move/reorder controls, board edit modal, and
+      viewport markup.
 - [ ] Task create/edit modals capture title, description, type, priority, story points, assignee, and tester;
       edit prefill works from card data and validation failures re-render with field messages and entered values
       preserved.
@@ -108,12 +129,17 @@ optional, deferred, or "will do later".
       Verify: MockMvc status + view-name tests.
 - [ ] User content is escaped: `th:text` only, no `th:utext`.
       Verify: grep + a rendering test with `<script>` in a title.
-- [ ] Static assets are served locally; no CDN links.
-      Verify: grep for `http://`/`https://` in `templates/` and `static/`.
+- [ ] Static assets are served locally; no CDN links. Custom `kb-*` CSS owns the visual system, scrollable
+      modals, viewport-pinned board scrolling, and drag-and-drop states; vendored Bootstrap supplies modal
+      behaviour only; `app.js` handles modal behavior, the state builder, and drag-and-drop form submission.
+      Verify: grep for `http://`/`https://` in `templates/` and `static/`; template/CSS/JS review.
 - [ ] Project deletion is a POST with confirmation, and the dialog states the task count.
       Verify: template review; no delete link uses `GET`.
 - [ ] Priority and type are conveyed by text as well as colour, and workflow column names are legible headings.
       Verify: manual walkthrough; markup review.
+- [ ] Drag-and-drop is a progressive enhancement: select + Move changes state and Move up/down reorders within a
+      column; drag handles/disabled edge buttons expose labels, and cards remain keyboard reachable.
+      Verify: page rendering assertions + markup/a11y review + manual walkthrough.
 
 ## REST contract
 
@@ -123,8 +149,9 @@ optional, deferred, or "will do later".
 - [ ] Responses are `application/json`; errors are `application/problem+json`.
       Verify: MockMvc `content().contentTypeCompatibleWith(...)`.
 - [ ] Validation failures return `400` with field errors; malformed JSON, illegal service input (for example
-      negative story points or missing assignee/tester user ids), and unknown enum values return `400`.
-      Verify: MockMvc invalid-body tests.
+      negative story points, missing assignee/tester user ids, or an out-of-range reorder position), and unknown
+      enum values return `400`.
+      Verify: MockMvc invalid-body tests + reorder out-of-range test.
 - [ ] Unknown project/task/workflow state, cross-project task access, and cross-project workflow state ids
       return `404 ProblemDetail`.
       Verify: MockMvc tests; no stack traces in the body.
@@ -139,9 +166,11 @@ optional, deferred, or "will do later".
 - [ ] User directory responses expose only `id` and `username`, ordered by username; credentials/roles/enabled
       never cross HTTP.
       Verify: MockMvc JSON assertions + DTO/arch guard review.
-- [ ] `PUT .../state` uses `{ "stateId": "<uuid>" }`; request DTOs never accept `ownerId`, `reporterId`, or
-      project `prefix` on update.
-      Verify: DTO review + API tests.
+- [ ] `PUT .../state` uses `{ "stateId": "<uuid>" }`; `PUT .../position` uses `{ "position": <index> }` where
+      the index is the zero-based final index after removing the task, same-index requests are no-ops, and
+      invalid/out-of-range indexes return `400`. Request DTOs never accept `ownerId`, `reporterId`, or project
+      `prefix` on update.
+      Verify: DTO review + API tests + full-path reorder test.
 - [ ] The REST advice never handles page controllers; a browser never receives `ProblemDetail`.
       Verify: `@RestControllerAdvice(assignableTypes = ...)` + a page 404 rendering test.
 - [ ] Project creation resolves its owner from `CurrentUserProvider`, task creation resolves its reporter from
@@ -215,6 +244,8 @@ optional, deferred, or "will do later".
 | Ticket prefixes are immutable and unique; numbers are project-local and allocated under a project lock | ADR-0020 |
 | User references are read-only; only `id`/`username` cross HTTP; missing user ids are 400 | ADR-0021 |
 | JSON API lives under `/api/v1` and evolves in place before first release; no pagination or CORS yet | ADR-0018, ADR-0022, ADR-0011 |
+| Drag-and-drop is a progressive enhancement over POST forms; cross-column drag appends to the end and reorder is within-column only | ADR-0023 |
+| Board layout is viewport-pinned with inner column scrolling; project modals scroll internally | ADR-0023 |
 
 ## Verification commands
 

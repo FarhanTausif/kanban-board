@@ -104,8 +104,9 @@ com.example.kanban
 ├── controller       ProjectPageController, BoardPageController,
 │                    ProjectController, TaskController, BoardController, UserController,
 │                    PageExceptionHandler, RestExceptionHandler
-├── dto              ProjectRequest, TaskRequest, MoveTaskRequest, WorkflowStateRequest,
-│                    ProjectForm, ProjectEditForm, TaskForm, MoveTaskForm,
+├── dto              ProjectRequest, TaskRequest, MoveTaskRequest, ReorderTaskRequest,
+│                    WorkflowStateRequest,
+│                    ProjectForm, ProjectEditForm, TaskForm, MoveTaskForm, ReorderTaskForm,
 │                    CreateProjectRequest, UpdateProjectRequest, WorkflowStateInput,
 │                    CreateTaskRequest, UpdateTaskRequest,
 │                    ProjectResponse, ProjectSummaryResponse, TaskResponse, BoardResponse,
@@ -174,8 +175,10 @@ PUT /api/v1/projects/{p}  or  POST /projects/{p}
   ← ProjectResponse (with ordered workflowStates)
 ```
 
-The page edit form is loaded from `GET /projects?edit={id}`, carries existing state ids alongside names, and
-renders duplicate-prefix and in-use-state failures as field errors rather than page-level errors.
+The page edit form is loaded from `GET /projects?edit={id}` or from the board's in-place **Edit workflow** modal;
+it carries existing state ids alongside names, renders validation failures as field errors, and posts to the
+project route or `POST /projects/{p}/board/edit` (which delegates to the same `updateProject` service method and
+redirects back to the board). Project prefixes stay read-only and immutable.
 
 **Create task (page and API)**
 
@@ -210,6 +213,22 @@ PUT /api/v1/projects/{p}/tasks/{t}/state  or  POST /projects/{p}/tasks/{t}/state
   ← 200 TaskResponse / redirect to the board
 ```
 
+**Reorder task within its column (page and API)**
+
+```
+PUT /api/v1/projects/{p}/tasks/{t}/position  or  POST /projects/{p}/tasks/{t}/position
+  → ReorderTaskRequest / ReorderTaskForm with zero-based final position
+  → TaskService.reorderTask (write @Transactional)
+  → TaskRepository.findByProjectIdAndId(p, t)    (else 404)
+  → ProjectRepository.findById(p), WorkflowStateRepository.findByProjectIdAndId(p, stateId)
+  → TaskRepository.findAllForProjectState(p, stateId)  (ORDER BY position ASC, id ASC)
+  → validate position in 0..size-1              (else IllegalArgumentException → 400)
+  → same index: return current response; no timestamp changes
+  → remove/reinsert at final index; normalize 0..n-1; touch moved/changed tasks
+  → taskRepository.saveAll(changed)
+  ← 200 TaskResponse / redirect to the board
+```
+
 **Board read (page and API)**
 
 ```
@@ -223,8 +242,12 @@ GET /projects/{p}/board  or  GET /api/v1/projects/{p}/board
                   columns: List<BoardColumnResponse(stateId, stateName, position, tasks)>)
 ```
 
-The board page also loads `UserService.listUsers()` for the assignee/tester pickers and exposes `users`,
-`userNames`, `priorities`, and `types` in addition to the board and task forms.
+The board page also loads `ProjectService.getProject(p)` for the in-place edit-workflow modal and
+`UserService.listUsers()` for the assignee/tester pickers, exposing `editProjectForm`, `editProjectAction`,
+`openProjectModal`, `editingProjectId`, `users`, `userNames`, `priorities`, and `types` in addition to the board
+and task forms. Drag-and-drop on the page is a progressive enhancement that submits the existing move form for
+cross-column drops and the position form for same-column drops; the select + Move and Move up/down controls
+remain accessible fallbacks (ADR-0023).
 
 **Delete project (either surface)**
 
@@ -265,7 +288,10 @@ Service-enforced / schema-backed:
 7. `priority` is never null; new tasks default to `MEDIUM`; `type` is never null and new tasks default to
    `TASK`; both are stored as enum names and `priority` never affects ordering/filtering.
 8. `position >= 0`; creating or moving a task appends to the end of the destination `(project, state)` column;
-   moving to the same state is a no-op and does not change `updatedAt`.
+   moving to the same state is a no-op and does not change `updatedAt`. Reordering within the current column
+   takes the zero-based final index after removing the task; invalid indexes are `400`, the column is
+   normalized to `0..n-1`, and only moved/changed tasks are touched. Cross-column reorder/insertion at an
+   arbitrary index is out of scope (ADR-0023).
 9. Ticket numbers start at 1 per project, are unique within the project, and are immutable. Creation locks the
    project row (`PESSIMISTIC_WRITE`) and increments `ticket_counter`; the derived key is
    `projectPrefix + "-" + ticketNumber`.
@@ -293,9 +319,13 @@ Application-enforced:
 
 Controller-enforced:
 
-20. Page mutations use POST-redirect-GET; no business rules in templates.
+20. Page mutations use POST-redirect-GET; no business rules in templates. Project create/edit modals scroll
+    internally with fixed header/footer; the board is viewport-pinned with its horizontal scrollbar at the
+    bottom of the screen and columns scrolling internally. The board opens the shared edit-workflow modal in
+    place and posts to `/projects/{projectId}/board/edit`.
 21. Every task route includes the project id; no task-only URL. The page move form submits `stateId`; the API
-    move payload carries `stateId`.
+    move payload carries `stateId`. Reordering submits `position` to the page `/position` route or API
+    `PUT .../position`; drag-and-drop submits those forms and keeps select + Move and Move up/down fallbacks.
 22. Form validation re-renders the page with field errors and preserved input; project create maps duplicate
     prefixes and project update maps invalid state lists and in-use-state removal to field errors. Board page
     exceptions for missing workflow states map to 404 and invalid input to 400.
@@ -362,7 +392,8 @@ Ownership and user references (schema-enforced, V2/V3/V7):
 | User directory | Read-only `User` entity/repository/service and `GET /api/v1/users`; only `id` and `username` leave HTTP; no login/user CRUD | 0014, 0021 |
 | Project deletion | Explicit cascade tasks → workflow states → project in one `@Transactional` method; FKs `RESTRICT` | 0009, 0019 |
 | Delivery | Thymeleaf pages plus `/api/v1` JSON over one service layer | 0011 |
-| Pages | `@Controller` + POST-redirect-GET + scoped advice | 0011, 0012 |
+| Pages | `@Controller` + POST-redirect-GET + scoped advice; custom `kb-*` CSS and scrollable UI | 0011, 0012, 0023 |
+| Board interaction | Viewport-pinned board scrolling, in-place workflow edit modal, HTML5 drag-and-drop over existing forms, within-column reorder via position subresource, accessible fallbacks | 0023 |
 | REST contract | `@RestController`, `/api/v1`, status codes, `Location` | 0010, 0011 |
 | Pre-release API evolution | Breaking changes evolve `/api/v1` in place before first release; strict `v2` rule afterward; `409 Conflict` documented | 0022 |
 | Errors | page advice → error views; REST advice → `ProblemDetail` (`400`/`404`/`409`; framework `415` fall-through) | 0011, 0012, 0022 |
@@ -397,6 +428,7 @@ Ownership and user references (schema-enforced, V2/V3/V7):
 | [0020](ADR-0020-human-readable-ticket-keys.md) | Human-readable ticket keys and per-project numbering | accepted |
 | [0021](ADR-0021-read-only-user-references.md) | Read-only user references for assignee, reporter, and tester | accepted |
 | [0022](ADR-0022-pre-release-api-evolution.md) | Evolve `/api/v1` in place before the first release | accepted |
+| [0023](ADR-0023-drag-and-drop-task-reordering.md) | Drag-and-drop and within-column task reordering | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 
@@ -404,8 +436,8 @@ Template: [template.md](template.md). New decisions: `/adr <title>`.
 
 pagination, CORS, Spring Security and multi-user authorization (ownership is already recorded by
 `projects.owner_id`), user management, changing/aliasing a project's ticket prefix, per-state categories or
-WIP limits, task reordering beyond append-to-end, a SPA or mobile client over the same API, multiple boards per
-project, drag-and-drop, priority filters, due dates, labels, comments, activity history, notifications,
-archiving. A state-removal workflow that reassigns tasks instead of blocking in-use removal also needs its own
-decision. Each needs an ADR and must not bend the dependency rule. The API is already versioned in the URL
-(`/api/v1`, ADR-0018) and may evolve in place until the first release (ADR-0022).
+WIP limits, cross-column insertion at an arbitrary index, multi-select drag, a SPA or mobile client over the
+same API, multiple boards per project, priority filters, due dates, labels, comments, activity history,
+notifications, archiving. A state-removal workflow that reassigns tasks instead of blocking in-use removal
+also needs its own decision. Each needs an ADR and must not bend the dependency rule. The API is already
+versioned in the URL (`/api/v1`, ADR-0018) and may evolve in place until the first release (ADR-0022).

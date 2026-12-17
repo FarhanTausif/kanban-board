@@ -134,7 +134,7 @@ most 80 characters. Positions are normalized to `0..n-1` by the service after ev
 | `story_points` | `INTEGER` | YES | `CHECK (story_points IS NULL OR story_points >= 0)` | Optional; clearing on update stores `NULL` |
 | `state_id` | `UUID` | NO | FK → `workflow_states(id)` ON DELETE RESTRICT | References a state belonging to the task's project; enforced by project-scoped service lookups |
 | `priority` | `VARCHAR(20)` | NO | `CHECK (priority IN ('LOW','MEDIUM','HIGH','URGENT')) DEFAULT 'MEDIUM'` | `Priority` enum stored by name; create default `MEDIUM`; display only |
-| `position` | `INTEGER` | NO | `CHECK (position >= 0)` | Per `(project_id, state_id)`, append-to-end; gaps tolerated |
+| `position` | `INTEGER` | NO | `CHECK (position >= 0)` | Per `(project_id, state_id)`; append-to-end on create/move, normalized to `0..n-1` by within-column reorder (ADR-0023); gaps tolerated otherwise |
 | `assignee_id` | `UUID` | YES | FK → `users(id)` ON DELETE RESTRICT | Optional; validated user id; clearing on update stores `NULL` |
 | `reporter_id` | `UUID` | NO | FK → `users(id)` ON DELETE RESTRICT | Resolved from `CurrentUserProvider` on create; immutable afterwards |
 | `tester_id` | `UUID` | YES | FK → `users(id)` ON DELETE RESTRICT | Optional; validated user id; clearing on update stores `NULL` |
@@ -164,9 +164,10 @@ as a validation failure (400) rather than silently ignored. `reporter_id` is nev
 | `idx_tasks_reporter_id` | `tasks` | `reporter_id` | Reporter lookup support |
 | `idx_tasks_tester_id` | `tasks` | `tester_id` | Tester lookup support |
 
-There is deliberately no `UNIQUE (project_id, state_id, position)`: append-to-end plus future reordering
-tolerates gaps. Likewise there is no `UNIQUE (workflow_states.project_id, position)`, because the service
-normalizes reorder positions inside one transaction and a unique constraint would reject intermediate swaps.
+There is deliberately no `UNIQUE (project_id, state_id, position)`: append-to-end and deletes tolerate gaps,
+and within-column reordering normalizes the column to `0..n-1` inside one transaction (ADR-0023). Likewise
+there is no `UNIQUE (workflow_states.project_id, position)`, because the service normalizes state reorder
+positions inside one transaction and a unique constraint would reject intermediate swaps.
 
 ## Relationships
 
@@ -188,7 +189,9 @@ normalizes reorder positions inside one transaction and a unique constraint woul
   reference it. Deletions are explicit in the application: `ProjectService.deleteProject` deletes tasks, then
   workflow states, then the project in one transaction.
 - **No board table** — The board is a projection of a project's workflow states and tasks. Columns are ordered
-  by `workflow_states.position`; cards are ordered by `tasks.position` within each `(project, state)`.
+  by `workflow_states.position`; cards are ordered by `tasks.position` within each `(project, state)`. Cards
+  change state with an append-to-end move and can be reordered within their current column through the position
+  sub-resource (ADR-0023).
 
 ## Enum and role storage
 
@@ -247,5 +250,6 @@ Decisions: [ADR-0007](ADR-0007-project-owns-board.md) (board ownership),
 [ADR-0016](ADR-0016-single-local-user.md) (local user),
 [ADR-0019](ADR-0019-per-project-workflow-states.md) (per-project workflow states),
 [ADR-0020](ADR-0020-human-readable-ticket-keys.md) (ticket keys),
-[ADR-0021](ADR-0021-read-only-user-references.md) (read-only user references), and
-[ADR-0022](ADR-0022-pre-release-api-evolution.md) (pre-release `v1` evolution).
+[ADR-0021](ADR-0021-read-only-user-references.md) (read-only user references),
+[ADR-0022](ADR-0022-pre-release-api-evolution.md) (pre-release `v1` evolution), and
+[ADR-0023](ADR-0023-drag-and-drop-task-reordering.md) (drag-and-drop and within-column task reordering).
