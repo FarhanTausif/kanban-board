@@ -4,7 +4,12 @@ import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
+import com.example.kanban.dto.WorkflowStateRequest;
+import com.example.kanban.dto.WorkflowStateResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
+import com.example.kanban.exception.WorkflowStateInUseException;
+import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.service.ProjectService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -38,6 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ProjectControllerTest {
 
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
+    private static final UUID BACKLOG_STATE_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID REVIEW_STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final Instant CREATED_AT = Instant.parse("2026-02-01T09:00:00Z");
     private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
 
@@ -50,13 +57,14 @@ class ProjectControllerTest {
     @Test
     void listProjectsReturnsJsonSummaries() throws Exception {
         when(projectService.listProjects()).thenReturn(List.of(
-                new ProjectSummaryResponse(PROJECT_ID, "Demo", "First board", 3, UPDATED_AT)));
+                new ProjectSummaryResponse(PROJECT_ID, "KAN", "Demo", "First board", 3, UPDATED_AT)));
 
         mockMvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].id").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$[0].projectPrefix").value("KAN"))
                 .andExpect(jsonPath("$[0].name").value("Demo"))
                 .andExpect(jsonPath("$[0].description").value("First board"))
                 .andExpect(jsonPath("$[0].taskCount").value(3))
@@ -71,7 +79,7 @@ class ProjectControllerTest {
         mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Demo", "description": "First board"}
+                                {"name": "Demo", "description": "First board", "projectPrefix": "kan"}
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -82,36 +90,234 @@ class ProjectControllerTest {
         verify(projectService).createProject(request.capture());
         assertThat(request.getValue().name()).isEqualTo("Demo");
         assertThat(request.getValue().description()).isEqualTo("First board");
+        assertThat(request.getValue().projectPrefix()).isEqualTo("kan");
+        assertThat(request.getValue().workflowStates()).isNull();
     }
 
     @Test
-    void getProjectReturnsProjectBody() throws Exception {
-        when(projectService.getProject(PROJECT_ID)).thenReturn(
-                new ProjectResponse(PROJECT_ID, "Demo", "First board", CREATED_AT, UPDATED_AT));
+    void createProjectMapsExplicitWorkflowStateNamesInOrder() throws Exception {
+        when(projectService.createProject(any(ProjectRequest.class)))
+                .thenReturn(new CreatedResponse(PROJECT_ID));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN",
+                                 "workflowStates": ["  Triage  ", "Doing", "Done"]}
+                                """))
+                .andExpect(status().isCreated());
+
+        ArgumentCaptor<ProjectRequest> request = ArgumentCaptor.forClass(ProjectRequest.class);
+        verify(projectService).createProject(request.capture());
+        assertThat(request.getValue().workflowStates())
+                .extracting(WorkflowStateRequest::name)
+                .containsExactly("  Triage  ", "Doing", "Done");
+        assertThat(request.getValue().workflowStates())
+                .extracting(WorkflowStateRequest::id)
+                .containsOnlyNulls();
+    }
+
+    @Test
+    void createProjectRejectsBlankAndEmptyWorkflowStateLists() throws Exception {
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN", "workflowStates": ["   "]}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates[0]"));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN", "workflowStates": []}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void createProjectReportsADuplicatePrefixAsConflict() throws Exception {
+        when(projectService.createProject(any(ProjectRequest.class)))
+                .thenThrow(new ProjectPrefixAlreadyUsedException("KAN"));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value("Project prefix KAN is already in use"));
+    }
+
+    @Test
+    void createProjectRejectsAnInvalidPrefix() throws Exception {
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "1"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors[0].field").value("projectPrefix"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void getProjectReturnsProjectBodyWithOrderedWorkflowStates() throws Exception {
+        when(projectService.getProject(PROJECT_ID)).thenReturn(projectResponse("Demo", "First board"));
 
         mockMvc.perform(get("/api/v1/projects/{projectId}", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$.projectPrefix").value("KAN"))
                 .andExpect(jsonPath("$.name").value("Demo"))
                 .andExpect(jsonPath("$.createdAt").value("2026-02-01T09:00:00Z"))
-                .andExpect(jsonPath("$.updatedAt").value("2026-02-02T10:30:00Z"));
+                .andExpect(jsonPath("$.updatedAt").value("2026-02-02T10:30:00Z"))
+                .andExpect(jsonPath("$.workflowStates", hasSize(2)))
+                .andExpect(jsonPath("$.workflowStates[0].id").value(BACKLOG_STATE_ID.toString()))
+                .andExpect(jsonPath("$.workflowStates[0].name").value("Backlog"))
+                .andExpect(jsonPath("$.workflowStates[0].position").value(0))
+                .andExpect(jsonPath("$.workflowStates[1].id").value(REVIEW_STATE_ID.toString()))
+                .andExpect(jsonPath("$.workflowStates[1].name").value("Review"))
+                .andExpect(jsonPath("$.workflowStates[1].position").value(1));
     }
 
     @Test
-    void updateProjectReturnsUpdatedBody() throws Exception {
-        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class))).thenReturn(
-                new ProjectResponse(PROJECT_ID, "Renamed", "Second board", CREATED_AT, UPDATED_AT));
+    void updateProjectReturnsUpdatedBodyAndMapsWorkflowStateEdits() throws Exception {
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenReturn(projectResponse("Renamed", "Second board"));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "Renamed", "description": "Second board"}
-                                """))
+                                {"name": "Renamed", "description": "Second board",
+                                 "workflowStates": [
+                                   {"id": "%s", "name": "Backlog"},
+                                   {"name": "Blocked"}
+                                 ]}
+                                """.formatted(BACKLOG_STATE_ID)))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.name").value("Renamed"))
-                .andExpect(jsonPath("$.description").value("Second board"));
+                .andExpect(jsonPath("$.description").value("Second board"))
+                .andExpect(jsonPath("$.workflowStates", hasSize(2)))
+                .andExpect(jsonPath("$.workflowStates[0].name").value("Backlog"))
+                .andExpect(jsonPath("$.workflowStates[1].name").value("Review"));
+
+        ArgumentCaptor<ProjectRequest> request = ArgumentCaptor.forClass(ProjectRequest.class);
+        verify(projectService).updateProject(eq(PROJECT_ID), request.capture());
+        assertThat(request.getValue().projectPrefix()).isNull();
+        assertThat(request.getValue().workflowStates()).containsExactly(
+                new WorkflowStateRequest(BACKLOG_STATE_ID, "Backlog"),
+                new WorkflowStateRequest(null, "Blocked"));
+    }
+
+    @Test
+    void updateProjectWithoutWorkflowStatesLeavesThemNull() throws Exception {
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenReturn(projectResponse("Renamed", null));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed"}
+                                """))
+                .andExpect(status().isOk());
+
+        ArgumentCaptor<ProjectRequest> request = ArgumentCaptor.forClass(ProjectRequest.class);
+        verify(projectService).updateProject(eq(PROJECT_ID), request.capture());
+        assertThat(request.getValue().workflowStates()).isNull();
+    }
+
+    @Test
+    void updateProjectRejectsBlankStateNameAndEmptyStateList() throws Exception {
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": [{"id": "%s", "name": "   "}]}
+                                """.formatted(BACKLOG_STATE_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates[0].name"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": []}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void updateProjectReportsAStateStillInUseAsConflict() throws Exception {
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new WorkflowStateInUseException(PROJECT_ID, BACKLOG_STATE_ID));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": [{"id": "%s", "name": "Review"}]}
+                                """.formatted(REVIEW_STATE_ID)))
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"))
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.detail").value(
+                        "Workflow state " + BACKLOG_STATE_ID + " in project " + PROJECT_ID
+                                + " still contains tasks"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/projects/" + PROJECT_ID));
+    }
+
+    @Test
+    void updateProjectReportsAnUnknownStateIdAsNotFound() throws Exception {
+        UUID missingStateId = UUID.fromString("99999999-9999-9999-9999-999999999999");
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new WorkflowStateNotFoundException(PROJECT_ID, missingStateId));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": [{"id": "%s", "name": "Review"}]}
+                                """.formatted(missingStateId)))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void updateProjectReportsServiceStateValidationFailureAsValidationProblem() throws Exception {
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new IllegalArgumentException("workflow state names must be unique: Done"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": [{"name": "Done"}]}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.detail").value("workflow state names must be unique: Done"));
     }
 
     @Test
@@ -142,7 +348,7 @@ class ProjectControllerTest {
         mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"name": "   "}
+                                {"name": "   ", "projectPrefix": "KAN"}
                                 """))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -199,5 +405,11 @@ class ProjectControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
 
         verifyNoInteractions(projectService);
+    }
+
+    private static ProjectResponse projectResponse(String name, String description) {
+        return new ProjectResponse(PROJECT_ID, "KAN", name, description, CREATED_AT, UPDATED_AT,
+                List.of(new WorkflowStateResponse(BACKLOG_STATE_ID, "Backlog", 0),
+                        new WorkflowStateResponse(REVIEW_STATE_ID, "Review", 1)));
     }
 }

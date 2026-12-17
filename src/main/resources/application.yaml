@@ -26,6 +26,14 @@ spring:
     problemdetails:
       enabled: true
 
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          # Templates are served uncached in development; make browsers revalidate CSS/JS too.
+          no-cache: true
+          must-revalidate: true
+
 kanban:
   local-user:
     # One configured owner until Spring Security lands (ADR-0016). Disable in any real deployment.

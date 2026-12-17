@@ -1,7 +1,10 @@
 package com.example.kanban.controller;
 
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.exception.WorkflowStateInUseException;
+import com.example.kanban.exception.WorkflowStateNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -28,14 +31,26 @@ import java.util.Map;
  * the exceptions it declares; those that it does not declare still fall through to Boot.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class, BoardController.class})
+@RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class, BoardController.class,
+        UserController.class})
 public class RestExceptionHandler {
 
     private static final String ERROR_TYPE_BASE = "https://kanban.example/errors/";
 
-    @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class})
+    @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class,
+            WorkflowStateNotFoundException.class})
     public ProblemDetail handleNotFound(RuntimeException exception, HttpServletRequest request) {
         return problem(HttpStatus.NOT_FOUND, "not-found", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler({ProjectPrefixAlreadyUsedException.class, WorkflowStateInUseException.class})
+    public ProblemDetail handleConflict(RuntimeException exception, HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, "conflict", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ProblemDetail handleInvalidInput(IllegalArgumentException exception, HttpServletRequest request) {
+        return problem(HttpStatus.BAD_REQUEST, "validation", exception.getMessage(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

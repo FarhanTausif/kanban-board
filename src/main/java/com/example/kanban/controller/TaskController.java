@@ -3,6 +3,7 @@ package com.example.kanban.controller;
 import com.example.kanban.dto.CreateTaskRequest;
 import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.dto.UpdateTaskRequest;
 import com.example.kanban.service.TaskService;
@@ -65,6 +66,12 @@ public class TaskController {
     public TaskResponse moveTask(@PathVariable UUID projectId, @PathVariable UUID taskId,
                                  @Valid @RequestBody MoveTaskRequest request) {
         return taskService.moveTask(projectId, taskId, request);
+    }
+
+    @PutMapping("/{taskId}/position")
+    public TaskResponse reorderTask(@PathVariable UUID projectId, @PathVariable UUID taskId,
+                                    @Valid @RequestBody ReorderTaskRequest request) {
+        return taskService.reorderTask(projectId, taskId, request);
     }
 
     @DeleteMapping("/{taskId}")

@@ -1,6 +1,6 @@
 # ADR-0018: Version the JSON API in the URL
 
-- **Status:** accepted
+- **Status:** superseded by [ADR-0022](ADR-0022-pre-release-api-evolution.md) for the pre-release window only
 - **Date:** 2026-12-10
 - **Deciders:** project author
 
@@ -63,3 +63,11 @@ or content type.
 - A review check: `grep -rn '/api'` over `src/` and the live docs/skills must only hit `/api/v1`; this ADR and the
   accepted ADRs that predate it are exempt because they describe the previous contract.
 - The architecture guard needs no change; it does not inspect request paths.
+
+## Superseded for the pre-release window (2026-12-15)
+
+[ADR-0022](ADR-0022-pre-release-api-evolution.md) relaxes one clause of this record: while no release exists,
+breaking changes may be made to `/api/v1` in place. Everything else still stands — the `/api/v1` base path, URL
+(not header) versioning, and the strict "add `/api/v2` for a breaking change" rule from the first release
+onward.
+

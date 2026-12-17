@@ -1,7 +1,6 @@
 package com.example.kanban.repository;
 
 import com.example.kanban.model.Task;
-import com.example.kanban.model.WorkflowState;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -19,6 +18,8 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
 
     Optional<Task> findByProjectIdAndId(UUID projectId, UUID id);
 
+    boolean existsByProjectIdAndStateId(UUID projectId, UUID stateId);
+
     @Query("""
            SELECT t FROM Task t
            WHERE t.projectId = :projectId
@@ -27,11 +28,18 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     List<Task> findAllForProject(@Param("projectId") UUID projectId);
 
     @Query("""
+           SELECT t FROM Task t
+           WHERE t.projectId = :projectId AND t.stateId = :stateId
+           ORDER BY t.position ASC, t.id ASC
+           """)
+    List<Task> findAllForProjectState(@Param("projectId") UUID projectId, @Param("stateId") UUID stateId);
+
+    @Query("""
            SELECT COALESCE(MAX(t.position), -1) + 1
            FROM Task t
-           WHERE t.projectId = :projectId AND t.state = :state
+           WHERE t.projectId = :projectId AND t.stateId = :stateId
            """)
-    int nextPosition(@Param("projectId") UUID projectId, @Param("state") WorkflowState state);
+    int nextPosition(@Param("projectId") UUID projectId, @Param("stateId") UUID stateId);
 
     @Query("""
            SELECT t.projectId AS projectId, COUNT(t) AS total

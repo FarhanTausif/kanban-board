@@ -62,6 +62,15 @@ let the entities own their timestamps: constructors set `createdAt` and `updated
 - `users.id` stays configured (`kanban.local-user.id`) because there is no `User` entity yet (ADR-0014,
   ADR-0016).
 
+## Implementation note (2026-12-15)
+
+[ADR-0020](ADR-0020-human-readable-ticket-keys.md) keeps this decision and adds a second, human-facing
+identifier: `tasks.ticket_number` (sequential per project, allocated under a pessimistic project lock) plus an
+immutable `projects.project_prefix`. The ticket key `PREFIX-N` is derived; the UUID stays the primary key, the
+foreign key, the route id, and the `Location` value. Entity-owned timestamps are unchanged. [ADR-0021](ADR-0021-read-only-user-references.md)
+also means `users` now has a read-only entity, though the configured id is still supplied by the bootstrap.
+
+
 ## Compliance
 
 - `scripts/verify-architecture.sh` rejects wall-clock reads in `service` and `controller`, so `Instant.now()`

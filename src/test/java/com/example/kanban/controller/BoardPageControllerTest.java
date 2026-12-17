@@ -1,14 +1,27 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ProjectEditForm;
+import com.example.kanban.dto.ProjectRequest;
+import com.example.kanban.dto.ProjectResponse;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
+import com.example.kanban.dto.UserSummaryResponse;
+import com.example.kanban.dto.WorkflowStateRequest;
+import com.example.kanban.dto.WorkflowStateResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.exception.WorkflowStateInUseException;
+import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
-import com.example.kanban.model.WorkflowState;
+import com.example.kanban.model.TaskType;
+import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.TaskService;
+import com.example.kanban.service.UserService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -18,9 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
@@ -28,6 +39,7 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,6 +56,11 @@ class BoardPageControllerTest {
 
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID TASK_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID BACKLOG_STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final UUID IN_PROGRESS_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
+    private static final UUID REVIEW_STATE_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
+    private static final UUID DONE_STATE_ID = UUID.fromString("88888888-8888-8888-8888-888888888888");
+    private static final UUID ASSIGNEE_ID = UUID.fromString("99999999-9999-9999-9999-999999999999");
     private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
     private static final String BOARD_URL = "/projects/" + PROJECT_ID + "/board";
 
@@ -53,23 +70,80 @@ class BoardPageControllerTest {
     @MockitoBean
     private TaskService taskService;
 
+    @MockitoBean
+    private UserService userService;
+
+    @MockitoBean
+    private ProjectService projectService;
+
+    @BeforeEach
+    void stubBoardDependencies() {
+        lenient().when(userService.listUsers()).thenReturn(List.of(
+                new UserSummaryResponse(ASSIGNEE_ID, "alice")));
+        lenient().when(projectService.getProject(PROJECT_ID)).thenReturn(boardProject());
+    }
+
     @Test
     void getBoardRendersEveryColumnWithItsTasks() throws Exception {
         when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith(
-                task(TASK_ID, "Write the API", WorkflowState.BACKLOG, Priority.HIGH)));
+                task(TASK_ID, "Write the API", BACKLOG_STATE_ID, "Backlog", Priority.HIGH)));
 
         mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(model().attribute("board", notNullValue()))
-                .andExpect(model().attributeExists("priorities", "states"))
+                .andExpect(model().attributeExists("priorities"))
                 .andExpect(content().string(containsString("Demo")))
+                .andExpect(content().string(containsString("KAN · Demo")))
                 .andExpect(content().string(containsString("Write the API")))
+                .andExpect(content().string(containsString("KAN-1")))
                 .andExpect(content().string(containsString("priority-HIGH")))
+                .andExpect(content().string(containsString("Backlog")))
+                .andExpect(content().string(containsString("In Progress")))
+                .andExpect(content().string(containsString("name=\"stateId\"")))
+                .andExpect(content().string(containsString("value=\"" + BACKLOG_STATE_ID + "\"")))
                 .andExpect(content().string(containsString("No tasks in this column.")))
                 .andExpect(content().string(containsString("id=\"task-create-modal\"")))
-                .andExpect(content().string(containsString("id=\"task-edit-modal\"")));
+                .andExpect(content().string(containsString("id=\"task-edit-modal\"")))
+                .andExpect(content().string(containsString("id=\"task-create-type\"")))
+                .andExpect(content().string(containsString("id=\"task-create-story-points\"")))
+                .andExpect(content().string(containsString("id=\"task-create-assignee\"")))
+                .andExpect(content().string(containsString("id=\"task-create-tester\"")))
+                .andExpect(content().string(containsString("alice")))
+                .andExpect(content().string(containsString("Edit workflow")))
+                .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
+                .andExpect(content().string(containsString(
+                        "action=\"/projects/" + PROJECT_ID + "/board/edit\"")))
+                .andExpect(content().string(containsString("data-board-viewport")))
+                .andExpect(content().string(containsString("draggable=\"true\"")))
+                .andExpect(content().string(containsString("data-move-form")))
+                .andExpect(content().string(containsString("data-reorder-form")))
+                .andExpect(content().string(containsString("data-reorder-position")))
+                .andExpect(content().string(containsString(
+                        "/projects/" + PROJECT_ID + "/tasks/" + TASK_ID + "/position")))
+                .andExpect(content().string(containsString("aria-label=\"Move KAN-1 up\"")))
+                .andExpect(content().string(containsString("aria-label=\"Move KAN-1 down\"")));
+    }
+
+    @Test
+    void getBoardRendersTicketTypeStoryPointsAndAssignee() throws Exception {
+        TaskResponse task = new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", "Fix login", "Short preview",
+                TaskType.BUG, 5, BACKLOG_STATE_ID, "Backlog", Priority.URGENT, 0, ASSIGNEE_ID,
+                ASSIGNEE_ID, ASSIGNEE_ID, UPDATED_AT);
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith(task));
+
+        mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(model().attributeExists("types"))
+                .andExpect(model().attributeExists("users"))
+                .andExpect(content().string(containsString("KAN-1")))
+                .andExpect(content().string(containsString("Bug")))
+                .andExpect(content().string(containsString("Short preview")))
+                .andExpect(content().string(containsString("alice")))
+                .andExpect(content().string(containsString("5 pts")))
+                .andExpect(content().string(containsString("data-task-type=\"BUG\"")))
+                .andExpect(content().string(containsString("data-task-story-points=\"5\"")));
     }
 
     @Test
@@ -83,6 +157,40 @@ class BoardPageControllerTest {
 
         verify(taskService).createTask(eq(PROJECT_ID),
                 eq(new TaskRequest("Write the API", "Details", Priority.HIGH)));
+    }
+
+    @Test
+    void createTaskMapsTypeStoryPointsAndUserReferences() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks", PROJECT_ID)
+                        .param("title", "Fix login")
+                        .param("description", "Details")
+                        .param("priority", "URGENT")
+                        .param("type", "BUG")
+                        .param("storyPoints", "5")
+                        .param("assigneeId", ASSIGNEE_ID.toString())
+                        .param("testerId", ASSIGNEE_ID.toString()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(taskService).createTask(eq(PROJECT_ID), eq(new TaskRequest("Fix login", "Details",
+                Priority.URGENT, TaskType.BUG, 5, ASSIGNEE_ID, ASSIGNEE_ID)));
+    }
+
+    @Test
+    void invalidStoryPointsRerenderWithFieldErrorAndOpenCreateModal() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(post("/projects/{projectId}/tasks", PROJECT_ID)
+                        .param("title", "Write the API")
+                        .param("priority", "MEDIUM")
+                        .param("storyPoints", "-1"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("createTaskForm", "storyPoints"))
+                .andExpect(model().attribute("openTaskModal", "create"))
+                .andExpect(content().string(containsString("Story points must be zero or more.")));
+
+        verify(taskService, never()).createTask(any(), any());
     }
 
     @Test
@@ -131,6 +239,23 @@ class BoardPageControllerTest {
     }
 
     @Test
+    void updateTaskMapsTypeStoryPointsAndUserReferences() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .param("title", "Renamed")
+                        .param("description", "Done")
+                        .param("priority", "URGENT")
+                        .param("type", "SUB_TASK")
+                        .param("storyPoints", "2")
+                        .param("assigneeId", "")
+                        .param("testerId", ASSIGNEE_ID.toString()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), eq(new TaskRequest("Renamed", "Done",
+                Priority.URGENT, TaskType.SUB_TASK, 2, null, ASSIGNEE_ID)));
+    }
+
+    @Test
     void invalidUpdateTaskRerendersWithFieldErrorAndOpenEditModal() throws Exception {
         when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
 
@@ -149,22 +274,178 @@ class BoardPageControllerTest {
     @Test
     void moveTaskRedirectsToBoard() throws Exception {
         mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
-                        .param("state", "REVIEW"))
+                        .param("stateId", REVIEW_STATE_ID.toString()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(BOARD_URL));
 
         verify(taskService).moveTask(eq(PROJECT_ID), eq(TASK_ID),
-                eq(new MoveTaskRequest(WorkflowState.REVIEW)));
+                eq(new MoveTaskRequest(REVIEW_STATE_ID)));
     }
 
     @Test
     void unknownMoveStateRendersBadRequestPage() throws Exception {
         mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
-                        .param("state", "NOPE"))
+                        .param("stateId", "NOPE"))
                 .andExpect(status().isBadRequest())
                 .andExpect(view().name("error/400"));
 
         verify(taskService, never()).moveTask(any(), any(), any());
+    }
+
+    @Test
+    void missingMoveStateRendersBadRequestPage() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
+
+        verify(taskService, never()).moveTask(any(), any(), any());
+    }
+
+    @Test
+    void moveToAStateFromAnotherProjectRendersNotFoundPage() throws Exception {
+        when(taskService.moveTask(eq(PROJECT_ID), eq(TASK_ID), any(MoveTaskRequest.class)))
+                .thenThrow(new WorkflowStateNotFoundException(PROJECT_ID, REVIEW_STATE_ID));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/state", PROJECT_ID, TASK_ID)
+                        .param("stateId", REVIEW_STATE_ID.toString()))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
+    }
+
+    @Test
+    void reorderTaskRedirectsToBoard() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "2"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(taskService).reorderTask(eq(PROJECT_ID), eq(TASK_ID),
+                eq(new ReorderTaskRequest(2)));
+    }
+
+    @Test
+    void missingReorderPositionRendersBadRequestPage() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
+
+        verify(taskService, never()).reorderTask(any(), any(), any());
+    }
+
+    @Test
+    void negativeReorderPositionRendersBadRequestPage() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
+
+        verify(taskService, never()).reorderTask(any(), any(), any());
+    }
+
+    @Test
+    void reorderMissingOrCrossProjectTaskRendersNotFoundPage() throws Exception {
+        when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
+                .thenThrow(new TaskNotFoundException(PROJECT_ID, TASK_ID));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "0"))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
+    }
+
+    @Test
+    void reorderOutOfRangePositionRendersBadRequestPage() throws Exception {
+        when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
+                .thenThrow(new IllegalArgumentException("position must be between 0 and 1"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "9"))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
+    }
+
+    @Test
+    void updateProjectFromBoardRedirectsToBoardAndMapsStateRows() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("description", "Updated")
+                        .param("workflowStateIds", BACKLOG_STATE_ID.toString(), "")
+                        .param("workflowStateNames", "Backlog", "New State"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(projectService).updateProject(eq(PROJECT_ID),
+                eq(new ProjectRequest("Renamed", "Updated", null, List.of(
+                        new WorkflowStateRequest(BACKLOG_STATE_ID, "Backlog"),
+                        new WorkflowStateRequest(null, "New State")))));
+    }
+
+    @Test
+    void invalidBoardProjectEditRerendersBoardWithEditModal() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "")
+                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
+                        .param("workflowStateNames", "Backlog"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(model().attribute("editingProjectId", PROJECT_ID))
+                .andExpect(content().string(containsString("data-open=\"true\"")))
+                .andExpect(content().string(containsString("is-invalid")));
+
+        verify(projectService, never()).updateProject(any(), any());
+    }
+
+    @Test
+    void boardProjectEditReportsInUseStateInTheModal() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new WorkflowStateInUseException(PROJECT_ID, BACKLOG_STATE_ID));
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("workflowStateIds", REVIEW_STATE_ID.toString())
+                        .param("workflowStateNames", "Review"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(content().string(containsString("still contains tasks")))
+                .andExpect(content().string(containsString("value=\"Review\"")));
+    }
+
+    @Test
+    void boardProjectEditRejectsInvalidStateIdString() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("workflowStateIds", "not-a-uuid")
+                        .param("workflowStateNames", "Review"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(content().string(containsString("Workflow state id is invalid.")))
+                .andExpect(content().string(containsString("value=\"Review\"")));
+
+        verify(projectService, never()).updateProject(any(), any());
+    }
+
+    @Test
+    void boardProjectEditForMissingProjectRendersNotFoundPage() throws Exception {
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new ProjectNotFoundException(PROJECT_ID));
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
+                        .param("workflowStateNames", "Backlog"))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
     }
 
     @Test
@@ -199,10 +480,23 @@ class BoardPageControllerTest {
     }
 
     @Test
+    void invalidServiceInputRendersBadRequestPage() throws Exception {
+        when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
+                .thenThrow(new IllegalArgumentException("Assignee " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .param("title", "Renamed")
+                        .param("priority", "LOW")
+                        .param("assigneeId", ASSIGNEE_ID.toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
+    }
+
+    @Test
     void taskContentIsEscaped() throws Exception {
         String hostile = "<script>alert('x')</script>";
         when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith(
-                task(TASK_ID, hostile, WorkflowState.BACKLOG, Priority.LOW)));
+                task(TASK_ID, hostile, BACKLOG_STATE_ID, "Backlog", Priority.LOW)));
 
         mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
                 .andExpect(status().isOk())
@@ -211,17 +505,39 @@ class BoardPageControllerTest {
     }
 
     private static BoardResponse boardWith(TaskResponse... tasks) {
-        Map<WorkflowState, List<TaskResponse>> columns = new EnumMap<>(WorkflowState.class);
-        for (WorkflowState state : WorkflowState.values()) {
-            columns.put(state, new ArrayList<>());
-        }
+        List<TaskResponse> backlog = new ArrayList<>();
+        List<TaskResponse> inProgress = new ArrayList<>();
+        List<TaskResponse> review = new ArrayList<>();
+        List<TaskResponse> done = new ArrayList<>();
         for (TaskResponse task : tasks) {
-            columns.get(task.state()).add(task);
+            if (task.stateId().equals(BACKLOG_STATE_ID)) {
+                backlog.add(task);
+            } else if (task.stateId().equals(IN_PROGRESS_STATE_ID)) {
+                inProgress.add(task);
+            } else if (task.stateId().equals(REVIEW_STATE_ID)) {
+                review.add(task);
+            } else if (task.stateId().equals(DONE_STATE_ID)) {
+                done.add(task);
+            }
         }
-        return new BoardResponse(PROJECT_ID, "Demo", columns);
+        return new BoardResponse(PROJECT_ID, "KAN", "Demo", List.of(
+                new BoardColumnResponse(BACKLOG_STATE_ID, "Backlog", 0, backlog),
+                new BoardColumnResponse(IN_PROGRESS_STATE_ID, "In Progress", 1, inProgress),
+                new BoardColumnResponse(REVIEW_STATE_ID, "Review", 2, review),
+                new BoardColumnResponse(DONE_STATE_ID, "Done", 3, done)));
     }
 
-    private static TaskResponse task(UUID id, String title, WorkflowState state, Priority priority) {
-        return new TaskResponse(id, PROJECT_ID, title, "Details", state, priority, 0, UPDATED_AT);
+    private static TaskResponse task(UUID id, String title, UUID stateId, String stateName, Priority priority) {
+        return new TaskResponse(id, PROJECT_ID, 1, "KAN-1", title, "Details", stateId, stateName, priority,
+                0, UPDATED_AT);
+    }
+
+    private static ProjectResponse boardProject() {
+        return new ProjectResponse(PROJECT_ID, "KAN", "Demo", "First board", UPDATED_AT, UPDATED_AT,
+                List.of(
+                        new WorkflowStateResponse(BACKLOG_STATE_ID, "Backlog", 0),
+                        new WorkflowStateResponse(IN_PROGRESS_STATE_ID, "In Progress", 1),
+                        new WorkflowStateResponse(REVIEW_STATE_ID, "Review", 2),
+                        new WorkflowStateResponse(DONE_STATE_ID, "Done", 3)));
     }
 }

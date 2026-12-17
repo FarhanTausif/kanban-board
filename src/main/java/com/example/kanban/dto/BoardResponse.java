@@ -1,15 +1,12 @@
 package com.example.kanban.dto;
 
-import com.example.kanban.model.WorkflowState;
-
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
- * One project's board. Columns are keyed in {@link WorkflowState} declaration order and each list is ordered
- * by position.
+ * One project's board. Columns are an ordered list — {@code workflow_states.position} order — and each
+ * column's tasks are ordered by task position (ADR-0019).
  */
-public record BoardResponse(UUID projectId, String projectName,
-                            Map<WorkflowState, List<TaskResponse>> columns) {
+public record BoardResponse(UUID projectId, String projectPrefix, String projectName,
+                            List<BoardColumnResponse> columns) {
 }

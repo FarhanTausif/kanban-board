@@ -73,3 +73,11 @@ We will model a one-to-many ownership relationship from users to projects:
 - `docs/architecture/ERD.md` shows `USERS ||--o{ PROJECTS` and `projects.owner_id`.
 - Persistence tests must create a user before creating a project; service tests mock the repositories.
 - Review rejects `owner_id` on `tasks`, nullable project owners, or request DTOs that accept an owner id.
+
+## Implementation note (2026-12-15)
+
+[ADR-0021](ADR-0021-read-only-user-references.md) adds three `users` references on `tasks` for ticket roles:
+`reporter_id` (`NOT NULL`), `assignee_id`, and `tester_id`, all `ON DELETE RESTRICT`. These are task-to-user
+relationships, not a second ownership path: `projects.owner_id` remains the only ownership column, tasks still
+inherit ownership through their project, and owner-scoped queries stay security-phase work.
+

@@ -1,23 +1,29 @@
 package com.example.kanban.service;
 
+import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
+import com.example.kanban.model.TaskType;
 import com.example.kanban.model.WorkflowState;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
+import com.example.kanban.repository.UserRepository;
+import com.example.kanban.repository.WorkflowStateRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
-import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,50 +33,99 @@ public class TaskService {
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
+    private final WorkflowStateRepository workflowStateRepository;
+    private final UserRepository userRepository;
+    private final CurrentUserProvider currentUserProvider;
 
-    public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository) {
+    public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository,
+                       WorkflowStateRepository workflowStateRepository, UserRepository userRepository,
+                       CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
+        this.workflowStateRepository = workflowStateRepository;
+        this.userRepository = userRepository;
+        this.currentUserProvider = currentUserProvider;
     }
 
+    /**
+     * Creates a task at the end of the project's first workflow column and allocates the next project-local
+     * ticket number. The project row is locked for the allocation, so concurrent creates in one project
+     * cannot share a number; the unique constraint is the final safety net (ADR-0020). The reporter is
+     * resolved from {@code CurrentUserProvider} and never accepted from a request DTO (ADR-0021).
+     */
     @Transactional
     public CreatedResponse createTask(UUID projectId, TaskRequest request) {
-        requireProject(projectId);
+        Project project = projectRepository.findByIdForUpdate(projectId)
+                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        WorkflowState initialState = workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId)
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Project " + projectId + " has no workflow states"));
+        String title = TextValidation.requireNonBlank(request.title(), "title");
+        Integer storyPoints = validateStoryPoints(request.storyPoints());
+        requireExistingUser(request.assigneeId(), "Assignee");
+        requireExistingUser(request.testerId(), "Tester");
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
-        int position = taskRepository.nextPosition(projectId, WorkflowState.BACKLOG);
+        TaskType type = request.type() == null ? TaskType.TASK : request.type();
+        UUID reporterId = currentUserProvider.currentUserId();
+        int position = taskRepository.nextPosition(projectId, initialState.getId());
+        long ticketNumber = project.nextTicketNumber();
         Task task = Task.builder()
                 .projectId(projectId)
-                .title(TextValidation.requireNonBlank(request.title(), "title"))
+                .ticketNumber(ticketNumber)
+                .title(title)
                 .description(request.description())
-                .state(WorkflowState.BACKLOG)
+                .type(type)
+                .storyPoints(storyPoints)
+                .stateId(initialState.getId())
                 .priority(priority)
                 .position(position)
+                .assigneeId(request.assigneeId())
+                .reporterId(reporterId)
+                .testerId(request.testerId())
                 .build();
         Task saved = taskRepository.save(task);
         return new CreatedResponse(saved.getId());
     }
 
+    @Transactional(readOnly = true)
     public TaskResponse getTask(UUID projectId, UUID taskId) {
-        return toResponse(findTask(projectId, taskId));
+        Task task = findTask(projectId, taskId);
+        Project project = findProject(projectId);
+        return toResponse(task, project, findState(projectId, task.getStateId()).getName());
     }
 
+    @Transactional(readOnly = true)
     public List<TaskResponse> listTasks(UUID projectId) {
+        Project project = findProject(projectId);
+        Map<UUID, String> stateNames = stateNames(projectId);
         return taskRepository.findAllForProject(projectId).stream()
-                .map(this::toResponse)
+                .map(task -> toResponse(task, project, stateName(stateNames, task)))
                 .toList();
     }
 
     @Transactional
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
         Task task = findTask(projectId, taskId);
-        task.setTitle(TextValidation.requireNonBlank(request.title(), "title"));
+        Project project = findProject(projectId);
+        String title = TextValidation.requireNonBlank(request.title(), "title");
+        Integer storyPoints = validateStoryPoints(request.storyPoints());
+        requireExistingUser(request.assigneeId(), "Assignee");
+        requireExistingUser(request.testerId(), "Tester");
+        task.setTitle(title);
         task.setDescription(request.description());
         if (request.priority() != null) {
             task.setPriority(request.priority());
         }
+        if (request.type() != null) {
+            task.setType(request.type());
+        }
+        task.setStoryPoints(storyPoints);
+        task.setAssigneeId(request.assigneeId());
+        task.setTesterId(request.testerId());
         task.touch();
         taskRepository.save(task);
-        return toResponse(task);
+        return toResponse(task, project, findState(projectId, task.getStateId()).getName());
     }
 
     @Transactional
@@ -81,32 +136,97 @@ public class TaskService {
     @Transactional
     public TaskResponse moveTask(UUID projectId, UUID taskId, MoveTaskRequest request) {
         Task task = findTask(projectId, taskId);
-        WorkflowState targetState = request.state();
-        if (task.getState() == targetState) {
-            return toResponse(task);
+        Project project = findProject(projectId);
+        UUID targetStateId = request.stateId();
+        if (task.getStateId().equals(targetStateId)) {
+            return toResponse(task, project, findState(projectId, task.getStateId()).getName());
         }
+        WorkflowState target = findState(projectId, targetStateId);
         // Read the destination position before mutating the task: Hibernate flushes pending changes before a
-        // JPQL query, so changing the state first would make this task count itself in the target column.
-        int position = taskRepository.nextPosition(projectId, targetState);
-        task.setState(targetState);
+        // JPQL query, so changing the state id first would make this task count itself in the target column.
+        int position = taskRepository.nextPosition(projectId, targetStateId);
+        task.setStateId(targetStateId);
         task.setPosition(position);
         task.touch();
         taskRepository.save(task);
-        return toResponse(task);
+        return toResponse(task, project, target.getName());
+    }
+
+    /**
+     * Reorders a task within its current workflow column. {@code position} is the desired zero-based index
+     * after removing the task from its current spot. Neighbouring tasks are normalized to {@code 0..n-1};
+     * only tasks whose position changed (plus the moved task) are touched. Cross-column moves remain
+     * append-to-end via {@link #moveTask} (ADR-0023).
+     */
+    @Transactional
+    public TaskResponse reorderTask(UUID projectId, UUID taskId, ReorderTaskRequest request) {
+        Task task = findTask(projectId, taskId);
+        Project project = findProject(projectId);
+        WorkflowState state = findState(projectId, task.getStateId());
+        List<Task> column = new ArrayList<>(
+                taskRepository.findAllForProjectState(projectId, task.getStateId()));
+        int currentIndex = indexOfTask(column, taskId);
+        if (currentIndex < 0) {
+            throw new IllegalStateException(
+                    "Task " + taskId + " is missing from workflow state " + task.getStateId());
+        }
+        Integer requestedPosition = request.position();
+        if (requestedPosition == null || requestedPosition < 0 || requestedPosition >= column.size()) {
+            throw new IllegalArgumentException(
+                    "position must be between 0 and " + (column.size() - 1));
+        }
+        int targetIndex = requestedPosition;
+        if (targetIndex == currentIndex) {
+            return toResponse(task, project, state.getName());
+        }
+        Task moved = column.remove(currentIndex);
+        column.add(targetIndex, moved);
+        List<Task> changed = new ArrayList<>();
+        for (int index = 0; index < column.size(); index++) {
+            Task current = column.get(index);
+            boolean positionChanged = current.getPosition() != index;
+            if (positionChanged) {
+                current.setPosition(index);
+            }
+            if (positionChanged || current == moved) {
+                current.touch();
+                changed.add(current);
+            }
+        }
+        taskRepository.saveAll(changed);
+        return toResponse(moved, project, state.getName());
+    }
+
+    private static int indexOfTask(List<Task> tasks, UUID taskId) {
+        for (int index = 0; index < tasks.size(); index++) {
+            if (taskId.equals(tasks.get(index).getId())) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     @Transactional(readOnly = true)
     public BoardResponse getBoard(UUID projectId) {
-        Project project = projectRepository.findById(projectId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
-        Map<WorkflowState, List<TaskResponse>> columns = new EnumMap<>(WorkflowState.class);
-        for (WorkflowState state : WorkflowState.values()) {
-            columns.put(state, new ArrayList<>());
+        Project project = findProject(projectId);
+        List<WorkflowState> states = workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId);
+        Map<UUID, String> names = new HashMap<>();
+        for (WorkflowState state : states) {
+            names.put(state.getId(), state.getName());
         }
+        Map<UUID, List<TaskResponse>> tasksByState = new HashMap<>();
         for (Task task : taskRepository.findAllForProject(projectId)) {
-            columns.get(task.getState()).add(toResponse(task));
+            tasksByState.computeIfAbsent(task.getStateId(), ignored -> new ArrayList<>())
+                    .add(toResponse(task, project, stateName(names, task)));
         }
-        return new BoardResponse(project.getId(), project.getName(), columns);
+        List<BoardColumnResponse> columns = states.stream()
+                .map(state -> new BoardColumnResponse(
+                        state.getId(),
+                        state.getName(),
+                        state.getPosition(),
+                        List.copyOf(tasksByState.getOrDefault(state.getId(), List.of()))))
+                .toList();
+        return new BoardResponse(project.getId(), project.getProjectPrefix(), project.getName(), columns);
     }
 
     private Task findTask(UUID projectId, UUID taskId) {
@@ -114,14 +234,54 @@ public class TaskService {
                 .orElseThrow(() -> new TaskNotFoundException(projectId, taskId));
     }
 
-    private void requireProject(UUID projectId) {
-        if (!projectRepository.existsById(projectId)) {
-            throw new ProjectNotFoundException(projectId);
+    private Project findProject(UUID projectId) {
+        return projectRepository.findById(projectId)
+                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+    }
+
+    private WorkflowState findState(UUID projectId, UUID stateId) {
+        return workflowStateRepository.findByProjectIdAndId(projectId, stateId)
+                .orElseThrow(() -> new WorkflowStateNotFoundException(projectId, stateId));
+    }
+
+    private Map<UUID, String> stateNames(UUID projectId) {
+        Map<UUID, String> names = new HashMap<>();
+        for (WorkflowState state : workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId)) {
+            names.put(state.getId(), state.getName());
+        }
+        return names;
+    }
+
+    private static String stateName(Map<UUID, String> stateNames, Task task) {
+        String name = stateNames.get(task.getStateId());
+        if (name == null) {
+            throw new IllegalStateException(
+                    "Task " + task.getId() + " references unknown workflow state " + task.getStateId());
+        }
+        return name;
+    }
+
+    private static Integer validateStoryPoints(Integer storyPoints) {
+        if (storyPoints != null && storyPoints < 0) {
+            throw new IllegalArgumentException("storyPoints must be zero or more");
+        }
+        return storyPoints;
+    }
+
+    private void requireExistingUser(UUID userId, String role) {
+        if (userId != null && !userRepository.existsById(userId)) {
+            throw new IllegalArgumentException(role + " " + userId + " was not found");
         }
     }
 
-    private TaskResponse toResponse(Task task) {
-        return new TaskResponse(task.getId(), task.getProjectId(), task.getTitle(), task.getDescription(),
-                task.getState(), task.getPriority(), task.getPosition(), task.getUpdatedAt());
+    private TaskResponse toResponse(Task task, Project project, String stateName) {
+        return new TaskResponse(task.getId(), task.getProjectId(), task.getTicketNumber(),
+                ticketKey(project, task), task.getTitle(), task.getDescription(), task.getType(),
+                task.getStoryPoints(), task.getStateId(), stateName, task.getPriority(), task.getPosition(),
+                task.getAssigneeId(), task.getReporterId(), task.getTesterId(), task.getUpdatedAt());
+    }
+
+    private static String ticketKey(Project project, Task task) {
+        return project.getProjectPrefix() + "-" + task.getTicketNumber();
     }
 }
