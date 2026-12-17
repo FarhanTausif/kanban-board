@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -72,6 +73,8 @@ class ProjectPageControllerTest {
                 .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
                 .andExpect(content().string(containsString("href=\"/projects?edit=" + PROJECT_ID + "\"")))
                 .andExpect(content().string(containsString("/vendor/bootstrap/bootstrap.min.css")))
+                .andExpect(content().string(containsString("href=\"/css/app.css?v=2\"")))
+                .andExpect(content().string(containsString("src=\"/js/app.js?v=2\"")))
                 .andExpect(content().string(not(containsString("cdn.jsdelivr.net"))));
     }
 
@@ -113,7 +116,20 @@ class ProjectPageControllerTest {
         mockMvc.perform(get("/vendor/bootstrap/bootstrap.min.css"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/css"))
-                .andExpect(content().string(containsString("Bootstrap  v5.3.9")));
+                .andExpect(content().string(containsString("Bootstrap  v5.3.9")))
+                .andExpect(header().string("Cache-Control", containsString("no-cache")))
+                .andExpect(header().string("Cache-Control", containsString("must-revalidate")));
+    }
+
+    @Test
+    void servedAssetsRequireBrowserRevalidation() throws Exception {
+        for (String asset : List.of("/css/app.css", "/js/app.js",
+                "/vendor/bootstrap/bootstrap.min.css", "/vendor/bootstrap/bootstrap.bundle.min.js")) {
+            mockMvc.perform(get(asset))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", containsString("no-cache")))
+                    .andExpect(header().string("Cache-Control", containsString("must-revalidate")));
+        }
     }
 
     @Test
