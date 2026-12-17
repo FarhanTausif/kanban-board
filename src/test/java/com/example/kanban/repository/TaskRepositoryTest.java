@@ -90,6 +90,29 @@ class TaskRepositoryTest {
     }
 
     @Test
+    void findAllForProjectStateReturnsOnlyThatColumnsTasksOrderedByPosition() {
+        Project project = project("Board");
+        Project other = project("Other");
+        UUID backlog = stateIdFor(project, "Backlog");
+        UUID review = stateIdFor(project, "Review");
+        Task first = taskRepository.saveAndFlush(task(project, "first", backlog, Priority.MEDIUM, 0));
+        Task third = taskRepository.saveAndFlush(task(project, "third", backlog, Priority.LOW, 2));
+        Task reviewTask = taskRepository.saveAndFlush(task(project, "review", review, Priority.MEDIUM, 0));
+        Task otherTask = taskRepository.saveAndFlush(
+                task(other, "other", stateIdFor(other, "Backlog"), Priority.MEDIUM, 0));
+
+        List<Task> backlogTasks = taskRepository.findAllForProjectState(project.getId(), backlog);
+
+        assertThat(backlogTasks).extracting(Task::getId).containsExactly(first.getId(), third.getId());
+        assertThat(backlogTasks).doesNotContain(reviewTask, otherTask);
+        assertThat(taskRepository.findAllForProjectState(project.getId(), review))
+                .extracting(Task::getId).containsExactly(reviewTask.getId());
+        assertThat(taskRepository.findAllForProjectState(other.getId(), backlog)).isEmpty();
+        assertThat(taskRepository.findAllForProjectState(project.getId(), stateIdFor(other, "Backlog")))
+                .isEmpty();
+    }
+
+    @Test
     void nextPositionStartsAtZeroAndIsScopedByProjectAndStateId() {
         Project project = project("Board");
         Project other = project("Other");

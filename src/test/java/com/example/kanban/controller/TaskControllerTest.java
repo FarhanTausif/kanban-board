@@ -2,6 +2,7 @@ package com.example.kanban.controller;
 
 import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.TaskNotFoundException;
@@ -348,6 +349,88 @@ class TaskControllerTest {
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
                 .andExpect(jsonPath("$.detail").value(
                         "Workflow state " + foreignStateId + " was not found in project " + PROJECT_ID));
+    }
+
+    @Test
+    void reorderTaskReturnsTheReorderedTask() throws Exception {
+        when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
+                .thenReturn(task("Write the API", BACKLOG_STATE_ID, "Backlog", Priority.MEDIUM, 1));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"position": 2}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.id").value(TASK_ID.toString()))
+                .andExpect(jsonPath("$.position").value(1));
+
+        ArgumentCaptor<ReorderTaskRequest> request = ArgumentCaptor.forClass(ReorderTaskRequest.class);
+        verify(taskService).reorderTask(eq(PROJECT_ID), eq(TASK_ID), request.capture());
+        assertThat(request.getValue().position()).isEqualTo(2);
+    }
+
+    @Test
+    void reorderTaskRejectsMissingPosition() throws Exception {
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors", hasSize(1)))
+                .andExpect(jsonPath("$.errors[0].field").value("position"))
+                .andExpect(jsonPath("$.errors[0].message").value("must not be null"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void reorderTaskRejectsNegativePosition() throws Exception {
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"position": -1}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("position"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void reorderTaskRejectsOutOfRangePosition() throws Exception {
+        when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
+                .thenThrow(new IllegalArgumentException("position must be between 0 and 1"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"position": 5}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+    }
+
+    @Test
+    void reorderTaskReportsMissingOrCrossProjectTaskAsNotFound() throws Exception {
+        when(taskService.reorderTask(eq(OTHER_PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
+                .thenThrow(new TaskNotFoundException(OTHER_PROJECT_ID, TASK_ID));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", OTHER_PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"position": 0}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
+                .andExpect(jsonPath("$.detail").value(
+                        "Task " + TASK_ID + " was not found in project " + OTHER_PROJECT_ID));
     }
 
     @Test

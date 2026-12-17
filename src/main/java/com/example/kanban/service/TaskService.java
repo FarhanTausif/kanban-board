@@ -4,6 +4,7 @@ import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
@@ -149,6 +150,60 @@ public class TaskService {
         task.touch();
         taskRepository.save(task);
         return toResponse(task, project, target.getName());
+    }
+
+    /**
+     * Reorders a task within its current workflow column. {@code position} is the desired zero-based index
+     * after removing the task from its current spot. Neighbouring tasks are normalized to {@code 0..n-1};
+     * only tasks whose position changed (plus the moved task) are touched. Cross-column moves remain
+     * append-to-end via {@link #moveTask} (ADR-0023).
+     */
+    @Transactional
+    public TaskResponse reorderTask(UUID projectId, UUID taskId, ReorderTaskRequest request) {
+        Task task = findTask(projectId, taskId);
+        Project project = findProject(projectId);
+        WorkflowState state = findState(projectId, task.getStateId());
+        List<Task> column = new ArrayList<>(
+                taskRepository.findAllForProjectState(projectId, task.getStateId()));
+        int currentIndex = indexOfTask(column, taskId);
+        if (currentIndex < 0) {
+            throw new IllegalStateException(
+                    "Task " + taskId + " is missing from workflow state " + task.getStateId());
+        }
+        Integer requestedPosition = request.position();
+        if (requestedPosition == null || requestedPosition < 0 || requestedPosition >= column.size()) {
+            throw new IllegalArgumentException(
+                    "position must be between 0 and " + (column.size() - 1));
+        }
+        int targetIndex = requestedPosition;
+        if (targetIndex == currentIndex) {
+            return toResponse(task, project, state.getName());
+        }
+        Task moved = column.remove(currentIndex);
+        column.add(targetIndex, moved);
+        List<Task> changed = new ArrayList<>();
+        for (int index = 0; index < column.size(); index++) {
+            Task current = column.get(index);
+            boolean positionChanged = current.getPosition() != index;
+            if (positionChanged) {
+                current.setPosition(index);
+            }
+            if (positionChanged || current == moved) {
+                current.touch();
+                changed.add(current);
+            }
+        }
+        taskRepository.saveAll(changed);
+        return toResponse(moved, project, state.getName());
+    }
+
+    private static int indexOfTask(List<Task> tasks, UUID taskId) {
+        for (int index = 0; index < tasks.size(); index++) {
+            if (taskId.equals(tasks.get(index).getId())) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     @Transactional(readOnly = true)

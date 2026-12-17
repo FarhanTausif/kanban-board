@@ -4,6 +4,7 @@ import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.CreatedResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
@@ -49,6 +50,8 @@ class TaskServiceTest {
     private static final UUID TESTER_ID = UUID.fromString("14141414-1414-1414-1414-141414141414");
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID TASK_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    private static final UUID TASK_ID_2 = UUID.fromString("34343434-3434-3434-3434-343434343434");
+    private static final UUID TASK_ID_3 = UUID.fromString("35353535-3535-3535-3535-353535353535");
     private static final UUID BACKLOG_STATE_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final UUID IN_PROGRESS_STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID REVIEW_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
@@ -480,6 +483,121 @@ class TaskServiceTest {
     }
 
     @Test
+    void reorderTaskMovesATaskDownAndReindexesTheColumn() {
+        Task first = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        Task second = task(TASK_ID_2, 2, BACKLOG_STATE_ID, 1, CREATED_AT);
+        Task third = task(TASK_ID_3, 3, BACKLOG_STATE_ID, 2, CREATED_AT);
+        stubReorder(first, first, second, third);
+
+        Instant before = Instant.now();
+        TaskResponse response = taskService.reorderTask(PROJECT_ID, TASK_ID,
+                new ReorderTaskRequest(2));
+        Instant after = Instant.now();
+
+        assertThat(response.id()).isEqualTo(TASK_ID);
+        assertThat(response.position()).isEqualTo(2);
+        assertThat(response.stateName()).isEqualTo("Backlog");
+        assertThat(second.getPosition()).isEqualTo(0);
+        assertThat(third.getPosition()).isEqualTo(1);
+        assertThat(first.getPosition()).isEqualTo(2);
+        assertThat(first.getUpdatedAt()).isBetween(before, after);
+        assertThat(second.getUpdatedAt()).isBetween(before, after);
+        assertThat(third.getUpdatedAt()).isBetween(before, after);
+        verify(taskRepository).saveAll(List.of(second, third, first));
+    }
+
+    @Test
+    void reorderTaskMovesATaskUpAndLeavesUnchangedTasksUntouched() {
+        Task first = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        Task second = task(TASK_ID_2, 2, BACKLOG_STATE_ID, 1, CREATED_AT);
+        Task third = task(TASK_ID_3, 3, BACKLOG_STATE_ID, 2, CREATED_AT);
+        stubReorder(second, first, second, third);
+
+        Instant before = Instant.now();
+        TaskResponse response = taskService.reorderTask(PROJECT_ID, TASK_ID_2,
+                new ReorderTaskRequest(0));
+        Instant after = Instant.now();
+
+        assertThat(response.id()).isEqualTo(TASK_ID_2);
+        assertThat(response.position()).isZero();
+        assertThat(second.getPosition()).isZero();
+        assertThat(first.getPosition()).isEqualTo(1);
+        assertThat(third.getPosition()).isEqualTo(2);
+        assertThat(second.getUpdatedAt()).isBetween(before, after);
+        assertThat(first.getUpdatedAt()).isBetween(before, after);
+        assertThat(third.getUpdatedAt()).isEqualTo(CREATED_AT);
+        verify(taskRepository).saveAll(List.of(second, first));
+    }
+
+    @Test
+    void reorderTaskNormalizesGapsToADenseOrdering() {
+        Task first = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        Task second = task(TASK_ID_2, 2, BACKLOG_STATE_ID, 3, CREATED_AT);
+        Task third = task(TASK_ID_3, 3, BACKLOG_STATE_ID, 7, CREATED_AT);
+        stubReorder(first, first, second, third);
+
+        taskService.reorderTask(PROJECT_ID, TASK_ID, new ReorderTaskRequest(2));
+
+        assertThat(second.getPosition()).isZero();
+        assertThat(third.getPosition()).isEqualTo(1);
+        assertThat(first.getPosition()).isEqualTo(2);
+        verify(taskRepository).saveAll(List.of(second, third, first));
+    }
+
+    @Test
+    void reorderTaskToItsCurrentIndexIsANoOp() {
+        Task first = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        Task second = task(TASK_ID_2, 2, BACKLOG_STATE_ID, 1, CREATED_AT);
+        stubReorder(first, first, second);
+
+        TaskResponse response = taskService.reorderTask(PROJECT_ID, TASK_ID,
+                new ReorderTaskRequest(0));
+
+        assertThat(response.id()).isEqualTo(TASK_ID);
+        assertThat(response.position()).isZero();
+        assertThat(response.stateName()).isEqualTo("Backlog");
+        assertThat(response.updatedAt()).isEqualTo(CREATED_AT);
+        assertThat(first.getUpdatedAt()).isEqualTo(CREATED_AT);
+        assertThat(second.getUpdatedAt()).isEqualTo(CREATED_AT);
+        verify(taskRepository, never()).saveAll(any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void reorderTaskRejectsNullNegativeAndOutOfRangePositions() {
+        Task first = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        Task second = task(TASK_ID_2, 2, BACKLOG_STATE_ID, 1, CREATED_AT);
+        stubReorder(first, first, second);
+
+        assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
+                new ReorderTaskRequest(null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("position");
+        assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
+                new ReorderTaskRequest(-1)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("position");
+        assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
+                new ReorderTaskRequest(2)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("position");
+        assertThat(first.getPosition()).isZero();
+        assertThat(second.getPosition()).isEqualTo(1);
+        verify(taskRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void reorderTaskThrowsWhenTheTaskIsMissingOrBelongsToAnotherProject() {
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
+                new ReorderTaskRequest(0)))
+                .isInstanceOf(TaskNotFoundException.class);
+        verifyNoInteractions(projectRepository, workflowStateRepository);
+        verify(taskRepository, never()).saveAll(any());
+    }
+
+    @Test
     void getBoardReturnsOrderedColumnsWithTheirTasks() {
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
@@ -532,6 +650,16 @@ class TaskServiceTest {
     private Project project() {
         Project project = new Project(OWNER_ID, "KAN", "Board", null);
         return TestEntities.withAudit(project, PROJECT_ID, CREATED_AT, CREATED_AT);
+    }
+
+    private void stubReorder(Task requested, Task... column) {
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, requested.getId()))
+                .thenReturn(Optional.of(requested));
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
+                .thenReturn(Optional.of(backlog()));
+        when(taskRepository.findAllForProjectState(PROJECT_ID, BACKLOG_STATE_ID))
+                .thenReturn(List.of(column));
     }
 
     private Task task(UUID id, long ticketNumber, UUID stateId, int position, Instant updatedAt) {

@@ -311,6 +311,76 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"));
     }
 
+    @Test
+    void tasksCanBeReorderedWithinAColumnAndInvalidPositionsAreRejected() throws Exception {
+        String projectId = createProject("Reorder");
+        String first = createTask(projectId, "First");
+        String second = createTask(projectId, "Second");
+        String third = createTask(projectId, "Third");
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(3)))
+                .andExpect(jsonPath("$[0].id").value(first))
+                .andExpect(jsonPath("$[0].position").value(0))
+                .andExpect(jsonPath("$[1].id").value(second))
+                .andExpect(jsonPath("$[1].position").value(1))
+                .andExpect(jsonPath("$[2].id").value(third))
+                .andExpect(jsonPath("$[2].position").value(2));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", projectId, third)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"position": 0}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(third))
+                .andExpect(jsonPath("$.position").value(0));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(third))
+                .andExpect(jsonPath("$[0].position").value(0))
+                .andExpect(jsonPath("$[1].id").value(first))
+                .andExpect(jsonPath("$[1].position").value(1))
+                .andExpect(jsonPath("$[2].id").value(second))
+                .andExpect(jsonPath("$[2].position").value(2));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.columns[0].tasks[0].id").value(third))
+                .andExpect(jsonPath("$.columns[0].tasks[0].position").value(0))
+                .andExpect(jsonPath("$.columns[0].tasks[1].id").value(first))
+                .andExpect(jsonPath("$.columns[0].tasks[2].id").value(second));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", projectId, first)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"position": 9}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+
+        String otherProjectId = createProject("ReorderOther");
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", otherProjectId, first)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"position": 0}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
+    }
+
+    private String createTask(String projectId, String title) throws Exception {
+        return idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"" + title + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+    }
+
     private String stateId(String projectId, String name) {
         return jdbcTemplate.queryForObject(
                 "SELECT id::text FROM workflow_states WHERE project_id = ?::uuid AND lower(name) = lower(?)",

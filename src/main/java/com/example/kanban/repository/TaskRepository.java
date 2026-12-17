@@ -28,6 +28,13 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     List<Task> findAllForProject(@Param("projectId") UUID projectId);
 
     @Query("""
+           SELECT t FROM Task t
+           WHERE t.projectId = :projectId AND t.stateId = :stateId
+           ORDER BY t.position ASC, t.id ASC
+           """)
+    List<Task> findAllForProjectState(@Param("projectId") UUID projectId, @Param("stateId") UUID stateId);
+
+    @Query("""
            SELECT COALESCE(MAX(t.position), -1) + 1
            FROM Task t
            WHERE t.projectId = :projectId AND t.stateId = :stateId
