@@ -1,7 +1,7 @@
 /*
  * Kanban Board visual system.
  * Bootstrap is vendored for modal mechanics and layout utilities; this file owns the product's look, buttons,
- * cards, forms, board layout, and scrollbars.
+ * cards, forms, board layout, scrollbars, and drag-and-drop states.
  */
 
 :root {
@@ -729,6 +729,13 @@ body.kb-board-page {
     transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
+.kb-column.is-drop-target,
+.kb-column.is-drop-reorder {
+    border-color: var(--kb-primary);
+    background: rgba(220, 235, 239, 0.72);
+    box-shadow: 0 0 0 3px rgba(36, 92, 107, 0.14);
+}
+
 .kb-column-header {
     flex: 0 0 auto;
     display: flex;
@@ -775,10 +782,18 @@ body.kb-board-page {
     border-radius: var(--kb-radius);
     background: var(--kb-surface-raised);
     box-shadow: 0 1px 2px rgba(31, 43, 47, 0.06);
+    cursor: grab;
+    transition: opacity 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
 }
 
 .kb-task-card:hover {
     box-shadow: var(--kb-shadow-sm);
+}
+
+.kb-task-card.is-dragging {
+    opacity: 0.42;
+    cursor: grabbing;
+    transform: rotate(1deg);
 }
 
 .kb-task-card-body {
@@ -798,6 +813,15 @@ body.kb-board-page {
     align-items: flex-start;
     gap: 0.45rem;
     min-width: 0;
+}
+
+.kb-drag-handle {
+    color: var(--kb-border-strong);
+    font-size: 0.85rem;
+    line-height: 1.4;
+    letter-spacing: -0.18em;
+    cursor: grab;
+    user-select: none;
 }
 
 .kb-task-badges {
@@ -872,6 +896,24 @@ body.kb-board-page {
 .kb-move-form .kb-select {
     flex: 1 1 auto;
     min-width: 0;
+}
+
+.kb-reorder-controls {
+    display: inline-flex;
+    gap: 0.3rem;
+}
+
+.kb-reorder-button {
+    margin: 0;
+}
+
+.kb-drop-indicator {
+    flex: 0 0 auto;
+    height: 4px;
+    margin: -0.2rem 0.1rem;
+    border-radius: 999px;
+    background: var(--kb-accent);
+    box-shadow: 0 0 0 3px rgba(201, 107, 59, 0.18);
 }
 
 /* --- Responsive ---------------------------------------------------------- */

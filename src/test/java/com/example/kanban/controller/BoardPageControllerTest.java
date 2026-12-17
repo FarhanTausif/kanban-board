@@ -6,6 +6,7 @@ import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.ProjectEditForm;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.dto.UserSummaryResponse;
@@ -114,7 +115,15 @@ class BoardPageControllerTest {
                 .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
                 .andExpect(content().string(containsString(
                         "action=\"/projects/" + PROJECT_ID + "/board/edit\"")))
-                .andExpect(content().string(containsString("data-board-viewport")));
+                .andExpect(content().string(containsString("data-board-viewport")))
+                .andExpect(content().string(containsString("draggable=\"true\"")))
+                .andExpect(content().string(containsString("data-move-form")))
+                .andExpect(content().string(containsString("data-reorder-form")))
+                .andExpect(content().string(containsString("data-reorder-position")))
+                .andExpect(content().string(containsString(
+                        "/projects/" + PROJECT_ID + "/tasks/" + TASK_ID + "/position")))
+                .andExpect(content().string(containsString("aria-label=\"Move KAN-1 up\"")))
+                .andExpect(content().string(containsString("aria-label=\"Move KAN-1 down\"")));
     }
 
     @Test
@@ -301,6 +310,58 @@ class BoardPageControllerTest {
                         .param("stateId", REVIEW_STATE_ID.toString()))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error/404"));
+    }
+
+    @Test
+    void reorderTaskRedirectsToBoard() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "2"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(taskService).reorderTask(eq(PROJECT_ID), eq(TASK_ID),
+                eq(new ReorderTaskRequest(2)));
+    }
+
+    @Test
+    void missingReorderPositionRendersBadRequestPage() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
+
+        verify(taskService, never()).reorderTask(any(), any(), any());
+    }
+
+    @Test
+    void negativeReorderPositionRendersBadRequestPage() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
+
+        verify(taskService, never()).reorderTask(any(), any(), any());
+    }
+
+    @Test
+    void reorderMissingOrCrossProjectTaskRendersNotFoundPage() throws Exception {
+        when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
+                .thenThrow(new TaskNotFoundException(PROJECT_ID, TASK_ID));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "0"))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
+    }
+
+    @Test
+    void reorderOutOfRangePositionRendersBadRequestPage() throws Exception {
+        when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
+                .thenThrow(new IllegalArgumentException("position must be between 0 and 1"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
+                        .param("position", "9"))
+                .andExpect(status().isBadRequest())
+                .andExpect(view().name("error/400"));
     }
 
     @Test

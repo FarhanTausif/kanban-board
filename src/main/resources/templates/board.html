@@ -24,18 +24,20 @@
         <div class="kb-board" data-board>
             <section class="kb-column" th:each="column : ${board.columns()}"
                      th:with="tasks=${column.tasks()}"
-                     th:attr="aria-label=|${column.stateName()} column|">
+                     th:attr="aria-label=|${column.stateName()} column|,
+                              data-state-id=${column.stateId()},
+                              data-drop-state=${column.stateId()}">
                 <div class="kb-column-header">
                     <h2 class="kb-column-title" th:text="${column.stateName()}">Backlog</h2>
                     <span class="kb-badge kb-badge-count" th:text="${#lists.size(tasks)}">0</span>
                 </div>
-                <div class="kb-column-tasks">
+                <div class="kb-column-tasks" data-column-tasks>
                     <p class="kb-column-empty" th:if="${#lists.isEmpty(tasks)}">
                         No tasks in this column.
                     </p>
-                    <div th:each="task : ${tasks}">
-                        <article th:replace="~{fragments/task-card :: card(${task}, ${userNames})}"></article>
-                    </div>
+                    <th:block th:each="task, taskStat : ${tasks}">
+                        <article th:replace="~{fragments/task-card :: card(${task}, ${userNames}, ${taskStat.index}, ${#lists.size(tasks)})}"></article>
+                    </th:block>
                 </div>
             </section>
         </div>

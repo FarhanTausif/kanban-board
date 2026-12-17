@@ -1,5 +1,5 @@
 /*
- * Page-only behaviour: Bootstrap modals, delete confirmation, and the project workflow state builder.
+ * Page-only behaviour: Bootstrap modals, delete confirmation, workflow state builder, and board drag-and-drop.
  * Mutations stay as plain form POSTs; no business rules live here (PLAN.md §5).
  */
 (function () {
@@ -204,6 +204,155 @@
             event.preventDefault();
         }
     });
+
+    // --- Board drag-and-drop -------------------------------------------------
+    // Dragging between columns submits the card's existing move form (append-to-end).
+    // Dragging within a column submits the card's reorder form at the computed index.
+    // The select + Move and arrow buttons remain the keyboard/touch fallback.
+
+    let draggedCard = null;
+
+    function cardsIn(column) {
+        return Array.from(column.querySelectorAll('[data-task-id]'));
+    }
+
+    function removeIndicator(viewport) {
+        const indicator = viewport.querySelector('[data-drop-indicator]');
+        if (indicator) {
+            indicator.remove();
+        }
+    }
+
+    function clearDropState(viewport) {
+        viewport.querySelectorAll('.is-drop-target, .is-drop-reorder').forEach(function (column) {
+            column.classList.remove('is-drop-target', 'is-drop-reorder');
+        });
+        removeIndicator(viewport);
+    }
+
+    function dropIndexFor(column, card, clientY) {
+        const others = cardsIn(column).filter(function (item) {
+            return item !== card;
+        });
+        let index = others.length;
+        for (let i = 0; i < others.length; i++) {
+            const rect = others[i].getBoundingClientRect();
+            if (clientY < rect.top + rect.height / 2) {
+                index = i;
+                break;
+            }
+        }
+        return { index: index, beforeCard: others[index] || null };
+    }
+
+    function showIndicator(viewport, column, beforeCard) {
+        removeIndicator(viewport);
+        const tasks = column.querySelector('[data-column-tasks]');
+        if (!tasks) {
+            return;
+        }
+        const indicator = document.createElement('div');
+        indicator.className = 'kb-drop-indicator';
+        indicator.setAttribute('data-drop-indicator', '');
+        indicator.setAttribute('aria-hidden', 'true');
+        if (beforeCard) {
+            tasks.insertBefore(indicator, beforeCard);
+        } else {
+            tasks.appendChild(indicator);
+        }
+    }
+
+    function cleanupDrag() {
+        if (draggedCard) {
+            draggedCard.classList.remove('is-dragging');
+        }
+        document.querySelectorAll('[data-board-viewport]').forEach(clearDropState);
+        draggedCard = null;
+    }
+
+    document.addEventListener('dragstart', function (event) {
+        if (!(event.target instanceof Element)) {
+            return;
+        }
+        const card = event.target.closest('[data-task-id]');
+        if (!card) {
+            return;
+        }
+        if (event.target.closest('button, a, input, select, textarea, label, form')) {
+            event.preventDefault();
+            return;
+        }
+        draggedCard = card;
+        card.classList.add('is-dragging');
+        if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', card.dataset.taskId || '');
+        }
+    });
+
+    document.addEventListener('dragover', function (event) {
+        if (!draggedCard || !(event.target instanceof Element)) {
+            return;
+        }
+        const viewport = event.target.closest('[data-board-viewport]');
+        if (!viewport || !viewport.contains(draggedCard)) {
+            return;
+        }
+        const column = event.target.closest('[data-drop-state]');
+        if (!column) {
+            return;
+        }
+        event.preventDefault();
+        if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = 'move';
+        }
+        const sameState = column.dataset.dropState === draggedCard.dataset.taskStateId;
+        clearDropState(viewport);
+        if (sameState) {
+            column.classList.add('is-drop-reorder');
+            const drop = dropIndexFor(column, draggedCard, event.clientY);
+            showIndicator(viewport, column, drop.beforeCard);
+        } else {
+            column.classList.add('is-drop-target');
+        }
+    });
+
+    document.addEventListener('drop', function (event) {
+        if (!draggedCard || !(event.target instanceof Element)) {
+            return;
+        }
+        const viewport = event.target.closest('[data-board-viewport]');
+        const column = event.target.closest('[data-drop-state]');
+        if (!viewport || !column) {
+            return;
+        }
+        event.preventDefault();
+        const card = draggedCard;
+        const sameState = column.dataset.dropState === card.dataset.taskStateId;
+        if (sameState) {
+            const drop = dropIndexFor(column, card, event.clientY);
+            const currentIndex = cardsIn(column).indexOf(card);
+            const reorderForm = card.querySelector('[data-reorder-form]');
+            const positionInput = reorderForm
+                ? reorderForm.querySelector('[data-reorder-position]')
+                : null;
+            cleanupDrag();
+            if (drop.index !== currentIndex && reorderForm && positionInput) {
+                positionInput.value = String(drop.index);
+                reorderForm.submit();
+            }
+            return;
+        }
+        const moveForm = card.querySelector('[data-move-form]');
+        const select = moveForm ? moveForm.querySelector('select[name="stateId"]') : null;
+        cleanupDrag();
+        if (moveForm && select) {
+            select.value = column.dataset.dropState;
+            moveForm.submit();
+        }
+    });
+
+    document.addEventListener('dragend', cleanupDrag);
 
     // Wire the state builders and open a modal that was re-rendered after a failed submit.
     document.addEventListener('DOMContentLoaded', function () {

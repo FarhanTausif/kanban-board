@@ -5,6 +5,8 @@ import com.example.kanban.dto.MoveTaskForm;
 import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.ProjectEditForm;
 import com.example.kanban.dto.ProjectResponse;
+import com.example.kanban.dto.ReorderTaskForm;
+import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.UserSummaryResponse;
@@ -89,6 +91,13 @@ public class BoardPageController {
     public String moveTask(@PathVariable UUID projectId, @PathVariable UUID taskId,
                            @Valid @ModelAttribute("moveTaskForm") MoveTaskForm form) {
         taskService.moveTask(projectId, taskId, new MoveTaskRequest(form.stateId()));
+        return redirectToBoard(projectId);
+    }
+
+    @PostMapping("/projects/{projectId}/tasks/{taskId}/position")
+    public String reorderTask(@PathVariable UUID projectId, @PathVariable UUID taskId,
+                              @Valid @ModelAttribute("reorderTaskForm") ReorderTaskForm form) {
+        taskService.reorderTask(projectId, taskId, new ReorderTaskRequest(form.position()));
         return redirectToBoard(projectId);
     }
 
