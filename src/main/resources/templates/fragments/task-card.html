@@ -2,26 +2,29 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
 
-<article th:fragment="card(task, userNames)" class="card board-card"
+<article th:fragment="card(task, userNames)"
+         class="kb-card kb-task-card board-card"
          th:with="assigneeName=${task.assigneeId() != null and userNames.containsKey(task.assigneeId())
                  ? userNames.get(task.assigneeId()) : null}">
-    <div class="card-body">
-        <div class="d-flex justify-content-between align-items-start gap-2">
-            <div>
-                <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
-                    <span class="badge text-bg-light border" th:text="${task.ticketKey()}">KAN-1</span>
-                    <span class="badge text-bg-light border task-type-badge"
-                          th:text="${#strings.capitalize(#strings.replace(#strings.toLowerCase(task.type()), '_', '-'))}">Task</span>
+    <div class="kb-card-body kb-task-card-body">
+        <div class="kb-task-top">
+            <div class="kb-task-heading">
+                <div>
+                    <div class="kb-task-badges">
+                        <span class="kb-badge kb-badge-ticket" th:text="${task.ticketKey()}">KAN-1</span>
+                        <span class="kb-badge kb-badge-type"
+                              th:text="${#strings.capitalize(#strings.replace(#strings.toLowerCase(task.type()), '_', '-'))}">Task</span>
+                    </div>
+                    <h3 class="kb-task-title" th:text="${task.title()}">Task title</h3>
                 </div>
-                <h3 class="h6 card-title mb-1" th:text="${task.title()}">Task title</h3>
             </div>
-            <span class="badge text-capitalize" th:classappend="|priority-${task.priority()}|"
+            <span class="kb-badge kb-priority text-capitalize" th:classappend="|priority-${task.priority()}|"
                   th:text="${#strings.toLowerCase(task.priority())}">medium</span>
         </div>
-        <p class="card-text small text-body-secondary task-description-preview"
+        <p class="kb-task-description task-description-preview"
            th:if="${task.description() != null and !#strings.isEmpty(task.description())}"
            th:text="${task.description()}">Task description</p>
-        <div class="d-flex flex-wrap gap-2 small text-body-secondary mb-2">
+        <div class="kb-task-meta">
             <span th:text="${assigneeName != null ? assigneeName : 'Unassigned'}">Unassigned</span>
             <span aria-hidden="true">&middot;</span>
             <span th:text="${task.storyPoints() != null ? task.storyPoints() + ' pts' : 'No estimate'}">No estimate</span>
@@ -29,8 +32,8 @@
             <time th:datetime="${#temporals.formatISO(task.updatedAt())}"
                   th:text="${#temporals.format(task.updatedAt(), 'MMM d, HH:mm')}">Jan 1, 10:00</time>
         </div>
-        <div class="d-flex flex-wrap gap-1">
-            <button type="button" class="btn btn-sm btn-outline-secondary"
+        <div class="kb-task-actions">
+            <button type="button" class="kb-btn kb-btn-sm kb-btn-secondary"
                     data-bs-toggle="modal" data-bs-target="#task-edit-modal"
                     th:attr="data-task-id=${task.id()},
                              data-task-title=${task.title()},
@@ -43,21 +46,22 @@
             <form method="post" th:action="@{/projects/{p}/tasks/{t}/delete(p=${task.projectId()}, t=${task.id()})}"
                   th:with="confirmMessage=|Delete task '${task.title()}'?|"
                   th:attr="data-confirm=${confirmMessage}">
-                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                <button type="submit" class="kb-btn kb-btn-sm kb-btn-danger">Delete</button>
             </form>
         </div>
-        <form method="post" class="d-flex gap-1 mt-2"
-              th:action="@{/projects/{p}/tasks/{t}/state(p=${task.projectId()}, t=${task.id()})}">
-            <label class="visually-hidden" th:attr="for=|state-${task.id()}|">Move to</label>
-            <select class="form-select form-select-sm" name="stateId" th:attr="id=|state-${task.id()}|">
-                <option th:each="state : ${board.columns()}" th:value="${state.stateId()}"
-                        th:selected="${state.stateId() == task.stateId()}"
-                        th:text="${state.stateName()}">
-                    Backlog
-                </option>
-            </select>
-            <button type="submit" class="btn btn-sm btn-outline-primary">Move</button>
-        </form>
+        <div class="kb-move-controls">
+            <form method="post" class="kb-move-form"
+                  th:action="@{/projects/{p}/tasks/{t}/state(p=${task.projectId()}, t=${task.id()})}">
+                <label class="visually-hidden" th:attr="for=|state-${task.id()}|">Move to</label>
+                <select class="kb-select kb-select-sm" name="stateId" th:attr="id=|state-${task.id()}|">
+                    <option th:each="state : ${board.columns()}" th:value="${state.stateId()}"
+                            th:selected="${state.stateId() == task.stateId()}"
+                            th:text="${state.stateName()}">
+                        Backlog
+                    </option>
+                </select>
+                <button type="submit" class="kb-btn kb-btn-sm kb-btn-secondary">Move</button>
+            </form>
     </div>
 </article>
 

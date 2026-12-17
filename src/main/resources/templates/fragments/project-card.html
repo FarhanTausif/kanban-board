@@ -2,30 +2,30 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
 
-<article th:fragment="card(project)" class="card h-100 shadow-sm">
-    <div class="card-body d-flex flex-column">
-        <h2 class="h5 card-title d-flex align-items-center gap-2">
-            <span class="badge text-bg-secondary" th:text="${project.projectPrefix()}">KAN</span>
+<article th:fragment="card(project)" class="kb-card kb-project-card h-100">
+    <div class="kb-card-body d-flex flex-column">
+        <h2 class="kb-card-title kb-project-title d-flex align-items-center gap-2">
+            <span class="kb-badge kb-badge-prefix" th:text="${project.projectPrefix()}">KAN</span>
             <span th:text="${project.name()}">Project name</span>
         </h2>
-        <p class="card-text text-body-secondary"
+        <p class="kb-card-text"
            th:if="${project.description() != null and !#strings.isEmpty(project.description())}"
            th:text="${project.description()}">Project description</p>
-        <p class="card-text small text-body-secondary">
+        <p class="kb-card-meta">
             <span th:text="${project.taskCount()}">0</span>
             <span th:text="${project.taskCount() == 1} ? 'task' : 'tasks'">tasks</span>
             &middot; Updated
             <time th:datetime="${#temporals.formatISO(project.updatedAt())}"
                   th:text="${#temporals.format(project.updatedAt(), 'MMM d, yyyy HH:mm')}">Jan 1, 2026 10:00</time>
         </p>
-        <div class="mt-auto d-flex flex-wrap gap-2">
-            <a class="btn btn-sm btn-primary" th:href="@{/projects/{id}/board(id=${project.id()})}">Open board</a>
-            <a class="btn btn-sm btn-outline-secondary"
+        <div class="kb-card-actions mt-auto">
+            <a class="kb-btn kb-btn-sm kb-btn-primary" th:href="@{/projects/{id}/board(id=${project.id()})}">Open board</a>
+            <a class="kb-btn kb-btn-sm kb-btn-secondary"
                th:href="@{/projects(edit=${project.id()})}">Edit</a>
             <form method="post" th:action="@{/projects/{id}/delete(id=${project.id()})}"
                   th:with="confirmMessage=|Delete project '${project.name()}' and its ${project.taskCount()} task(s)?|"
                   th:attr="data-confirm=${confirmMessage}">
-                <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                <button type="submit" class="kb-btn kb-btn-sm kb-btn-danger">Delete</button>
             </form>
         </div>
     </div>

@@ -1,37 +1,42 @@
 <!DOCTYPE html>
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/header :: head(${board.projectName()} + ' · Board · Kanban')}"></head>
-<body>
+<body class="kb-board-page">
 
 <nav th:replace="~{fragments/header :: navbar}"></nav>
 
-<main class="container-fluid py-4">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
-        <div>
-            <h1 class="h3 mb-0" th:text="|${board.projectPrefix()} · ${board.projectName()}|">KAN · Project name</h1>
-            <a class="small" th:href="@{/projects}">All projects</a>
+<main class="kb-board-main">
+    <div class="kb-board-header">
+        <div class="kb-board-heading">
+            <h1 class="kb-board-title" th:text="|${board.projectPrefix()} · ${board.projectName()}|">KAN · Project name</h1>
+            <a class="kb-back-link" th:href="@{/projects}">&#8592; All projects</a>
         </div>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal"
-                data-bs-target="#task-create-modal">New task</button>
+        <div class="kb-board-actions">
+            <button type="button" class="kb-btn kb-btn-primary" data-bs-toggle="modal"
+                    data-bs-target="#task-create-modal">New task</button>
+        </div>
     </div>
 
-    <div class="board">
-        <section class="board-column" th:each="column : ${board.columns()}"
-                 th:with="tasks=${column.tasks()}"
-                 th:attr="aria-label=|${column.stateName()} column|">
-            <div class="board-column-header">
-                <h2 class="h6 mb-0" th:text="${column.stateName()}">Backlog</h2>
-                <span class="badge text-bg-secondary" th:text="${#lists.size(tasks)}">0</span>
-            </div>
-            <p class="small text-body-secondary fst-italic mb-0" th:if="${#lists.isEmpty(tasks)}">
-                No tasks in this column.
-            </p>
-            <div class="d-flex flex-column gap-2">
-                <div th:each="task : ${tasks}">
-                    <article th:replace="~{fragments/task-card :: card(${task}, ${userNames})}"></article>
+    <div class="kb-board-viewport" data-board-viewport tabindex="0"
+         aria-label="Board columns; scroll horizontally to see all workflow states">
+        <div class="kb-board" data-board>
+            <section class="kb-column" th:each="column : ${board.columns()}"
+                     th:with="tasks=${column.tasks()}"
+                     th:attr="aria-label=|${column.stateName()} column|">
+                <div class="kb-column-header">
+                    <h2 class="kb-column-title" th:text="${column.stateName()}">Backlog</h2>
+                    <span class="kb-badge kb-badge-count" th:text="${#lists.size(tasks)}">0</span>
                 </div>
-            </div>
-        </section>
+                <div class="kb-column-tasks">
+                    <p class="kb-column-empty" th:if="${#lists.isEmpty(tasks)}">
+                        No tasks in this column.
+                    </p>
+                    <div th:each="task : ${tasks}">
+                        <article th:replace="~{fragments/task-card :: card(${task}, ${userNames})}"></article>
+                    </div>
+                </div>
+            </section>
+        </div>
     </div>
 </main>
 

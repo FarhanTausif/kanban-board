@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<th:block th:fragment="shared">
+    <datalist id="workflow-state-presets">
+        <option value="Backlog"></option>
+        <option value="To Do"></option>
+        <option value="In Progress"></option>
+        <option value="Review"></option>
+        <option value="Verification"></option>
+        <option value="Blocked"></option>
+        <option value="Done"></option>
+    </datalist>
+    <template id="workflow-state-row-template">
+        <div class="kb-state-row" data-state-row data-state-position="0">
+            <input type="hidden" data-state-id disabled>
+            <div class="kb-state-row-main">
+                <label class="visually-hidden" data-state-label for="workflow-state-name">Workflow state name</label>
+                <input type="text" class="kb-input flex-grow-1" data-state-name
+                       id="workflow-state-name" name="workflowStateNames" maxlength="80"
+                       list="workflow-state-presets" placeholder="State name">
+                <div class="kb-state-actions">
+                    <button type="button" class="kb-icon-btn" data-move-state="up"
+                            aria-label="Move state up" title="Move up">&#8593;</button>
+                    <button type="button" class="kb-icon-btn" data-move-state="down"
+                            aria-label="Move state down" title="Move down">&#8595;</button>
+                    <button type="button" class="kb-btn kb-btn-sm kb-btn-danger" data-remove-state
+                            aria-label="Remove state" title="Remove">Remove</button>
+                </div>
+            </div>
+            <div class="invalid-feedback" data-state-error hidden></div>
+        </div>
+    </template>
+</th:block>
+
+</body>
+</html>
