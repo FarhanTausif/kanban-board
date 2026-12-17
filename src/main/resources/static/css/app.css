@@ -180,6 +180,7 @@ a {
 
 .kb-btn:focus-visible,
 .kb-icon-btn:focus-visible,
+.kb-modal-close:focus-visible,
 .kb-nav-link:focus-visible,
 .kb-back-link:focus-visible,
 .kb-input:focus-visible,
@@ -516,6 +517,107 @@ a {
     gap: 0.35rem;
 }
 
+/* --- Modals -------------------------------------------------------------- */
+
+.kb-modal-dialog {
+    max-height: calc(100dvh - 2rem);
+    margin: 1rem auto;
+}
+
+.kb-modal-dialog.modal-dialog-centered {
+    min-height: calc(100% - 2rem);
+}
+
+.kb-modal-content {
+    max-height: calc(100dvh - 2rem);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--kb-surface);
+    border: 1px solid var(--kb-border);
+    border-radius: var(--kb-radius-lg);
+    box-shadow: var(--kb-shadow-md);
+}
+
+.kb-modal-content > form {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.kb-modal-header,
+.kb-modal-footer {
+    flex: 0 0 auto;
+    border-color: var(--kb-border);
+    padding: 1rem 1.25rem;
+}
+
+.kb-modal-header {
+    background: var(--kb-surface-muted);
+}
+
+.kb-modal-footer {
+    background: var(--kb-surface);
+}
+
+.kb-modal-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+}
+
+.kb-modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1.25rem;
+    scrollbar-width: thin;
+    scrollbar-color: var(--kb-border-strong) transparent;
+}
+
+.kb-modal-close {
+    position: relative;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--kb-ink-muted);
+    font-size: 0;
+    cursor: pointer;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+.kb-modal-close::before,
+.kb-modal-close::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 1rem;
+    height: 2px;
+    border-radius: 2px;
+    background: currentColor;
+}
+
+.kb-modal-close::before {
+    transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.kb-modal-close::after {
+    transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+.kb-modal-close:hover {
+    background: var(--kb-danger-soft);
+    color: var(--kb-danger-strong);
+}
+
 /* --- Board layout -------------------------------------------------------- */
 
 body.kb-board-page {
@@ -805,6 +907,11 @@ body.kb-board-page {
 
     .kb-column-tasks {
         overflow-y: visible;
+    }
+
+    .kb-modal-dialog,
+    .kb-modal-content {
+        max-height: calc(100dvh - 1rem);
     }
 
     .kb-page {

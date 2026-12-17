@@ -35,6 +35,15 @@
         }
     });
 
+    // Bring the first invalid field into view when a re-rendered modal opens.
+    document.addEventListener('shown.bs.modal', function (event) {
+        const modal = event.target;
+        const invalid = modal ? modal.querySelector('.is-invalid') : null;
+        if (invalid) {
+            invalid.scrollIntoView({ block: 'center' });
+        }
+    });
+
     function stateRows(builder) {
         return Array.from(builder.querySelectorAll('[data-state-row]'));
     }

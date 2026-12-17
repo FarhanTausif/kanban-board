@@ -5,15 +5,15 @@
 <div th:fragment="create" class="modal fade" id="project-create-modal" tabindex="-1"
      aria-labelledby="project-create-title" aria-hidden="true"
      th:attr="data-open=${openProjectModal == 'create'}">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable">
-        <div class="modal-content">
+    <div class="modal-dialog modal-lg modal-dialog-centered kb-modal-dialog">
+        <div class="modal-content kb-modal-content">
             <form method="post" th:action="@{/projects}" th:object="${createProjectForm}" novalidate>
-                <div class="modal-header">
-                    <h2 class="modal-title fs-5" id="project-create-title">New project</h2>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"
+                <div class="modal-header kb-modal-header">
+                    <h2 class="modal-title kb-modal-title" id="project-create-title">New project</h2>
+                    <button type="button" class="kb-modal-close" data-bs-dismiss="modal"
                             aria-label="Close"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body kb-modal-body">
                     <div class="mb-3">
                         <label class="kb-label" for="project-create-name">Name</label>
                         <input type="text" class="kb-input" id="project-create-name" maxlength="120"
@@ -89,7 +89,7 @@
                         </div>
                     </fieldset>
                 </div>
-                <div class="modal-footer">
+                <div class="modal-footer kb-modal-footer">
                     <button type="button" class="kb-btn kb-btn-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="kb-btn kb-btn-primary">Create project</button>
                 </div>
@@ -101,17 +101,17 @@
 <div th:fragment="edit" class="modal fade" id="project-edit-modal" tabindex="-1"
      aria-labelledby="project-edit-title" aria-hidden="true"
      th:attr="data-open=${openProjectModal == 'edit'}, data-edit-id=${editingProjectId}">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable">
-        <div class="modal-content">
+    <div class="modal-dialog modal-lg modal-dialog-centered kb-modal-dialog">
+        <div class="modal-content kb-modal-content">
             <form method="post"
                   th:action="${editingProjectId == null} ? @{/projects} : @{/projects/{id}(id=${editingProjectId})}"
                   th:object="${editProjectForm}" novalidate>
-                <div class="modal-header">
-                    <h2 class="modal-title fs-5" id="project-edit-title">Edit project</h2>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"
+                <div class="modal-header kb-modal-header">
+                    <h2 class="modal-title kb-modal-title" id="project-edit-title">Edit project</h2>
+                    <button type="button" class="kb-modal-close" data-bs-dismiss="modal"
                             aria-label="Close"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body kb-modal-body">
                     <div class="mb-3">
                         <label class="kb-label" for="project-edit-name">Name</label>
                         <input type="text" class="kb-input" id="project-edit-name" maxlength="120"
@@ -187,7 +187,7 @@
                         </div>
                     </fieldset>
                 </div>
-                <div class="modal-footer">
+                <div class="modal-footer kb-modal-footer">
                     <button type="button" class="kb-btn kb-btn-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="submit" class="kb-btn kb-btn-primary">Save project</button>
                 </div>
