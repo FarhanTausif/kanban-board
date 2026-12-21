@@ -16,6 +16,7 @@ import com.example.kanban.model.WorkflowState;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.WorkflowStateRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,13 @@ public class ProjectService {
      * field so the service never depends on form field names.
      */
     private static final String WORKFLOW_STATES_FIELD = "workflowStates";
+
+    /**
+     * Name of the unique constraint on {@code projects.project_prefix} (V4). A concurrent create can pass the
+     * pre-check and still hit this constraint, so the violation is translated back into a duplicate-prefix
+     * conflict.
+     */
+    private static final String PROJECT_PREFIX_CONSTRAINT = "uq_projects_project_prefix";
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
@@ -65,7 +73,15 @@ public class ProjectService {
                 projectPrefix,
                 name,
                 request.description());
-        Project saved = projectRepository.saveAndFlush(project);
+        Project saved;
+        try {
+            saved = projectRepository.saveAndFlush(project);
+        } catch (DataIntegrityViolationException exception) {
+            if (isProjectPrefixConstraintViolation(exception)) {
+                throw new ProjectPrefixAlreadyUsedException(projectPrefix, exception);
+            }
+            throw exception;
+        }
         workflowStateRepository.saveAll(WorkflowStateDefaults.forProject(saved.getId(), stateNames));
         return new CreatedResponse(saved.getId());
     }
@@ -255,6 +271,28 @@ public class ProjectService {
 
     private static String temporaryStateName() {
         return "__renaming_" + UUID.randomUUID();
+    }
+
+    /**
+     * The pre-check in {@link #createProject} is a fast path, not a guarantee: two concurrent creates with
+     * the same prefix can both pass it, and the loser then violates {@code uq_projects_project_prefix}. Only
+     * that constraint becomes a duplicate-prefix conflict; other integrity failures (for example a missing
+     * owner row) remain server errors.
+     */
+    private static boolean isProjectPrefixConstraintViolation(DataIntegrityViolationException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            String message = cause.getMessage();
+            if (message != null && message.contains(PROJECT_PREFIX_CONSTRAINT)) {
+                return true;
+            }
+            Throwable next = cause.getCause();
+            if (next == cause) {
+                return false;
+            }
+            cause = next;
+        }
+        return false;
     }
 
     private Project findProject(UUID projectId) {

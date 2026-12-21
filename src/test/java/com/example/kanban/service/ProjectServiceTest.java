@@ -24,7 +24,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -161,6 +163,33 @@ class ProjectServiceTest {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "kan")))
                 .isInstanceOf(ProjectPrefixAlreadyUsedException.class);
         verify(projectRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(workflowStateRepository);
+    }
+
+    @Test
+    void createProjectTranslatesAConcurrentPrefixConstraintViolation() {
+        DataIntegrityViolationException violation = new DataIntegrityViolationException(
+                "could not execute statement",
+                new SQLException("duplicate key value violates unique constraint \"uq_projects_project_prefix\""));
+        when(projectRepository.saveAndFlush(any(Project.class))).thenThrow(violation);
+
+        assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "KAN")))
+                .isInstanceOf(ProjectPrefixAlreadyUsedException.class)
+                .hasMessageContaining("KAN")
+                .hasCauseInstanceOf(DataIntegrityViolationException.class);
+        verifyNoInteractions(workflowStateRepository);
+    }
+
+    @Test
+    void createProjectRethrowsUnrelatedIntegrityViolations() {
+        DataIntegrityViolationException violation = new DataIntegrityViolationException(
+                "could not execute statement",
+                new SQLException("insert or update on table \"projects\" violates foreign key constraint "
+                        + "\"projects_owner_id_fkey\""));
+        when(projectRepository.saveAndFlush(any(Project.class))).thenThrow(violation);
+
+        assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "KAN")))
+                .isSameAs(violation);
         verifyNoInteractions(workflowStateRepository);
     }
 

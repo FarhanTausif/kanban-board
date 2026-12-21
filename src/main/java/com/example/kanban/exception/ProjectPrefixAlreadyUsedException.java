@@ -9,7 +9,11 @@ public class ProjectPrefixAlreadyUsedException extends RuntimeException {
     private final String projectPrefix;
 
     public ProjectPrefixAlreadyUsedException(String projectPrefix) {
-        super("Project prefix " + projectPrefix + " is already in use");
+        this(projectPrefix, null);
+    }
+
+    public ProjectPrefixAlreadyUsedException(String projectPrefix, Throwable cause) {
+        super("Project prefix " + projectPrefix + " is already in use", cause);
         this.projectPrefix = projectPrefix;
     }
 
