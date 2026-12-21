@@ -264,15 +264,17 @@ public enum UserRole { USER, ADMIN }
 
 Invariants:
 
-1. A project name is non-null, trimmed, non-empty, at most 120 characters; duplicate project names are allowed.
+1. A project name is non-null, trimmed, non-empty, at most `Project.MAX_NAME_LENGTH` (120) characters; duplicate
+   project names are allowed.
 2. A project prefix is required on create, normalized uppercase, matches `^[A-Z][A-Z0-9]{1,9}$`, is unique
    across projects, and cannot be changed by update.
 3. A project always has at least one workflow state. Default create states are `Backlog`, `To Do`, `In Progress`,
-   `Review`, `Verification`, `Blocked`, `Done` in order. State names are trimmed, non-empty, at most 80 chars,
-   and unique per project case-insensitively. Positions are normalized to `0..n-1`.
+   `Review`, `Verification`, `Blocked`, `Done` in order. State names are trimmed, non-empty, at most
+   `WorkflowState.MAX_NAME_LENGTH` (80) chars, and unique per project case-insensitively. Positions are
+   normalized to `0..n-1`.
 4. An existing workflow state omitted from a project update is removed only when no task references it; an
    in-use state produces a conflict (409 on the API, a field error on the page).
-5. A task title is non-null, trimmed, non-empty, at most 150 chars.
+5. A task title is non-null, trimmed, non-empty, at most `Task.MAX_TITLE_LENGTH` (150) chars.
 6. A task always has exactly one project and one state belonging to that project. A task or state id from
    another project is indistinguishable from a missing one: 404.
 7. `priority` is never null; new tasks default to `MEDIUM`. `type` is never null; new tasks default to `TASK`.
@@ -291,6 +293,9 @@ Invariants:
     `updatedAt` on mutation (ADR-0017). `Project.nextTicketNumber()` increments the counter.
 13. A project has exactly one owner; a user may own zero or many projects. Tasks inherit ownership through
     their project and have no `owner_id`.
+14. Length limits live as constants on the entities (`Project.MAX_NAME_LENGTH`, `WorkflowState.MAX_NAME_LENGTH`,
+    `Task.MAX_TITLE_LENGTH`); `TextValidation.requireMaxLength` enforces them in the service layer as the last
+    boundary, independent of DTO annotations.
 
 The `users` table (V2), `projects.owner_id` (V3), and read-only `User` mapping/references (V7) exist, but no
 Spring Security dependency, login flow, or user-management service does. Owner-scoped queries, cross-owner
@@ -324,16 +329,17 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
 ### Behaviors
 
 - Services accept request DTOs and return response DTOs; entities never leave the service layer.
-- `createProject` validates and normalizes the prefix and name, rejects a duplicate prefix with
-  `ProjectPrefixAlreadyUsedException`, resolves the owner from `CurrentUserProvider`, saves the project, then
+- `createProject` validates and normalizes the prefix and name (including the `MAX_NAME_LENGTH` limit),
+  rejects a duplicate prefix with `ProjectPrefixAlreadyUsedException`, resolves the owner from
+  `CurrentUserProvider`, saves the project, then
   creates either the requested ordered workflow states or the seven defaults. The pre-check is a fast path: if
   a concurrent create still violates `uq_projects_project_prefix` on `saveAndFlush`, that violation is
   translated to `ProjectPrefixAlreadyUsedException` (409); unrelated integrity failures stay server errors.
   Create requests carry state names only; non-null state ids, duplicate names, blank names, null entries, or an
   empty list are `InvalidRequestException` (400).
-- `updateProject` loads the project, validates the name, ignores any prefix (immutable), and applies
-  `project.touch()`/save. If `workflowStates` is null, existing states are untouched. Otherwise it plans the
-  whole ordered list first: entries with an id must exist in this project (rename/reorder), entries without an
+- `updateProject` loads the project, validates the name (including the `MAX_NAME_LENGTH` limit), ignores any
+  prefix (immutable), and applies `project.touch()`/save. If `workflowStates` is null, existing states are
+  untouched. Otherwise it plans the whole ordered list first: entries with an id must exist in this project (rename/reorder), entries without an
   id add states, omitted existing states are removed only when task-free. Removing an in-use state throws
   `WorkflowStateInUseException` (409). Positions are normalized to `0..n-1`; renames use temporary names
   before flushing so swaps/reuse cannot trip the case-insensitive unique index mid-flush.
@@ -925,8 +931,9 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
    ticket key metadata, workflow state and user mapping.
 2. **Service** — every service method with mocked repositories; cross-project lookups return not found;
    cascade order (tasks → workflow states → project); count aggregation; prefix normalization/duplicates and
-   translation of a concurrent `uq_projects_project_prefix` violation; workflow state
-   create/update/reorder/remove/in-use/last-state validation; ticket allocation under lock;
+   translation of a concurrent `uq_projects_project_prefix` violation; shared entity max-length checks for
+   project name, task title, and workflow state name; workflow state create/update/reorder/remove/in-use/last-state
+   validation; ticket allocation under lock;
    same-state no-op; metadata defaults/clearing/missing-user validation; reporter immutability; updated responses
    returned by update/move; reorder up/down/end, gap normalization, same-index no-op, invalid index, and
    cross-project/missing tasks; user directory ordering.

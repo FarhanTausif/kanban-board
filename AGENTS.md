@@ -187,8 +187,11 @@ Rules:
   still use `application/problem+json`. Neither advice leaks stack traces or SQL. Services signal business-rule
   validation failures with `InvalidRequestException`; a bare `IllegalArgumentException` is never mapped and
   surfaces as a server error.
-- **Validation:** `@Valid` form and request DTOs. The service maps request DTOs to entities and entities to
-  response DTOs; controllers map HTTP input to DTOs and DTOs to page models.
+- **Validation:** `@Valid` form and request DTOs, backed by service-level validation in `TextValidation` as the
+  last boundary: project name (`Project.MAX_NAME_LENGTH`), task title (`Task.MAX_TITLE_LENGTH`), and workflow
+  state name (`WorkflowState.MAX_NAME_LENGTH`) share the entity constants, so a service call cannot exceed the
+  column limits. The service maps request DTOs to entities and entities to response DTOs; controllers map HTTP
+  input to DTOs and DTOs to page models.
 
 ## Learning goals (Spring internals)
 

@@ -276,16 +276,20 @@ GET /api/v1/users  or  UserService.listUsers()
 
 Service-enforced / schema-backed:
 
-1. Project name is non-null, trimmed, non-empty, and at most 120 characters; names may repeat.
+1. Project name is non-null, trimmed, non-empty, and at most `Project.MAX_NAME_LENGTH` (120) characters;
+   names may repeat.
 2. Project prefix is required on create, trimmed/normalized uppercase, 2–10 characters matching
    `^[A-Z][A-Z0-9]{1,9}$`, unique across projects, and immutable after creation. The duplicate-prefix
    pre-check is a fast path; a concurrent insert that still violates `uq_projects_project_prefix` is translated
    to the same conflict (409), while unrelated integrity failures remain server errors.
 3. Every project has at least one workflow state; default states are `Backlog`, `To Do`, `In Progress`,
    `Review`, `Verification`, `Blocked`, `Done` in that order.
-4. Workflow state names are trimmed, non-empty, at most 80 characters, unique per project
-   case-insensitively; positions are normalized to `0..n-1`; a state with tasks cannot be removed (409).
-5. Task title is non-null, trimmed, non-empty, and at most 150 characters.
+4. Workflow state names are trimmed, non-empty, at most `WorkflowState.MAX_NAME_LENGTH` (80) characters,
+   unique per project case-insensitively; positions are normalized to `0..n-1`; a state with tasks cannot be
+   removed (409).
+5. Task title is non-null, trimmed, non-empty, and at most `Task.MAX_TITLE_LENGTH` (150) characters.
+   `TextValidation.requireMaxLength` enforces these limits in the service layer using the entity constants,
+   so DTO annotations are not the only guard.
 6. A task always has exactly one project and one state from that project; a task or state from another project
    is reported as missing (404).
 7. `priority` is never null; new tasks default to `MEDIUM`; `type` is never null and new tasks default to
