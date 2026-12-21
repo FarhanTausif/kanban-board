@@ -147,6 +147,7 @@ POST /api/v1/projects
   → ProjectRepository.existsByProjectPrefix(prefix)  (else 409)
   → Project(owner = CurrentUserProvider.currentUserId(), prefix, name, description)
   → ProjectRepository.saveAndFlush(project)
+    (a concurrent loser's uq_projects_project_prefix violation → ProjectPrefixAlreadyUsedException → 409)
   → WorkflowStateRepository.saveAll(default/user states)
   ← 201 Created, Location, CreatedResponse
 ```
@@ -277,7 +278,9 @@ Service-enforced / schema-backed:
 
 1. Project name is non-null, trimmed, non-empty, and at most 120 characters; names may repeat.
 2. Project prefix is required on create, trimmed/normalized uppercase, 2–10 characters matching
-   `^[A-Z][A-Z0-9]{1,9}$`, unique across projects, and immutable after creation.
+   `^[A-Z][A-Z0-9]{1,9}$`, unique across projects, and immutable after creation. The duplicate-prefix
+   pre-check is a fast path; a concurrent insert that still violates `uq_projects_project_prefix` is translated
+   to the same conflict (409), while unrelated integrity failures remain server errors.
 3. Every project has at least one workflow state; default states are `Backlog`, `To Do`, `In Progress`,
    `Review`, `Verification`, `Blocked`, `Done` in that order.
 4. Workflow state names are trimmed, non-empty, at most 80 characters, unique per project

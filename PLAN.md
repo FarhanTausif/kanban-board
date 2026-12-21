@@ -326,9 +326,11 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
 - Services accept request DTOs and return response DTOs; entities never leave the service layer.
 - `createProject` validates and normalizes the prefix and name, rejects a duplicate prefix with
   `ProjectPrefixAlreadyUsedException`, resolves the owner from `CurrentUserProvider`, saves the project, then
-  creates either the requested ordered workflow states or the seven defaults. Create requests carry state names
-  only; non-null state ids, duplicate names, blank names, null entries, or an empty list are
-  `InvalidRequestException` (400).
+  creates either the requested ordered workflow states or the seven defaults. The pre-check is a fast path: if
+  a concurrent create still violates `uq_projects_project_prefix` on `saveAndFlush`, that violation is
+  translated to `ProjectPrefixAlreadyUsedException` (409); unrelated integrity failures stay server errors.
+  Create requests carry state names only; non-null state ids, duplicate names, blank names, null entries, or an
+  empty list are `InvalidRequestException` (400).
 - `updateProject` loads the project, validates the name, ignores any prefix (immutable), and applies
   `project.touch()`/save. If `workflowStates` is null, existing states are untouched. Otherwise it plans the
   whole ordered list first: entries with an id must exist in this project (rename/reorder), entries without an
@@ -922,8 +924,9 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 1. **Model** — entity field mapping, enum string persistence, constraint validation, task builder/timestamps,
    ticket key metadata, workflow state and user mapping.
 2. **Service** — every service method with mocked repositories; cross-project lookups return not found;
-   cascade order (tasks → workflow states → project); count aggregation; prefix normalization/duplicates;
-   workflow state create/update/reorder/remove/in-use/last-state validation; ticket allocation under lock;
+   cascade order (tasks → workflow states → project); count aggregation; prefix normalization/duplicates and
+   translation of a concurrent `uq_projects_project_prefix` violation; workflow state
+   create/update/reorder/remove/in-use/last-state validation; ticket allocation under lock;
    same-state no-op; metadata defaults/clearing/missing-user validation; reporter immutability; updated responses
    returned by update/move; reorder up/down/end, gap normalization, same-index no-op, invalid index, and
    cross-project/missing tasks; user directory ordering.
