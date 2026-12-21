@@ -207,6 +207,7 @@ PUT /api/v1/projects/{p}/tasks/{t}/state  or  POST /projects/{p}/tasks/{t}/state
   → MoveTaskRequest / MoveTaskForm with target stateId
   → TaskService.moveTask (write @Transactional)
   → TaskRepository.findByProjectIdAndId(p, t)    (else 404)
+  → ProjectRepository.findByIdForUpdate(p)       (PESSIMISTIC_WRITE; serializes position reads)
   → no-op if task.stateId == target stateId
   → WorkflowStateRepository.findByProjectIdAndId(p, target stateId)
     (missing or other-project state → WorkflowStateNotFoundException → 404)
@@ -223,7 +224,8 @@ PUT /api/v1/projects/{p}/tasks/{t}/position  or  POST /projects/{p}/tasks/{t}/po
   → ReorderTaskRequest / ReorderTaskForm with zero-based final position
   → TaskService.reorderTask (write @Transactional)
   → TaskRepository.findByProjectIdAndId(p, t)    (else 404)
-  → ProjectRepository.findById(p), WorkflowStateRepository.findByProjectIdAndId(p, stateId)
+  → ProjectRepository.findByIdForUpdate(p)       (PESSIMISTIC_WRITE; serializes reindexing)
+  → WorkflowStateRepository.findByProjectIdAndId(p, stateId)
   → TaskRepository.findAllForProjectState(p, stateId)  (ORDER BY position ASC, id ASC)
   → validate position in 0..size-1              (else InvalidRequestException → 400)
   → same index: return current response; no timestamp changes
@@ -300,11 +302,12 @@ Service-enforced / schema-backed:
 8. `position >= 0`; creating or moving a task appends to the end of the destination `(project, state)` column;
    moving to the same state is a no-op and does not change `updatedAt`. Reordering within the current column
    takes the zero-based final index after removing the task; invalid indexes are `400`, the column is
-   normalized to `0..n-1`, and only moved/changed tasks are touched. Cross-column reorder/insertion at an
-   arbitrary index is out of scope (ADR-0023).
+   normalized to `0..n-1`, and only moved/changed tasks are touched. Create, move, and reorder lock the project
+   row (`PESSIMISTIC_WRITE`) so position allocation/reindexing serializes per project. Cross-column
+   reorder/insertion at an arbitrary index is out of scope (ADR-0023).
 9. Ticket numbers start at 1 per project, are unique within the project, and are immutable. Creation locks the
    project row (`PESSIMISTIC_WRITE`) and increments `ticket_counter`; the derived key is
-   `projectPrefix + "-" + ticketNumber`.
+   `projectPrefix + "-" + ticketNumber`. The same lock serializes task move and reorder positions.
 10. `storyPoints` is optional, zero or more when present, and cleared when null on update. `assigneeId` and
     `testerId` are optional, must reference existing user rows, and are cleared when null on update.
 11. `reporterId` is required, resolved from `CurrentUserProvider` on create, and never accepted from a request
@@ -321,8 +324,9 @@ Application-enforced:
 16. Board columns are ordered by `workflow_states.position`; cards are ordered by `tasks.position` within a
     column. Priority never participates in ordering.
 17. No `@Autowired` in `src/main`; constructor injection only (ADR-0013).
-18. A `Project` row is locked for task creation ticket allocation; the `(project_id, ticket_number)` unique
-    constraint is the safety net. Project and workflow-state writes and reads stay inside service transactions.
+18. A `Project` row is locked for task creation ticket allocation and for move/reorder position changes; the
+    `(project_id, ticket_number)` unique constraint is the ticket safety net. Project and workflow-state writes
+    and reads stay inside service transactions.
 19. User ids are global (not project-scoped); a missing user id is a validation failure (400), not an ignored
     value. `UserSummaryResponse(id, username)` is the only user shape crossing HTTP; credentials never appear
     in controllers, DTOs, page models, or JSON.
@@ -395,6 +399,7 @@ Ownership and user references (schema-enforced, V2/V3/V7):
 | Time | Entity-owned timestamps: constructors use `Instant.now()`, `touch()` refreshes `updatedAt`; `Clock` only for non-entity time | 0017 |
 | IDs | Hibernate-generated UUIDs via `@GeneratedValue(strategy = GenerationType.UUID)` | 0017, 0020 |
 | Ticket keys | Unique immutable `projectPrefix` + locked project `ticket_counter` + immutable project-local `ticketNumber`; derived key `PREFIX-N`; unique constraint safety net | 0020 |
+| Position concurrency | `createTask`, `moveTask`, and `reorderTask` lock the project row (`PESSIMISTIC_WRITE`) before allocating or reindexing positions | 0020, 0023 |
 | Dependency injection | Constructor injection; no `@Autowired` in `src/main` | 0013 |
 | Schema | Flyway migrations V1–V7; Hibernate `validate`; never edit applied migrations | 0004 (historical), 0012 |
 | Project/board model | Project entity; one implicit board; board is a projection; no board table | 0007 |

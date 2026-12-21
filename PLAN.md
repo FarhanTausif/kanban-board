@@ -356,18 +356,22 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
 - `createTask` locks the project row (`findByIdForUpdate`, pessimistic write), resolves the first workflow
   state by position, validates title/story points/user references, applies defaults (`MEDIUM`, `TASK`), resolves
   the reporter from `CurrentUserProvider`, computes `nextPosition(projectId, initialState.id)`, increments the
-  project ticket counter (`nextTicketNumber()`), and saves the task. Missing project → 404; no states for the
-  project is an `IllegalStateException` (data invariant violation).
+  project ticket counter (`nextTicketNumber()`), and saves the task. The same project row lock also serializes
+  move and reorder position reads (ADR-0023). Missing project → 404; no states for the project is an
+  `IllegalStateException` (data invariant violation).
 - `getTask`/`updateTask`/`deleteTask`/`moveTask` all load through `findByProjectIdAndId(projectId, taskId)`;
   cross-project or missing ids throw `TaskNotFoundException` (404). `updateTask` changes title, description,
   priority (when non-null), type (when non-null), story points (including clearing), assignee and tester
   (including clearing), and returns the current state name. The update API requires a priority and treats null
   type as unchanged. It never changes state, position, or reporter.
-- `moveTask` resolves the target `stateId` project-scoped; a missing/foreign state throws
-  `WorkflowStateNotFoundException` (404). Same-state moves no-op and do not touch `updatedAt`. Otherwise it
-  reads `nextPosition(projectId, targetStateId)` before mutating the task's state/position/timestamp, because a
-  JPQL read auto-flushes pending changes. Cross-column moves always append to the end of the target column.
-- `reorderTask` loads the task and its current state project-scoped, reads the column through
+- `moveTask` locks the project row (`findByIdForUpdate`, pessimistic write) so concurrent moves read distinct
+  next positions, resolves the target `stateId` project-scoped, and appends to that column. A missing/foreign
+  state throws `WorkflowStateNotFoundException` (404). Same-state moves no-op and do not touch `updatedAt`.
+  Otherwise it reads `nextPosition(projectId, targetStateId)` before mutating the task's
+  state/position/timestamp, because a JPQL read auto-flushes pending changes. Cross-column moves always append
+  to the end of the target column.
+- `reorderTask` locks the project row (`findByIdForUpdate`, pessimistic write) so concurrent reorders cannot
+  overwrite one another, loads the task and its current state project-scoped, reads the column through
   `findAllForProjectState(projectId, stateId)` ordered by `position ASC, id ASC`, validates `position` against
   the column bounds (`InvalidRequestException` → 400), returns the current representation without touching
   timestamps when the index is unchanged, and otherwise removes/reinserts the task at the requested final
@@ -897,7 +901,7 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
 | User references | `User` read-only mapping of `users`; `UserRepository` looks up only; `UserSummaryResponse(id, username)` only user shape outside persistence; missing user id is 400; users are global, not project-scoped; no user CRUD or credentials exposure (ADR-0021) |
 | User directory | `GET /api/v1/users` ordered by `LOWER(username), username`; page assignee/tester selects use `UserService.listUsers()` (ADR-0021) |
 | Scoping | All task and workflow-state service methods and routes are project-scoped; cross-project access is 404 |
-| Positions | Tasks per `(projectId, stateId)`; append-to-end on create/move with gaps allowed; within-column reorder takes the final index and normalizes `0..n-1`; workflow states normalized `0..n-1` by position (ADR-0023) |
+| Positions | Tasks per `(projectId, stateId)`; append-to-end on create/move with gaps allowed; within-column reorder takes the final index and normalizes `0..n-1`; workflow states normalized `0..n-1` by position; create/move/reorder lock the project row so position changes serialize per project (ADR-0023) |
 | Priority | `LOW/MEDIUM/HIGH/URGENT`, default `MEDIUM`, string + check constraint, no ordering/filtering |
 | Task type | `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK`, default `TASK`, string + check constraint, display/classification only |
 | Story points | Optional integer `>= 0`; API/form allow null; update with null clears |
@@ -942,10 +946,11 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
    translation of a concurrent `uq_projects_project_prefix` violation; shared entity max-length checks for
    project name, task title, and workflow state name; workflow state create/update/reorder/remove/in-use/last-state
    validation; standalone `WorkflowStateReconciler` plan/apply tests (temporary rename swap, add/remove, no-op);
-   ticket allocation under lock;
-   same-state no-op; metadata defaults/clearing/missing-user validation; reporter immutability; updated responses
-   returned by update/move; reorder up/down/end, gap normalization, same-index no-op, invalid index, and
-   cross-project/missing tasks; user directory ordering.
+   ticket allocation under lock; project-row locking in create/move/reorder, including
+   `TaskPositionLockingTest` proving move and reorder block on the lock; same-state no-op; metadata
+   defaults/clearing/missing-user validation; reporter immutability; updated responses returned by update/move;
+   reorder up/down/end, gap normalization, same-index no-op, invalid index, and cross-project/missing tasks;
+   user directory ordering.
 3. **Persistence** — all four tables, foreign keys, checks, unique constraints, ownership, enum/type strings,
    per-project task positions, project-and-state-scoped column ordering, workflow state unique names/positions,
    ticket-number uniqueness, locks, JPQL ordering/counts, and user reference restrictions.
@@ -987,8 +992,9 @@ Full conventions: `.opencode/skills/testing/SKILL.md`.
   keys `PREFIX-N`; numbering is unique per project and stable across project renames.
 - Tasks can be created, read, listed, updated, deleted, and moved between the project's workflow states from
   both surfaces.
-- New tasks start in the project's first workflow state and append to the end of the column. Moving reads the
-  destination position before changing state, appends to the destination column, and no-ops on same state.
+- New tasks start in the project's first workflow state and append to the end of the column. Moving and
+  reordering lock the project row so concurrent position changes serialize; moving reads the destination
+  position before changing state, appends to the destination column, and no-ops on same state.
 - Tasks can be reordered within their current column through drag-and-drop, Move up/down buttons, or
   `PUT`/`POST .../tasks/{taskId}/position`; cross-column drag appends via the existing move form. The reorder
   index is the zero-based final index after removing the task, invalid indexes return `400`, cross-project or

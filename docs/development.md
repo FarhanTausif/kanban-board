@@ -101,8 +101,10 @@ Key behavior to know when trying the app:
   Moving a task sends the destination `stateId`, appends to that column, and is a no-op on the same state.
   Within a column, drag-and-drop or the Move up/down buttons post the zero-based final `position` to
   `/projects/{projectId}/tasks/{taskId}/position`; the column is normalized to `0..n-1`, an out-of-range
-  position is `400`, and a same-index reorder does not change `updatedAt`. Drag-and-drop is a progressive
-  enhancement over the forms; select + Move and Move up/down are the accessible fallbacks (ADR-0023).
+  position is `400`, and a same-index reorder does not change `updatedAt`. Create, move, and reorder lock the
+  project row (`PESSIMISTIC_WRITE`) so concurrent position changes serialize per project. Drag-and-drop is a
+  progressive enhancement over the forms; select + Move and Move up/down are the accessible fallbacks
+  (ADR-0023).
 - Task types are `EPIC`, `STORY`, `TASK`, `BUG`, `ENHANCEMENT`, `SUB_TASK` (default `TASK`); priorities are
   `LOW`, `MEDIUM`, `HIGH`, `URGENT` (default `MEDIUM`). Story points are optional and non-negative.
 - Assignee and tester are optional user ids from the read-only user directory. The reporter is resolved from the
@@ -210,7 +212,8 @@ The move request (`PUT .../state`) replaces the task's state sub-resource with t
 project-scoped `stateId`; moving to the task's current state is a no-op and cross-column moves append to the
 destination. The position request (`PUT .../position`) takes the zero-based final index after removing the task
 from its current column, normalizes the column to `0..n-1`, rejects indexes outside `0..size-1` with `400`, and
-leaves `updatedAt` unchanged for a same-index request (ADR-0023). Request DTOs never accept `ownerId` or
+leaves `updatedAt` unchanged for a same-index request (ADR-0023). Create, move, and reorder lock the project
+row so concurrent position operations serialize per project. Request DTOs never accept `ownerId` or
 `reporterId`.
 
 ## Test
@@ -280,6 +283,7 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | Project delete fails with an FK violation | Tasks or workflow states were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
 | Tasks leak into another project | Unscoped task/state query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
 | Ticket numbers collide under concurrent creates | Project row not locked for allocation | Create task uses `ProjectRepository.findByIdForUpdate`; unique `(project_id, ticket_number)` is the safety net |
+| Concurrent moves share a position or reorders overwrite each other | Move/reorder did not lock the project row | Use `findByIdForUpdate` in `moveTask` and `reorderTask`, as in `createTask` |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
 | Response is HTML or a redirect on `/api/v1` | A page controller is mapped under `/api/v1`, or a view name is returned | Keep `@RestController` classes on `/api/v1`; no `ModelAndView` |
 | API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Scope `@RestControllerAdvice` with `assignableTypes` (including `UserController`) and map every application exception |

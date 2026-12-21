@@ -155,12 +155,13 @@ Rules:
   one `@Transactional` service method; FKs are `ON DELETE RESTRICT`; the UI confirms with the task count, and
   the API exposes it on the list.
 - **Positions:** 0-based per `(project, stateId)`, append-to-end on create/move, gaps tolerated. Create starts
-  in the project's first workflow state; a move reads `nextPosition` before changing the task's state because
-  a JPQL read auto-flushes pending changes; same-state moves are no-ops and do not touch `updatedAt`.
-  Within-column reordering uses `TaskService.reorderTask` (`PUT .../tasks/{taskId}/position` or page
-  `POST .../position`): `position` is the zero-based final index after removing the task from its column,
-  invalid indexes are `400`, and the column is normalized to `0..n-1` while touching only moved/changed tasks
-  (ADR-0023).
+  in the project's first workflow state; create, move, and within-column reorder all lock the project row
+  (`PESSIMISTIC_WRITE`) so position allocation and reindexing serialize per project. A move reads
+  `nextPosition` before changing the task's state because a JPQL read auto-flushes pending changes; same-state
+  moves are no-ops and do not touch `updatedAt`. Within-column reordering uses `TaskService.reorderTask`
+  (`PUT .../tasks/{taskId}/position` or page `POST .../position`): `position` is the zero-based final index
+  after removing the task from its column, invalid indexes are `400`, and the column is normalized to `0..n-1`
+  while touching only moved/changed tasks (ADR-0023).
 - **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages; `@RestController` serves
   JSON under `/api/v1`. Both call services only. The REST surface also includes the read-only
   `GET /api/v1/users` directory; there is no user mutation endpoint.

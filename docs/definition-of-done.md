@@ -68,13 +68,14 @@ optional, deferred, or "will do later".
       Verify: MockMvc status, header, and `jsonPath("$.id")` assertions.
 - [ ] `POST /projects/{p}/tasks` creates the task and redirects to the board.
       Verify: MockMvc redirect assertion + manual walkthrough.
-- [ ] New tasks start in the project's first workflow state and append to the end of the column.
-      Verify: `TaskService.createTask` test and `nextPosition`/workflow-state tests.
+- [ ] New tasks start in the project's first workflow state and append to the end of the column. Create,
+      move, and reorder lock the project row so concurrent position changes serialize.
+      Verify: `TaskService.createTask` test, `TaskPositionLockingTest`, and `nextPosition`/workflow-state tests.
 - [ ] Moving a task sends the target `stateId` through `PUT /api/v1/projects/{p}/tasks/{t}/state` (JSON) and
-      `POST .../state` (page form), appends to the destination column, and is a no-op with unchanged `updatedAt`
-      when moving to the current state.
-      Verify: `TaskService.moveTask` tests; MockMvc tests for `200`/redirect and invalid/foreign state ids;
-      `updatedAt` unchanged on no-op.
+      `POST .../state` (page form), locks the project row, appends to the destination column, and is a no-op
+      with unchanged `updatedAt` when moving to the current state.
+      Verify: `TaskService.moveTask` tests; `TaskPositionLockingTest`; MockMvc tests for `200`/redirect and
+      invalid/foreign state ids; `updatedAt` unchanged on no-op.
 - [ ] Tickets receive project-local sequential numbers starting at 1, unique within the project, allocated under
       a pessimistic project lock, and expose derived keys `PREFIX-N`. Ticket numbers and keys are stable after
       creation.
@@ -95,7 +96,8 @@ optional, deferred, or "will do later".
       `404`, the column normalizes to `0..n-1`, same-index requests leave `updatedAt` unchanged, and only
       moved/changed tasks are touched. Cross-column drag appends through the existing move form; select + Move
       and Move up/down remain accessible fallbacks.
-      Verify: `TaskService.reorderTask`, repository, REST, page, and full-path tests + manual walkthrough.
+      Verify: `TaskService.reorderTask`, `TaskPositionLockingTest`, repository, REST, page, and full-path tests
+      + manual walkthrough.
 - [ ] Board columns come from workflow-state position order and cards from task position order within each
       column.
       Verify: page + board JSON tests with mixed state positions and task positions.
@@ -244,7 +246,7 @@ optional, deferred, or "will do later".
 | Ticket prefixes are immutable and unique; numbers are project-local and allocated under a project lock | ADR-0020 |
 | User references are read-only; only `id`/`username` cross HTTP; missing user ids are 400 | ADR-0021 |
 | JSON API lives under `/api/v1` and evolves in place before first release; no pagination or CORS yet | ADR-0018, ADR-0022, ADR-0011 |
-| Drag-and-drop is a progressive enhancement over POST forms; cross-column drag appends to the end and reorder is within-column only | ADR-0023 |
+| Drag-and-drop is a progressive enhancement over POST forms; cross-column drag appends to the end and reorder is within-column only; position writes lock the project row | ADR-0023 |
 | Board layout is viewport-pinned with inner column scrolling; project modals scroll internally | ADR-0023 |
 
 ## Verification commands
