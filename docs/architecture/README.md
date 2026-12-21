@@ -341,7 +341,8 @@ Controller-enforced:
     move payload carries `stateId`. Reordering submits `position` to the page `/position` route or API
     `PUT .../position`; drag-and-drop submits those forms and keeps select + Move and Move up/down fallbacks.
 22. Form validation re-renders the page with field errors and preserved input; project create maps duplicate
-    prefixes and project update maps invalid state lists and in-use-state removal to field errors via the shared
+    prefixes and project update binds one indexed `states` list of `{ id, name }` rows so each id stays paired
+    with its name, mapping invalid state lists and in-use-state removal to field errors via the shared
     `ProjectEditRequests.updateProject` helper used by both page controllers. Board page exceptions for missing
     workflow states map to 404 and invalid input to 400.
 23. `th:text` only for user content; `th:utext` is forbidden.

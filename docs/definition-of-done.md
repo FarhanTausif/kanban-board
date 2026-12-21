@@ -111,9 +111,9 @@ optional, deferred, or "will do later".
 - [ ] `projects.html` shows cards (prefix, name, count, update, actions) or an explicit empty state; its
       project modals scroll internally with fixed headers/footers, include a prefix field (read-only on edit),
       and include a workflow state builder that can add, reorder, and remove rows while preserving state ids on
-      edit.
-      Verify: rendering tests with zero/several projects, workflow state builder assertions, and modal markup
-      review.
+      edit; edit rows bind as one `states` list of `{ id, name }` objects (`states[i].id`/`states[i].name`).
+      Verify: rendering tests with zero/several projects, workflow state builder assertions, row-pairing and
+      malformed-id tests, and modal markup review.
 - [ ] `board.html` renders dynamic columns from `BoardResponse.columns` with per-column empty states and a
       viewport-pinned layout whose horizontal scrollbar stays at the bottom; cards show ticket key, type,
       priority, title, description preview, assignee (or "Unassigned"), story points (or "No estimate"), updated

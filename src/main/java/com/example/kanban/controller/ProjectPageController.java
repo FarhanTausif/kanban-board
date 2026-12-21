@@ -76,7 +76,8 @@ public class ProjectPageController {
             model.addAttribute(OPEN_MODAL, "create");
             return renderProjects(model);
         } catch (InvalidRequestException exception) {
-            binding.rejectValue(ProjectEditRequests.formField(exception), "invalid", exception.getMessage());
+            binding.rejectValue(ProjectEditRequests.formField(exception, "workflowStateNames"),
+                    "invalid", exception.getMessage());
             model.addAttribute(OPEN_MODAL, "create");
             return renderProjects(model);
         }
@@ -119,7 +120,7 @@ public class ProjectPageController {
                     new ProjectForm("", "", "", WorkflowStateDefaults.NAMES));
         }
         if (!model.containsAttribute(EDIT_FORM)) {
-            model.addAttribute(EDIT_FORM, new ProjectEditForm("", "", "", List.of(), List.of()));
+            model.addAttribute(EDIT_FORM, new ProjectEditForm("", "", "", List.of()));
         }
         Object editingId = model.getAttribute(EDITING_PROJECT_ID);
         model.addAttribute("editProjectAction",

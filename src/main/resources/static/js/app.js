@@ -51,6 +51,7 @@
     // Keep input names, ids, labels, bounds, and button states aligned after any add, move, or remove.
     function syncStateBuilder(builder) {
         const rows = stateRows(builder);
+        const rowField = builder.dataset.rowField || '';
         const nameField = builder.dataset.nameField || 'workflowStateNames';
         const idField = builder.dataset.idField || '';
         const prefix = builder.dataset.rowPrefix || 'workflow-state';
@@ -72,10 +73,15 @@
             }
             if (nameInput) {
                 nameInput.id = inputId;
-                nameInput.name = nameField + '[' + index + ']';
+                nameInput.name = rowField
+                    ? rowField + '[' + index + '].name'
+                    : nameField + '[' + index + ']';
             }
             if (idInput) {
-                if (idField) {
+                if (rowField) {
+                    idInput.name = rowField + '[' + index + '].id';
+                    idInput.disabled = false;
+                } else if (idField) {
                     idInput.name = idField + '[' + index + ']';
                     idInput.disabled = false;
                 } else {

@@ -15,9 +15,9 @@ import java.util.UUID;
 
 /**
  * Shared page-controller support for the edit-project form: maps it to the service request and applies
- * service update failures back to form fields. State ids arrive as strings from the hidden row inputs; a
- * malformed id is a binding field error on {@code workflowStateIds} rather than an exception thrown from the
- * DTO layer. The prefix is always {@code null} because prefixes are immutable (ADR-0020).
+ * service update failures back to form fields. State ids arrive as strings alongside their names from the
+ * row inputs; a malformed id is a binding field error on {@code states[i].id} rather than an exception thrown
+ * from the DTO layer. The prefix is always {@code null} because prefixes are immutable (ADR-0020).
  */
 final class ProjectEditRequests {
 
@@ -29,13 +29,19 @@ final class ProjectEditRequests {
     }
 
     static Optional<ProjectRequest> toProjectRequest(BindingResult binding, ProjectEditForm form) {
-        List<UUID> stateIds = parseStateIds(binding, form.workflowStateIds(), form.workflowStateNames().size());
-        if (stateIds == null) {
-            return Optional.empty();
-        }
         List<WorkflowStateRequest> states = new ArrayList<>();
-        for (int index = 0; index < form.workflowStateNames().size(); index++) {
-            states.add(new WorkflowStateRequest(stateIds.get(index), form.workflowStateNames().get(index)));
+        List<ProjectEditForm.WorkflowStateRow> rows = form.states();
+        for (int index = 0; index < rows.size(); index++) {
+            ProjectEditForm.WorkflowStateRow row = rows.get(index);
+            UUID stateId;
+            try {
+                stateId = parseStateId(row.id());
+            } catch (IllegalArgumentException invalidId) {
+                binding.rejectValue("states[" + index + "].id", "typeMismatch",
+                        INVALID_STATE_ID_MESSAGE);
+                return Optional.empty();
+            }
+            states.add(new WorkflowStateRequest(stateId, row.name()));
         }
         return Optional.of(new ProjectRequest(form.name(), form.description(), null, states));
     }
@@ -51,41 +57,31 @@ final class ProjectEditRequests {
             projectService.updateProject(projectId, request);
             return true;
         } catch (InvalidRequestException exception) {
-            binding.rejectValue(formField(exception), "invalid", exception.getMessage());
+            binding.rejectValue(formField(exception, "states"), "invalid", exception.getMessage());
             return false;
         } catch (WorkflowStateInUseException exception) {
-            binding.rejectValue("workflowStateNames", "in-use", STATE_IN_USE_MESSAGE);
+            binding.rejectValue("states", "in-use", STATE_IN_USE_MESSAGE);
             return false;
         }
     }
 
     /**
-     * Maps a service validation failure to the form field it belongs to. State-list and any other
-     * workflow-related messages attach to the state list; name and prefix messages attach to their own field.
+     * Maps a service validation failure to the form field it belongs to. Name and prefix messages attach to
+     * their own field; workflow-state messages attach to the form's state-list field, which differs between
+     * project create ({@code workflowStateNames}) and project edit ({@code states}).
      */
-    static String formField(InvalidRequestException exception) {
+    static String formField(InvalidRequestException exception, String stateListField) {
         String field = exception.getField();
         if ("name".equals(field) || "projectPrefix".equals(field)) {
             return field;
         }
-        return "workflowStateNames";
+        return stateListField;
     }
 
-    private static List<UUID> parseStateIds(BindingResult binding, List<String> rawIds, int expectedSize) {
-        List<UUID> stateIds = new ArrayList<>();
-        for (int index = 0; index < expectedSize; index++) {
-            String rawId = rawIds != null && index < rawIds.size() ? rawIds.get(index) : null;
-            if (rawId == null || rawId.isBlank()) {
-                stateIds.add(null);
-                continue;
-            }
-            try {
-                stateIds.add(UUID.fromString(rawId.trim()));
-            } catch (IllegalArgumentException invalidId) {
-                binding.rejectValue("workflowStateIds", "typeMismatch", INVALID_STATE_ID_MESSAGE);
-                return null;
-            }
+    private static UUID parseStateId(String rawId) {
+        if (rawId == null || rawId.isBlank()) {
+            return null;
         }
-        return stateIds;
+        return UUID.fromString(rawId.trim());
     }
 }

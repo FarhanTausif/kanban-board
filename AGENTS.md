@@ -168,8 +168,10 @@ Rules:
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
   content, no business rules in templates. Only `model.Priority` and `model.TaskType` enums may be imported by
   controllers/service DTOs; never JPA entities. Project create maps duplicate-prefix failures to a field
-  error; project update maps invalid state lists and in-use-state removal to field errors through the shared
-  `ProjectEditRequests.updateProject` helper used by both the projects page and the board. The board exposes
+  error; project update binds one `states` list of `{ id, name }` rows (`states[i].id`/`states[i].name`), so
+  ids stay paired with their names, and maps invalid state lists and in-use-state removal to field errors
+  through the shared `ProjectEditRequests.updateProject` helper used by both the projects page and the board.
+  The board exposes
   **Edit workflow** in place via the shared project edit modal posting to `/projects/{projectId}/board/edit`.
   Custom `kb-*` CSS owns the visual system; Bootstrap provides modal behavior only. Drag-and-drop and
   Move up/down submit the existing move/reorder forms; the last card/member actions are fallbacks, not JS

@@ -536,8 +536,10 @@ public record ProjectForm(@NotBlank @Size(max = 120) String name, String descrip
                           @NotEmpty List<@NotBlank @Size(max = 80) String> workflowStateNames) {}
 
 public record ProjectEditForm(@NotBlank @Size(max = 120) String name, String description,
-                              String projectPrefix, List<String> workflowStateIds,
-                              @NotEmpty List<@NotBlank @Size(max = 80) String> workflowStateNames) {}
+                              String projectPrefix,
+                              @Valid @NotEmpty List<WorkflowStateRow> states) {
+    public record WorkflowStateRow(String id, @NotBlank @Size(max = 80) String name) {}
+}
 
 public record TaskForm(@NotBlank @Size(max = 150) String title, String description,
                        @NotNull Priority priority, TaskType type,
@@ -556,9 +558,11 @@ public record ReorderTaskForm(@NotNull @Min(0) Integer position) {}
   `InvalidRequestException` to the field it names (`name`, `projectPrefix`, or `workflowStateNames`). Project
   edit maps `InvalidRequestException` the same way and `WorkflowStateInUseException` to a shared in-use
   message through `ProjectEditRequests.updateProject`, used by both page controllers so the projects page and
-  the board modal cannot drift. Both keep the modal open with entered values. A malformed workflow state id in
-  the edit form becomes a `workflowStateIds` field error (`ProjectEditRequests`) instead of throwing from the
-  DTO layer.
+  the board modal cannot drift. Both keep the modal open with entered values. The edit form binds one `states`
+  list of row objects (indexed as `states[i].id` and `states[i].name`), so each id stays paired with its name
+  and a blank id adds a new state instead of shifting other rows; a malformed id becomes a `states[i].id`
+  field error (`ProjectEditRequests`) instead of throwing from the DTO layer. Workflow-state errors from the
+  service map to the create form's `workflowStateNames` list or the edit form's `states` list.
 - Unknown enum values in create/edit task modals bind as field errors and re-render with the modal open. The
   move and reorder forms have no `BindingResult`; malformed input/cross-project/missing state ids or
   out-of-range positions result in the scoped error page (404 for missing project/task/state, 400 for

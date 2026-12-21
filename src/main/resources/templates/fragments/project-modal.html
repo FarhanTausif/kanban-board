@@ -132,8 +132,7 @@
                                   th:field="*{description}"></textarea>
                     </div>
                     <fieldset class="mb-0 kb-state-builder" data-state-builder
-                              data-name-field="workflowStateNames"
-                              data-id-field="workflowStateIds"
+                              data-row-field="states"
                               data-row-prefix="project-edit-state">
                         <div class="kb-state-builder-header">
                             <legend class="kb-label mb-0">Workflow states</legend>
@@ -142,29 +141,26 @@
                         </div>
                         <p class="kb-form-hint mt-0">Board columns appear in this order. Existing states keep
                             their tasks when renamed or reordered; a state with tasks cannot be removed.</p>
-                        <div class="invalid-feedback d-block" th:if="${#fields.hasErrors('workflowStateNames')}"
-                             th:errors="*{workflowStateNames}">Add at least one workflow state.</div>
-                        <div class="invalid-feedback d-block" th:if="${#fields.hasErrors('workflowStateIds')}">
-                            Workflow state id is invalid.</div>
+                        <div class="invalid-feedback d-block" th:if="${#fields.hasErrors('states')}"
+                             th:errors="*{states}">Add at least one workflow state.</div>
                         <div class="vstack gap-2" data-state-list>
-                            <th:block th:if="${editProjectForm.workflowStateNames() != null}">
+                            <th:block th:if="${editProjectForm.states() != null}">
                                 <div class="kb-state-row" data-state-row
-                                     th:each="stateName, stat : ${editProjectForm.workflowStateNames()}"
-                                     th:with="stateIds=${editProjectForm.workflowStateIds()}"
+                                     th:each="state, stat : ${editProjectForm.states()}"
                                      th:attr="data-state-position=${stat.index}">
                                     <input type="hidden" data-state-id
-                                           th:name="|workflowStateIds[${stat.index}]|"
-                                           th:value="${stateIds != null and stat.index &lt; #lists.size(stateIds) ? stateIds.get(stat.index) : ''}">
+                                           th:name="|states[${stat.index}].id|"
+                                           th:value="${state.id()}">
                                     <div class="kb-state-row-main">
                                         <label class="visually-hidden" data-state-label
                                                th:for="|project-edit-state-${stat.index}|"
                                                th:text="|Workflow state ${stat.count} name|">Workflow state 1 name</label>
                                         <input type="text" class="kb-input flex-grow-1" data-state-name
                                                th:id="|project-edit-state-${stat.index}|"
-                                               th:name="|workflowStateNames[${stat.index}]|"
-                                               th:value="${stateName}" maxlength="80"
+                                               th:name="|states[${stat.index}].name|"
+                                               th:value="${state.name()}" maxlength="80"
                                                list="workflow-state-presets" placeholder="State name"
-                                               th:classappend="${#fields.hasErrors('workflowStateNames[__${stat.index}__]')} ? 'is-invalid'">
+                                               th:classappend="${#fields.hasErrors('states[__${stat.index}__].name')} ? 'is-invalid'">
                                         <div class="kb-state-actions">
                                             <button type="button" class="kb-icon-btn"
                                                     data-move-state="up" th:disabled="${stat.first}"
@@ -176,14 +172,17 @@
                                                     title="Move down">&#8595;</button>
                                             <button type="button" class="kb-btn kb-btn-sm kb-btn-danger"
                                                     data-remove-state
-                                                    th:disabled="${#lists.size(editProjectForm.workflowStateNames()) == 1}"
+                                                    th:disabled="${#lists.size(editProjectForm.states()) == 1}"
                                                     th:attr="aria-label=|Remove state ${stat.count}|"
                                                     title="Remove">Remove</button>
                                         </div>
                                     </div>
                                     <div class="invalid-feedback d-block"
-                                         th:if="${#fields.hasErrors('workflowStateNames[__${stat.index}__]')}"
-                                         th:errors="*{workflowStateNames[__${stat.index}__]}">State name is required.</div>
+                                         th:if="${#fields.hasErrors('states[__${stat.index}__].id')}"
+                                         th:errors="*{states[__${stat.index}__].id}">Workflow state id is invalid.</div>
+                                    <div class="invalid-feedback d-block"
+                                         th:if="${#fields.hasErrors('states[__${stat.index}__].name')}"
+                                         th:errors="*{states[__${stat.index}__].name}">State name is required.</div>
                                 </div>
                             </th:block>
                         </div>

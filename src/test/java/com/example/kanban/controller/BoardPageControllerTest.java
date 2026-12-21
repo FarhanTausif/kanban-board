@@ -369,8 +369,10 @@ class BoardPageControllerTest {
         mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
                         .param("name", "Renamed")
                         .param("description", "Updated")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString(), "")
-                        .param("workflowStateNames", "Backlog", "New State"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog")
+                        .param("states[1].id", "")
+                        .param("states[1].name", "New State"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(BOARD_URL));
 
@@ -386,8 +388,8 @@ class BoardPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
                         .param("name", "")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
-                        .param("workflowStateNames", "Backlog"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
                 .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
@@ -407,11 +409,11 @@ class BoardPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", REVIEW_STATE_ID.toString())
-                        .param("workflowStateNames", "Review"))
+                        .param("states[0].id", REVIEW_STATE_ID.toString())
+                        .param("states[0].name", "Review"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
-                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "states"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(content().string(containsString("still contains tasks")))
                 .andExpect(content().string(containsString("value=\"Review\"")));
@@ -425,8 +427,8 @@ class BoardPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
-                        .param("workflowStateNames", "Backlog"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
                 .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
@@ -440,11 +442,11 @@ class BoardPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", "not-a-uuid")
-                        .param("workflowStateNames", "Review"))
+                        .param("states[0].id", "not-a-uuid")
+                        .param("states[0].name", "Review"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
-                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateIds"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "states[0].id"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(content().string(containsString("Workflow state id is invalid.")))
                 .andExpect(content().string(containsString("value=\"Review\"")));
@@ -459,8 +461,8 @@ class BoardPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
-                        .param("workflowStateNames", "Backlog"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog"))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error/404"));
     }

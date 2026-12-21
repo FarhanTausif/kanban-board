@@ -314,17 +314,17 @@ class ProjectPageControllerTest {
                 .andExpect(model().attribute("editingProjectId", PROJECT_ID))
                 .andExpect(model().attribute("editProjectForm", new ProjectEditForm(
                         "Demo", "First board", "KAN",
-                        List.of(BACKLOG_STATE_ID.toString(), REVIEW_STATE_ID.toString()),
-                        List.of("Backlog", "Review"))))
+                        List.of(new ProjectEditForm.WorkflowStateRow(BACKLOG_STATE_ID.toString(), "Backlog"),
+                                new ProjectEditForm.WorkflowStateRow(REVIEW_STATE_ID.toString(), "Review")))))
                 .andExpect(content().string(containsString("action=\"/projects/" + PROJECT_ID + "\"")))
                 .andExpect(content().string(containsString("data-open=\"true\"")))
-                .andExpect(content().string(containsString("name=\"workflowStateIds[0]\"")))
+                .andExpect(content().string(containsString("name=\"states[0].id\"")))
                 .andExpect(content().string(containsString("value=\"" + BACKLOG_STATE_ID + "\"")))
-                .andExpect(content().string(containsString("name=\"workflowStateIds[1]\"")))
+                .andExpect(content().string(containsString("name=\"states[1].id\"")))
                 .andExpect(content().string(containsString("value=\"" + REVIEW_STATE_ID + "\"")))
-                .andExpect(content().string(containsString("name=\"workflowStateNames[0]\"")))
+                .andExpect(content().string(containsString("name=\"states[0].name\"")))
                 .andExpect(content().string(containsString("value=\"Backlog\"")))
-                .andExpect(content().string(containsString("name=\"workflowStateNames[1]\"")))
+                .andExpect(content().string(containsString("name=\"states[1].name\"")))
                 .andExpect(content().string(containsString("value=\"Review\"")));
     }
 
@@ -345,8 +345,10 @@ class ProjectPageControllerTest {
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "Renamed")
                         .param("description", "Second board")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString(), "")
-                        .param("workflowStateNames", "Backlog", "New State"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog")
+                        .param("states[1].id", "")
+                        .param("states[1].name", "New State"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/projects"));
 
@@ -357,14 +359,30 @@ class ProjectPageControllerTest {
     }
 
     @Test
+    void updateProjectKeepsEachStateIdPairedWithItsRow() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("states[0].name", "New State")
+                        .param("states[1].id", BACKLOG_STATE_ID.toString())
+                        .param("states[1].name", "Backlog"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects"));
+
+        verify(projectService).updateProject(eq(PROJECT_ID),
+                eq(new ProjectRequest("Renamed", null, null, List.of(
+                        new WorkflowStateRequest(null, "New State"),
+                        new WorkflowStateRequest(BACKLOG_STATE_ID, "Backlog")))));
+    }
+
+    @Test
     void invalidUpdateProjectRerendersWithFieldErrorAndOpenEditModal() throws Exception {
         when(projectService.listProjects()).thenReturn(List.of());
 
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "")
                         .param("description", "Second board")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
-                        .param("workflowStateNames", "Backlog"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects"))
                 .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
@@ -380,12 +398,14 @@ class ProjectPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString(), "")
-                        .param("workflowStateNames", "   ", "New State"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "   ")
+                        .param("states[1].id", "")
+                        .param("states[1].name", "New State"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects"))
                 .andExpect(model().attributeHasFieldErrors("editProjectForm",
-                        "workflowStateNames[0]"))
+                        "states[0].name"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(model().attribute("editingProjectId", PROJECT_ID))
                 .andExpect(content().string(containsString("data-open=\"true\"")))
@@ -402,11 +422,11 @@ class ProjectPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", "not-a-uuid")
-                        .param("workflowStateNames", "Review"))
+                        .param("states[0].id", "not-a-uuid")
+                        .param("states[0].name", "Review"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects"))
-                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateIds"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "states[0].id"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(model().attribute("editingProjectId", PROJECT_ID))
                 .andExpect(content().string(containsString("Workflow state id is invalid.")))
@@ -423,11 +443,11 @@ class ProjectPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", REVIEW_STATE_ID.toString())
-                        .param("workflowStateNames", "Review"))
+                        .param("states[0].id", REVIEW_STATE_ID.toString())
+                        .param("states[0].name", "Review"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects"))
-                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "states"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(model().attribute("editingProjectId", PROJECT_ID))
                 .andExpect(content().string(containsString("still contains tasks")))
@@ -442,8 +462,8 @@ class ProjectPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "Renamed")
-                        .param("workflowStateIds", REVIEW_STATE_ID.toString())
-                        .param("workflowStateNames", "Review"))
+                        .param("states[0].id", REVIEW_STATE_ID.toString())
+                        .param("states[0].name", "Review"))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error/404"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
@@ -465,8 +485,8 @@ class ProjectPageControllerTest {
 
         mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
                         .param("name", "Demo")
-                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
-                        .param("workflowStateNames", "Backlog"))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog"))
                 .andExpect(status().isNotFound())
                 .andExpect(view().name("error/404"))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
