@@ -241,7 +241,7 @@ src/main/java/com/example/kanban
 ├── config                       # Clock + CurrentUserProvider wiring, local user bootstrap
 ├── controller                   # @Controller pages + @RestController /api/v1 + advices
 ├── dto                          # request/response records and page forms
-├── exception                    # five application exceptions
+├── exception                    # six application exceptions
 ├── model                        # Project, WorkflowState, Task, User; Priority, TaskType, UserRole
 ├── repository                   # Project/Task/WorkflowState repositories, read-only UserRepository
 └── service                      # ProjectService, TaskService, UserService, CurrentUserProvider

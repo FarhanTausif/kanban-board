@@ -177,14 +177,16 @@ Rules:
   and evolves `/api/v1` in place (ADR-0022); after the first release, additive changes stay in `v1` and
   breaking changes add `/api/v2` (ADR-0018).
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
-  validation/malformed input/illegal service input, `404` for missing or cross-project resources, `409` for
+  validation/malformed input/`InvalidRequestException`, `404` for missing or cross-project resources, `409` for
   duplicate project prefix or removing an in-use workflow state, `415` for an unsupported media type.
 - **Errors:** two advices in `controller`, each scoped with `assignableTypes` and ordered first
   (`@Order(Ordered.HIGHEST_PRECEDENCE)`): the page advice renders `error/400`/`error/404`, the REST advice
   returns RFC 9457 `ProblemDetail` for `ProjectController`, `TaskController`, `BoardController`, and
   `UserController`. Ordering matters for both, because Boot's general `ProblemDetailsExceptionHandler` also
   maps binding and type-mismatch failures; framework failures neither advice declares fall through to Boot and
-  still use `application/problem+json`. Neither advice leaks stack traces or SQL.
+  still use `application/problem+json`. Neither advice leaks stack traces or SQL. Services signal business-rule
+  validation failures with `InvalidRequestException`; a bare `IllegalArgumentException` is never mapped and
+  surfaces as a server error.
 - **Validation:** `@Valid` form and request DTOs. The service maps request DTOs to entities and entities to
   response DTOs; controllers map HTTP input to DTOs and DTOs to page models.
 

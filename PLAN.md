@@ -94,7 +94,7 @@ ticket-key, and user-reference/ticket-metadata evolution described above.
 - [x] Repositories: `ProjectRepository`, `TaskRepository`, `WorkflowStateRepository`, and read-only
       `UserRepository`, with project-scoped lookups, ordered JPQL, `nextPosition`, `countByProject`,
       `deleteByProjectId`, pessimistic project locking, and read-only user queries.
-- [x] `ProjectService`, `TaskService`, `UserService`, request/response DTOs, and the five application exceptions;
+- [x] `ProjectService`, `TaskService`, `UserService`, request/response DTOs, and the six application exceptions;
       owner and reporter resolution through `CurrentUserProvider`.
 - [x] Model unit tests, persistence tests against `kanban_test` with a local-user fixture, Mockito service
       tests, and ticket-number concurrency coverage.
@@ -328,7 +328,7 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
   `ProjectPrefixAlreadyUsedException`, resolves the owner from `CurrentUserProvider`, saves the project, then
   creates either the requested ordered workflow states or the seven defaults. Create requests carry state names
   only; non-null state ids, duplicate names, blank names, null entries, or an empty list are
-  `IllegalArgumentException` (400).
+  `InvalidRequestException` (400).
 - `updateProject` loads the project, validates the name, ignores any prefix (immutable), and applies
   `project.touch()`/save. If `workflowStates` is null, existing states are untouched. Otherwise it plans the
   whole ordered list first: entries with an id must exist in this project (rename/reorder), entries without an
@@ -355,7 +355,7 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
   JPQL read auto-flushes pending changes. Cross-column moves always append to the end of the target column.
 - `reorderTask` loads the task and its current state project-scoped, reads the column through
   `findAllForProjectState(projectId, stateId)` ordered by `position ASC, id ASC`, validates `position` against
-  the column bounds (`IllegalArgumentException` → 400), returns the current representation without touching
+  the column bounds (`InvalidRequestException` → 400), returns the current representation without touching
   timestamps when the index is unchanged, and otherwise removes/reinserts the task at the requested final
   index and normalizes positions to `0..n-1`. Only the moved task and tasks whose position changed are touched
   and saved. Missing or cross-project task/state ids are `404`.
@@ -535,9 +535,10 @@ public record ReorderTaskForm(@NotNull @Min(0) Integer position) {}
 - `description` is optional. `storyPoints` is optional and non-negative; assignee/tester are optional selects
   populated from `users`.
 - Project create maps `ProjectPrefixAlreadyUsedException` to a `projectPrefix` field error and
-  `IllegalArgumentException` to a `workflowStateNames` field error. Project edit maps `IllegalArgumentException`
-  to `workflowStateNames` and `WorkflowStateInUseException` to an in-use field error. Both keep the modal open
-  with entered values.
+  `InvalidRequestException` to the field it names (`name`, `projectPrefix`, or `workflowStateNames`). Project
+  edit maps `InvalidRequestException` the same way and `WorkflowStateInUseException` to an in-use field error.
+  Both keep the modal open with entered values. A malformed workflow state id in the edit form becomes a
+  `workflowStateIds` field error (`ProjectEditRequests`) instead of throwing from the DTO layer.
 - Unknown enum values in create/edit task modals bind as field errors and re-render with the modal open. The
   move and reorder forms have no `BindingResult`; malformed input/cross-project/missing state ids or
   out-of-range positions result in the scoped error page (404 for missing project/task/state, 400 for
@@ -561,8 +562,8 @@ public record ReorderTaskForm(@NotNull @Min(0) Integer position) {}
 
 - `ProjectNotFoundException` / `TaskNotFoundException` / `WorkflowStateNotFoundException` → `404` with the
   `error/404` view.
-- `BindException`, `MethodArgumentTypeMismatchException`, `IllegalArgumentException` → `400` with the
-  `error/400` view.
+- `BindException`, `MethodArgumentTypeMismatchException`, `InvalidRequestException` → `400` with the
+  `error/400` view. A bare `IllegalArgumentException` is not mapped and surfaces as a server error.
 - Field validation is handled by `BindingResult`, not by the advice.
 
 Scoping matters: `spring.mvc.problemdetails.enabled` is on, so an unscoped `@RestControllerAdvice` would answer
@@ -676,7 +677,7 @@ existing state, entries without an id add a state, and omitted existing states a
 `UpdateProjectRequest` has no prefix field because prefixes are immutable. On task update, `priority` is
 required; `type` is optional (null keeps current); null `storyPoints`/`assigneeId`/`testerId` clear those
 optional fields. `reporterId` never appears in a request DTO. `ReorderTaskRequest.position` is the zero-based
-final index within the task's current column; an index outside `0..size-1` is `IllegalArgumentException` →
+final index within the task's current column; an index outside `0..size-1` is `InvalidRequestException` →
 `400`, and a missing/cross-project task is `404` (ADR-0023).
 
 ### Response DTOs (`dto`)
@@ -734,8 +735,9 @@ Mappings:
   (`https://kanban.example/errors/conflict`).
 - `MethodArgumentNotValidException` → `400` (`.../validation`) with an `errors` array of
   `{ "field": "...", "message": "..." }`.
-- `IllegalArgumentException` (service validation such as bad story points, missing assignee/tester user id,
-  out-of-range reorder position, or workflow state validation) → `400` (`.../validation`).
+- `InvalidRequestException` (service validation such as bad story points, missing assignee/tester user id,
+  out-of-range reorder position, or workflow state validation) → `400` (`.../validation`). A bare
+  `IllegalArgumentException` from the JDK, Spring, or Hibernate is not mapped and surfaces as a server error.
 - `HttpMessageNotReadableException` → `400` (`.../malformed-request`).
 - Framework failures such as unsupported media type (415), non-UUID path segment, or unmapped path fall
   through to Boot's own `ProblemDetail` handling and still use `application/problem+json`.

@@ -60,7 +60,7 @@ pre-release by ADR-0022),
 | DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records, page form records, `UserSummaryResponse`, workflow state records |
 | Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api/v1`), scoped exception handlers |
 | Config | `com.example.kanban.config` | How is everything assembled? | `AppConfig` (`Clock`, `CurrentUserProvider`), `LocalUserProperties`, `LocalCurrentUserProvider`, `LocalUserBootstrap` |
-| Exception | `com.example.kanban.exception` | Which application failures are expected? | `ProjectNotFoundException`, `TaskNotFoundException`, `ProjectPrefixAlreadyUsedException`, `WorkflowStateNotFoundException`, `WorkflowStateInUseException` |
+| Exception | `com.example.kanban.exception` | Which application failures are expected? | `ProjectNotFoundException`, `TaskNotFoundException`, `ProjectPrefixAlreadyUsedException`, `WorkflowStateNotFoundException`, `WorkflowStateInUseException`, `InvalidRequestException` |
 
 Both controller styles call the same service layer. Neither knows the other exists. Services accept request
 DTOs and return response DTOs; entities never leave the service layer. `UserService` is a read-only directory
@@ -114,7 +114,7 @@ com.example.kanban
 │                    CreatedResponse
 ├── exception        ProjectNotFoundException, TaskNotFoundException,
 │                    ProjectPrefixAlreadyUsedException, WorkflowStateNotFoundException,
-│                    WorkflowStateInUseException
+│                    WorkflowStateInUseException, InvalidRequestException
 ├── model            Project, WorkflowState, Task, User entities;
 │                    Priority, TaskType, UserRole enums
 ├── repository       ProjectRepository, TaskRepository, WorkflowStateRepository,
@@ -142,7 +142,7 @@ GET /projects  or  GET /api/v1/projects
 POST /api/v1/projects
   → ProjectController (@Valid CreateProjectRequest)
   → ProjectService.createProject (write @Transactional)
-  → normalize/validate projectPrefix and name
+  → normalize/validate projectPrefix and name (InvalidRequestException → 400)
   → default workflow states unless request supplies an ordered list
   → ProjectRepository.existsByProjectPrefix(prefix)  (else 409)
   → Project(owner = CurrentUserProvider.currentUserId(), prefix, name, description)
@@ -222,7 +222,7 @@ PUT /api/v1/projects/{p}/tasks/{t}/position  or  POST /projects/{p}/tasks/{t}/po
   → TaskRepository.findByProjectIdAndId(p, t)    (else 404)
   → ProjectRepository.findById(p), WorkflowStateRepository.findByProjectIdAndId(p, stateId)
   → TaskRepository.findAllForProjectState(p, stateId)  (ORDER BY position ASC, id ASC)
-  → validate position in 0..size-1              (else IllegalArgumentException → 400)
+  → validate position in 0..size-1              (else InvalidRequestException → 400)
   → same index: return current response; no timestamp changes
   → remove/reinsert at final index; normalize 0..n-1; touch moved/changed tasks
   → taskRepository.saveAll(changed)
@@ -334,7 +334,8 @@ Controller-enforced:
     read-only picker directory and `TaskType`/`Priority` enums for selects.
 25. Errors render `error/400` or `error/404` on page routes, never JSON. `PageExceptionHandler` maps
     `ProjectNotFoundException`, `TaskNotFoundException`, `WorkflowStateNotFoundException` to 404 and
-    `BindException`, `MethodArgumentTypeMismatchException`, `IllegalArgumentException` to 400.
+    `BindException`, `MethodArgumentTypeMismatchException`, `InvalidRequestException` to 400. A bare
+    `IllegalArgumentException` is not mapped and surfaces as a server error.
 26. Both advices are scoped with `assignableTypes`, because page and REST controllers share `controller`, and
     both are ordered first so Boot's general `ProblemDetailsExceptionHandler` cannot take their failures.
     The REST advice covers `ProjectController`, `TaskController`, `BoardController`, and `UserController`.
@@ -345,8 +346,9 @@ REST-enforced:
 28. Create returns `201` + `Location`; delete returns `204`; updates/reads return `200`.
 29. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`. `RestExceptionHandler` maps missing
     project/task/state to 404 (`https://kanban.example/errors/not-found`), duplicate prefix and in-use state to
-    409 (`.../conflict`), validation/illegal-argument failures to 400 (`.../validation`), field validation
-    errors with an `errors` array, and unreadable bodies to 400 (`.../malformed-request`).
+    409 (`.../conflict`), `InvalidRequestException` validation failures to 400 (`.../validation`), field
+    validation errors with an `errors` array, and unreadable bodies to 400 (`.../malformed-request`). A bare
+    `IllegalArgumentException` from the JDK, Spring, or Hibernate is not mapped and surfaces as a server error.
 30. Framework failures the REST advice does not declare (415, non-UUID path segment, unmapped path) fall
     through to Boot and still use `application/problem+json`.
 31. JSON only; no cookies, CSRF, or CORS in the MVP. Before the first release, breaking changes evolve
