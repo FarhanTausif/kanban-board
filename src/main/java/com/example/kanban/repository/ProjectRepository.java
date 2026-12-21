@@ -19,8 +19,8 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
     boolean existsByProjectPrefix(String projectPrefix);
 
     /**
-     * Locks the project row so ticket allocation is serialized per project (ADR-0020). Must be called inside a
-     * transaction.
+     * Locks the project row so ticket allocation and per-column position changes are serialized per project
+     * (ADR-0020, ADR-0023). Must be called inside a transaction.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Project p WHERE p.id = :projectId")

@@ -56,8 +56,7 @@ public class TaskService {
      */
     @Transactional
     public CreatedResponse createTask(UUID projectId, TaskRequest request) {
-        Project project = projectRepository.findByIdForUpdate(projectId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        Project project = findProjectForUpdate(projectId);
         WorkflowState initialState = workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId)
                 .stream()
                 .findFirst()
@@ -134,10 +133,14 @@ public class TaskService {
         taskRepository.delete(findTask(projectId, taskId));
     }
 
+    /**
+     * Moves a task to the end of another workflow column. The project row is locked so concurrent moves read
+     * distinct next positions (ADR-0023); same-state moves are no-ops.
+     */
     @Transactional
     public TaskResponse moveTask(UUID projectId, UUID taskId, MoveTaskRequest request) {
         Task task = findTask(projectId, taskId);
-        Project project = findProject(projectId);
+        Project project = findProjectForUpdate(projectId);
         UUID targetStateId = request.stateId();
         if (task.getStateId().equals(targetStateId)) {
             return toResponse(task, project, findState(projectId, task.getStateId()).getName());
@@ -155,14 +158,15 @@ public class TaskService {
 
     /**
      * Reorders a task within its current workflow column. {@code position} is the desired zero-based index
-     * after removing the task from its current spot. Neighbouring tasks are normalized to {@code 0..n-1};
+     * after removing the task from its current spot. The project row is locked so concurrent reorders cannot
+     * overwrite one another from stale column snapshots. Neighbouring tasks are normalized to {@code 0..n-1};
      * only tasks whose position changed (plus the moved task) are touched. Cross-column moves remain
      * append-to-end via {@link #moveTask} (ADR-0023).
      */
     @Transactional
     public TaskResponse reorderTask(UUID projectId, UUID taskId, ReorderTaskRequest request) {
         Task task = findTask(projectId, taskId);
-        Project project = findProject(projectId);
+        Project project = findProjectForUpdate(projectId);
         WorkflowState state = findState(projectId, task.getStateId());
         List<Task> column = new ArrayList<>(
                 taskRepository.findAllForProjectState(projectId, task.getStateId()));
@@ -237,6 +241,16 @@ public class TaskService {
 
     private Project findProject(UUID projectId) {
         return projectRepository.findById(projectId)
+                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+    }
+
+    /**
+     * Locks the project row so position allocation and reindexing are serialized per project: concurrent
+     * creates, moves, and within-column reorders cannot read the same next position or overwrite each other
+     * from stale column snapshots.
+     */
+    private Project findProjectForUpdate(UUID projectId) {
+        return projectRepository.findByIdForUpdate(projectId)
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
     }
 

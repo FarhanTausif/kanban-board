@@ -449,7 +449,7 @@ class TaskServiceTest {
     void movingToTheCurrentStateIsANoOp() {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
                 .thenReturn(Optional.of(backlog()));
 
@@ -468,7 +468,7 @@ class TaskServiceTest {
     void movingToAnotherStateAppendsToThatColumn() {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
         when(taskRepository.nextPosition(PROJECT_ID, REVIEW_STATE_ID)).thenReturn(5);
@@ -484,13 +484,15 @@ class TaskServiceTest {
         assertThat(response.position()).isEqualTo(5);
         assertThat(response.updatedAt()).isBetween(before, after);
         verify(taskRepository).save(task);
+        verify(projectRepository).findByIdForUpdate(PROJECT_ID);
+        verify(projectRepository, never()).findById(PROJECT_ID);
     }
 
     @Test
     void movingToAnotherStateReadsTheNextPositionBeforeChangingTheState() {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 5, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, DONE_STATE_ID))
                 .thenReturn(Optional.of(done()));
         when(taskRepository.nextPosition(PROJECT_ID, DONE_STATE_ID)).thenAnswer(invocation -> {
@@ -514,7 +516,7 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
         UUID foreignStateId = UUID.randomUUID();
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, foreignStateId))
                 .thenReturn(Optional.empty());
 
@@ -522,6 +524,20 @@ class TaskServiceTest {
                 new MoveTaskRequest(foreignStateId)))
                 .isInstanceOf(WorkflowStateNotFoundException.class)
                 .hasMessageContaining(foreignStateId.toString());
+        verify(taskRepository, never()).nextPosition(any(), any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void moveTaskThrowsWhenTheProjectIsMissing() {
+        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.moveTask(PROJECT_ID, TASK_ID,
+                new MoveTaskRequest(REVIEW_STATE_ID)))
+                .isInstanceOf(ProjectNotFoundException.class);
+        verifyNoInteractions(workflowStateRepository);
         verify(taskRepository, never()).nextPosition(any(), any());
         verify(taskRepository, never()).save(any());
     }
@@ -548,6 +564,8 @@ class TaskServiceTest {
         assertThat(second.getUpdatedAt()).isBetween(before, after);
         assertThat(third.getUpdatedAt()).isBetween(before, after);
         verify(taskRepository).saveAll(List.of(second, third, first));
+        verify(projectRepository).findByIdForUpdate(PROJECT_ID);
+        verify(projectRepository, never()).findById(PROJECT_ID);
     }
 
     @Test
@@ -642,6 +660,19 @@ class TaskServiceTest {
     }
 
     @Test
+    void reorderTaskThrowsWhenTheProjectIsMissing() {
+        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
+                new ReorderTaskRequest(0)))
+                .isInstanceOf(ProjectNotFoundException.class);
+        verifyNoInteractions(workflowStateRepository);
+        verify(taskRepository, never()).saveAll(any());
+    }
+
+    @Test
     void getBoardReturnsOrderedColumnsWithTheirTasks() {
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
@@ -699,7 +730,7 @@ class TaskServiceTest {
     private void stubReorder(Task requested, Task... column) {
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, requested.getId()))
                 .thenReturn(Optional.of(requested));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
                 .thenReturn(Optional.of(backlog()));
         when(taskRepository.findAllForProjectState(PROJECT_ID, BACKLOG_STATE_ID))
