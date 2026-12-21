@@ -56,7 +56,7 @@ pre-release by ADR-0022),
 | --- | --- | --- | --- |
 | Model | `com.example.kanban.model` | What is a project, state, task, or user, and what is always true? | Entities `Project`, `WorkflowState`, `Task`, `User`; enums `Priority`, `TaskType`, `UserRole` |
 | Repository | `com.example.kanban.repository` | How is state stored and queried? | `ProjectRepository`, `TaskRepository`, `WorkflowStateRepository`, read-only `UserRepository` |
-| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `UserService`, `CurrentUserProvider`, `TextValidation`, `WorkflowStateDefaults`, package-private `WorkflowStateReconciler` |
+| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `UserService`, `CurrentUserProvider`, `TextValidation`, `WorkflowStateDefaults` (public `NAMES` shared with the create form), package-private `WorkflowStateReconciler` |
 | DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records, page form records, `UserSummaryResponse`, workflow state records |
 | Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api/v1`), scoped exception handlers |
 | Config | `com.example.kanban.config` | How is everything assembled? | `AppConfig` (`Clock`, `CurrentUserProvider`), `LocalUserProperties`, `LocalCurrentUserProvider`, `LocalUserBootstrap` |
@@ -285,7 +285,8 @@ Service-enforced / schema-backed:
    pre-check is a fast path; a concurrent insert that still violates `uq_projects_project_prefix` is translated
    to the same conflict (409), while unrelated integrity failures remain server errors.
 3. Every project has at least one workflow state; default states are `Backlog`, `To Do`, `In Progress`,
-   `Review`, `Verification`, `Blocked`, `Done` in that order.
+   `Review`, `Verification`, `Blocked`, `Done` in that order, defined once in `WorkflowStateDefaults.NAMES`
+   and shared with the create-project page form.
 4. Workflow state names are trimmed, non-empty, at most `WorkflowState.MAX_NAME_LENGTH` (80) characters,
    unique per project case-insensitively; positions are normalized to `0..n-1`; a state with tasks cannot be
    removed (409).

@@ -9,6 +9,7 @@ import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.service.ProjectService;
+import com.example.kanban.service.WorkflowStateDefaults;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -35,9 +36,6 @@ public class ProjectPageController {
     static final String EDIT_FORM = "editProjectForm";
     static final String OPEN_MODAL = "openProjectModal";
     static final String EDITING_PROJECT_ID = "editingProjectId";
-
-    private static final List<String> DEFAULT_WORKFLOW_STATE_NAMES = List.of(
-            "Backlog", "To Do", "In Progress", "Review", "Verification", "Blocked", "Done");
 
     private final ProjectService projectService;
 
@@ -128,7 +126,7 @@ public class ProjectPageController {
         model.addAttribute("projects", projectService.listProjects());
         if (!model.containsAttribute(CREATE_FORM)) {
             model.addAttribute(CREATE_FORM,
-                    new ProjectForm("", "", "", DEFAULT_WORKFLOW_STATE_NAMES));
+                    new ProjectForm("", "", "", WorkflowStateDefaults.NAMES));
         }
         if (!model.containsAttribute(EDIT_FORM)) {
             model.addAttribute(EDIT_FORM, new ProjectEditForm("", "", "", List.of(), List.of()));

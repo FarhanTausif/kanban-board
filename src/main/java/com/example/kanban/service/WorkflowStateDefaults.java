@@ -11,9 +11,13 @@ import java.util.stream.IntStream;
  * states (ADR-0019). Existing projects are back-filled by {@code V5}; new projects receive these rows from
  * {@code ProjectService}.
  */
-final class WorkflowStateDefaults {
+public final class WorkflowStateDefaults {
 
-    static final List<String> NAMES = List.of(
+    /**
+     * The single source of truth for the seven default column names, shared by new-project creation and the
+     * create-project page form.
+     */
+    public static final List<String> NAMES = List.of(
             "Backlog", "To Do", "In Progress", "Review", "Verification", "Blocked", "Done");
 
     private WorkflowStateDefaults() {

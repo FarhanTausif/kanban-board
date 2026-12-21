@@ -334,7 +334,9 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
 - `createProject` validates and normalizes the prefix and name (including the `MAX_NAME_LENGTH` limit),
   rejects a duplicate prefix with `ProjectPrefixAlreadyUsedException`, resolves the owner from
   `CurrentUserProvider`, saves the project, then
-  creates either the requested ordered workflow states or the seven defaults. The pre-check is a fast path: if
+  creates either the requested ordered workflow states or the seven defaults from `WorkflowStateDefaults.NAMES`
+  (the same public constant seeds the create-project page form, so defaults cannot drift). The pre-check is a
+  fast path: if
   a concurrent create still violates `uq_projects_project_prefix` on `saveAndFlush`, that violation is
   translated to `ProjectPrefixAlreadyUsedException` (409); unrelated integrity failures stay server errors.
   Create requests carry state names only; non-null state ids, duplicate names, blank names, null entries, or an
@@ -494,8 +496,8 @@ templates/
   from card data attributes.
 - Project create/edit modals are viewport-height flex dialogs with a sticky header/footer and a scrollable body
   so all workflow states remain reachable; they include a prefix field (read-only on edit) and a workflow state
-  builder: create defaults to the seven preset names, rows can be added/reordered/removed, and edit rows carry
-  existing state ids alongside names. `GET /projects?edit={id}` loads the project and its current states for
+  builder: create is seeded from `WorkflowStateDefaults.NAMES` with the seven preset names, rows can be
+  added/reordered/removed, and edit rows carry existing state ids alongside names. `GET /projects?edit={id}` loads the project and its current states for
   editing; the board renders the edit modal from `ProjectService.getProject` and posts to its board-scoped edit
   route. Validation errors keep the modal open with entered values.
 - Do not sort in templates. Column order comes from `BoardResponse.columns` (workflow state position); card

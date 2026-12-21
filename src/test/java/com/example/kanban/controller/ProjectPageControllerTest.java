@@ -1,6 +1,7 @@
 package com.example.kanban.controller;
 
 import com.example.kanban.dto.ProjectEditForm;
+import com.example.kanban.dto.ProjectForm;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
@@ -12,6 +13,7 @@ import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.service.ProjectService;
+import com.example.kanban.service.WorkflowStateDefaults;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -111,6 +113,16 @@ class ProjectPageControllerTest {
                 .andExpect(content().string(containsString("value=\"Backlog\"")))
                 .andExpect(content().string(containsString("name=\"workflowStateNames[6]\"")))
                 .andExpect(content().string(containsString("value=\"Done\"")));
+    }
+
+    @Test
+    void getProjectsSeedsTheCreateFormWithTheSharedDefaultStateNames() throws Exception {
+        when(projectService.listProjects()).thenReturn(List.of());
+
+        mockMvc.perform(get("/projects"))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("createProjectForm",
+                        new ProjectForm("", "", "", WorkflowStateDefaults.NAMES)));
     }
 
     @Test

@@ -134,10 +134,11 @@ Rules:
   needed, such as `LocalUserBootstrap` (ADR-0017).
 - **Workflow states:** per-project `workflow_states` rows with `project_id`, trimmed non-empty name (≤80),
   case-insensitively unique per project, and `position`. Every project has at least one state; defaults are
-  Backlog, To Do, In Progress, Review, Verification, Blocked, Done. Project create accepts an ordered state
-  list or uses the defaults; update can rename/reorder/add states and remove only task-free states (in-use
-  removal is 409). Positions are normalized to `0..n-1`. Tasks reference `state_id`, so renaming a state never
-  rewrites tasks (ADR-0019).
+  Backlog, To Do, In Progress, Review, Verification, Blocked, Done, defined once in
+  `WorkflowStateDefaults.NAMES` and shared by project creation and the create-project page form. Project
+  create accepts an ordered state list or uses the defaults; update can rename/reorder/add states and remove
+  only task-free states (in-use removal is 409). Positions are normalized to `0..n-1`. Tasks reference
+  `state_id`, so renaming a state never rewrites tasks (ADR-0019).
 - **Task metadata:** `priority` enum `LOW/MEDIUM/HIGH/URGENT` defaults to `MEDIUM`; `type` enum
   `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK` defaults to `TASK`; both persist as enum names and have matching
   DB checks. `story_points` is optional and `>= 0`. `assignee_id` and `tester_id` are optional existing user
