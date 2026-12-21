@@ -40,6 +40,12 @@ Issue #5 enhancements are implemented: per-project workflow states (ADR-0019), t
 There is no Docker/Podman on this machine right now. Testcontainers tests are tagged `testcontainers` and are
 excluded from `./gradlew test`.
 
+Setup requires `KANBAN_DB_USERNAME` and `KANBAN_DB_PASSWORD` in the process that launches the app: run
+`./scripts/dev-db.sh` and `./gradlew bootRun` from a shell that exports them, or set them in the IDE run
+configuration's Environment variables (IDE run configs do not inherit `.bashrc`/exported variables). `dev-db.sh`
+requires a superuser and prints the exports it expects. The app hardcodes `localhost:5432/kanban_db`; only
+username/password (and `KANBAN_TEST_DB_NAME` for tests) come from env.
+
 ## Architecture law (Layered)
 
 Spring Boot layered packages under `com.example.kanban`:
