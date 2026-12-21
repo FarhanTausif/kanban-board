@@ -60,36 +60,69 @@ Spring Boot does not read `.env` files by itself; load them first (`set -a; . ./
 
 ## Run the project
 
+The database credentials must be set in the process that launches the app. The examples below export them in
+the shell; a fresh IDE run configuration does **not** inherit your shell (`.bashrc`) or exported variables, so
+set them there too (see [IDE run button](#ide--ide-run-button-the-play-button) below).
+
+### Quick start (terminal or any tool)
+
 ```bash
+# 0. PostgreSQL must be reachable
+pg_isready
+
 # 1. Create the role and both databases (idempotent)
+export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='choose-a-local-password'
 ./scripts/dev-db.sh
 
 # 2. Start the application
 ./gradlew bootRun
 
-# 3. Check it is up
+# 3. Check it is up (expect 200 and [])
 curl -i http://localhost:8080/api/v1/projects
 ```
 
-`scripts/dev-db.sh` needs a PostgreSQL superuser. If it cannot connect automatically:
+`scripts/dev-db.sh` is idempotent, needs a PostgreSQL superuser, and prints the exports to use. If it cannot
+connect automatically:
 
 ```bash
 PGSUPERUSER=postgres PGPASSWORD='<postgres-password>' ./scripts/dev-db.sh
 ```
 
-or run the equivalent SQL yourself:
+or, with peer/sudo auth (e.g. stock Ubuntu):
 
-```sql
-CREATE ROLE kanban_user LOGIN PASSWORD 'choose-a-local-password';
-CREATE DATABASE kanban_db OWNER kanban_user;
-CREATE DATABASE kanban_test OWNER kanban_user;
+```bash
+sudo -u postgres psql -c "CREATE ROLE kanban_user LOGIN PASSWORD 'choose-a-local-password';"
+sudo -u postgres createdb -O kanban_user kanban_db
+sudo -u postgres createdb -O kanban_user kanban_test
 ```
 
 Flyway applies `V1`–`V7` on startup: legacy projects/tasks (`V1`), users (`V2`), project ownership (`V3`),
 ticket prefixes/counters/numbers (`V4`), per-project workflow states (`V5`–`V6`), and ticket metadata/user
 references (`V7`). `LocalUserBootstrap` seeds the configured local user before the first project is created so
 the project owner and ticket reporter FK are satisfied.
+
+### IDE run button (the Play button)
+
+Env vars must be present in the process that launches the app, not just in your terminal. Clicking the IDE
+Play button starts Gradle with a fresh process environment, so `KANBAN_DB_PASSWORD` may be missing even
+though your terminal has it — that produces `password authentication failed for user "kanban_user"`.
+
+Fix, once per IDE:
+
+1. Run → Edit Configurations → select the `bootRun` / Spring Boot configuration.
+2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user` and `KANBAN_DB_PASSWORD=<your local password>`.
+3. Apply, then run. Verify the value is visible to the app with
+   `curl -i http://localhost:8080/api/v1/projects` (expect 200 and `[]`).
+4. Terminal alternative: export the variables in the same shell before running (as in the quick start), e.g.
+   `set -a; . <your env file>; set +a`.
+
+If the error persists, the role password may differ: re-run `./scripts/dev-db.sh` with the same
+`KANBAN_DB_PASSWORD` (it also updates the role password), or check `pg_isready` for PostgreSQL on 5432.
+
+> Note: `application.yaml` hardcodes `jdbc:postgresql://localhost:5432/kanban_db` and only reads username and
+> password from the environment; `KANBAN_DB_HOST`, `KANBAN_DB_PORT`, and the app database name are not
+> configurable via env. Only `KANBAN_TEST_DB_NAME` (for tests) comes from env in the test profile.
 
 ## Commands
 
@@ -104,7 +137,13 @@ the project owner and ticket reporter FK are satisfied.
 | Guard the layered dependency rule | `./scripts/verify-architecture.sh` |
 
 Tests use `kanban_test` through `src/test/resources/application-test.yaml`, so `./gradlew test` also needs
-`KANBAN_DB_PASSWORD`. Testcontainers tests are tagged `testcontainers` and excluded from `test`.
+`KANBAN_DB_PASSWORD` and the `kanban_test` database. Testcontainers tests are tagged `testcontainers` and
+excluded from `test`; they require Docker.
+
+For agents: follow the quick start above, then verify with `curl -i http://localhost:8080/api/v1/projects`
+(expecting `200` and `[]` for a clean DB). Do not hardcode credentials in source/config, do not "fix" an auth
+error by editing `application.yaml` defaults, and do not add a `.env` loader or helper script without
+discussion — the env vars belong in the process that launches the app.
 
 The built jar is `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 
@@ -199,6 +238,8 @@ JPA entities (only the `Priority`/`TaskType` enums for selects), and services ne
 | `400` on `stateId`, `priority`, or `type` | Use a workflow state UUID from the project and enum names like `HIGH`, `URGENT`, `TASK` |
 | `409 Conflict` on project create/update | Choose another project prefix or remove tasks from a workflow state before deleting it |
 | Project insert fails on `owner_id` or task insert on `reporter_id` | The local user is missing; enable `kanban.local-user.enabled` or insert the configured user |
+| IDE Play / run button fails with `password authentication failed for user "kanban_user"` | The launch process lacks the env var (IDE run configs don't inherit `.bashrc`/exported vars) | Set `KANBAN_DB_USERNAME`/`KANBAN_DB_PASSWORD` in the IDE Run Configuration → Environment variables, or run from a terminal where they are exported; re-run `./scripts/dev-db.sh` if the role password differs |
+| `./gradlew test` fails with `password authentication failed` | `KANBAN_DB_PASSWORD` not exported and/or `kanban_test` missing | Export the password and create the test DB (`createdb -O kanban_user kanban_test`); Docker is only needed for `./gradlew integrationTest` |
 
 ## Documentation
 
