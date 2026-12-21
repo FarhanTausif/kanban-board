@@ -6,6 +6,7 @@ import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
@@ -22,6 +23,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
@@ -259,7 +261,7 @@ class ProjectPageControllerTest {
     void duplicateStateNamesFromServiceRerenderTheCreateModalWithAnError() throws Exception {
         when(projectService.listProjects()).thenReturn(List.of());
         when(projectService.createProject(any(ProjectRequest.class)))
-                .thenThrow(new IllegalArgumentException("workflow state names must be unique: Doing"));
+                .thenThrow(new InvalidRequestException("workflow state names must be unique: Doing"));
 
         mockMvc.perform(post("/projects")
                         .param("name", "Demo")
@@ -271,6 +273,19 @@ class ProjectPageControllerTest {
                 .andExpect(model().attribute("openProjectModal", "create"))
                 .andExpect(content().string(containsString("workflow state names must be unique: Doing")))
                 .andExpect(content().string(containsString("value=\"Doing\"")));
+    }
+
+    @Test
+    void serviceProgrammingErrorsAreNotRenderedAsBadRequests() {
+        when(projectService.listProjects()).thenReturn(List.of());
+        when(projectService.createProject(any(ProjectRequest.class)))
+                .thenThrow(new IllegalArgumentException("simulated programming error"));
+
+        assertThatThrownBy(() -> mockMvc.perform(post("/projects")
+                        .param("name", "Demo")
+                        .param("projectPrefix", "KAN")
+                        .param("workflowStateNames", "Backlog")))
+                .hasRootCauseInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -379,7 +394,7 @@ class ProjectPageControllerTest {
                         .param("workflowStateNames", "Review"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects"))
-                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateIds"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(model().attribute("editingProjectId", PROJECT_ID))
                 .andExpect(content().string(containsString("Workflow state id is invalid.")))

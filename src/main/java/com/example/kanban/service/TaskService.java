@@ -7,6 +7,7 @@ import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
@@ -63,8 +64,8 @@ public class TaskService {
                 .orElseThrow(() -> new IllegalStateException("Project " + projectId + " has no workflow states"));
         String title = TextValidation.requireNonBlank(request.title(), "title");
         Integer storyPoints = validateStoryPoints(request.storyPoints());
-        requireExistingUser(request.assigneeId(), "Assignee");
-        requireExistingUser(request.testerId(), "Tester");
+        requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
+        requireExistingUser(request.testerId(), "testerId", "Tester");
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         TaskType type = request.type() == null ? TaskType.TASK : request.type();
         UUID reporterId = currentUserProvider.currentUserId();
@@ -110,8 +111,8 @@ public class TaskService {
         Project project = findProject(projectId);
         String title = TextValidation.requireNonBlank(request.title(), "title");
         Integer storyPoints = validateStoryPoints(request.storyPoints());
-        requireExistingUser(request.assigneeId(), "Assignee");
-        requireExistingUser(request.testerId(), "Tester");
+        requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
+        requireExistingUser(request.testerId(), "testerId", "Tester");
         task.setTitle(title);
         task.setDescription(request.description());
         if (request.priority() != null) {
@@ -172,7 +173,7 @@ public class TaskService {
         }
         Integer requestedPosition = request.position();
         if (requestedPosition == null || requestedPosition < 0 || requestedPosition >= column.size()) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException("position",
                     "position must be between 0 and " + (column.size() - 1));
         }
         int targetIndex = requestedPosition;
@@ -263,14 +264,14 @@ public class TaskService {
 
     private static Integer validateStoryPoints(Integer storyPoints) {
         if (storyPoints != null && storyPoints < 0) {
-            throw new IllegalArgumentException("storyPoints must be zero or more");
+            throw new InvalidRequestException("storyPoints", "storyPoints must be zero or more");
         }
         return storyPoints;
     }
 
-    private void requireExistingUser(UUID userId, String role) {
+    private void requireExistingUser(UUID userId, String field, String label) {
         if (userId != null && !userRepository.existsById(userId)) {
-            throw new IllegalArgumentException(role + " " + userId + " was not found");
+            throw new InvalidRequestException(field, label + " " + userId + " was not found");
         }
     }
 

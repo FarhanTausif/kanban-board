@@ -1,11 +1,14 @@
 package com.example.kanban.service;
 
+import com.example.kanban.exception.InvalidRequestException;
+
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
  * Text invariants shared by the services. Controllers validate input as well, but the service is the last
- * boundary for both delivery surfaces.
+ * boundary for both delivery surfaces, so violations surface as {@link InvalidRequestException} (400) rather
+ * than as a bare {@link IllegalArgumentException} that could also mean a programming error.
  */
 final class TextValidation {
 
@@ -19,7 +22,7 @@ final class TextValidation {
      */
     static String requireNonBlank(String value, String field) {
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException(field + " must not be blank");
+            throw new InvalidRequestException(field, field + " must not be blank");
         }
         return value.trim();
     }
@@ -30,7 +33,7 @@ final class TextValidation {
     static String requireProjectPrefix(String value) {
         String normalized = requireNonBlank(value, "projectPrefix").toUpperCase(Locale.ROOT);
         if (!PROJECT_PREFIX.matcher(normalized).matches()) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException("projectPrefix",
                     "projectPrefix must be 2-10 letters or digits and start with a letter");
         }
         return normalized;

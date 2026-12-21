@@ -3,7 +3,6 @@ package com.example.kanban.controller;
 import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskRequest;
-import com.example.kanban.dto.ProjectEditForm;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ReorderTaskRequest;
@@ -12,6 +11,7 @@ import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.dto.UserSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateInUseException;
@@ -356,7 +356,7 @@ class BoardPageControllerTest {
     @Test
     void reorderOutOfRangePositionRendersBadRequestPage() throws Exception {
         when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
-                .thenThrow(new IllegalArgumentException("position must be between 0 and 1"));
+                .thenThrow(new InvalidRequestException("position must be between 0 and 1"));
 
         mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
                         .param("position", "9"))
@@ -427,7 +427,7 @@ class BoardPageControllerTest {
                         .param("workflowStateNames", "Review"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("board"))
-                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateNames"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "workflowStateIds"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(content().string(containsString("Workflow state id is invalid.")))
                 .andExpect(content().string(containsString("value=\"Review\"")));
@@ -482,7 +482,7 @@ class BoardPageControllerTest {
     @Test
     void invalidServiceInputRendersBadRequestPage() throws Exception {
         when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
-                .thenThrow(new IllegalArgumentException("Assignee " + ASSIGNEE_ID + " was not found"));
+                .thenThrow(new InvalidRequestException("Assignee " + ASSIGNEE_ID + " was not found"));
 
         mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
                         .param("title", "Renamed")

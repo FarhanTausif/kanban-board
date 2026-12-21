@@ -1,5 +1,6 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.TaskNotFoundException;
@@ -29,6 +30,10 @@ import java.util.Map;
  *
  * <p>Ordered first so this advice wins over Spring Boot's general {@code ProblemDetailsExceptionHandler} for
  * the exceptions it declares; those that it does not declare still fall through to Boot.
+ *
+ * <p>Only {@link InvalidRequestException} is treated as a client validation failure. A bare
+ * {@code IllegalArgumentException} from the JDK, Spring, or Hibernate is not caught and surfaces as a server
+ * error instead of masquerading as a 400.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class, BoardController.class,
@@ -48,8 +53,8 @@ public class RestExceptionHandler {
         return problem(HttpStatus.CONFLICT, "conflict", exception.getMessage(), request);
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    public ProblemDetail handleInvalidInput(IllegalArgumentException exception, HttpServletRequest request) {
+    @ExceptionHandler(InvalidRequestException.class)
+    public ProblemDetail handleInvalidInput(InvalidRequestException exception, HttpServletRequest request) {
         return problem(HttpStatus.BAD_REQUEST, "validation", exception.getMessage(), request);
     }
 

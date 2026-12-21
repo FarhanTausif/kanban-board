@@ -1,5 +1,6 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
@@ -34,7 +35,7 @@ public class PageExceptionHandler {
     }
 
     @ExceptionHandler({BindException.class, MethodArgumentTypeMismatchException.class,
-            IllegalArgumentException.class})
+            InvalidRequestException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public String badRequest() {
         return "error/400";

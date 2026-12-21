@@ -6,6 +6,7 @@ import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
@@ -24,6 +25,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasSize;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -306,7 +308,7 @@ class ProjectControllerTest {
     @Test
     void updateProjectReportsServiceStateValidationFailureAsValidationProblem() throws Exception {
         when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
-                .thenThrow(new IllegalArgumentException("workflow state names must be unique: Done"));
+                .thenThrow(new InvalidRequestException("workflow state names must be unique: Done"));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -318,6 +320,19 @@ class ProjectControllerTest {
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.detail").value("workflow state names must be unique: Done"));
+    }
+
+    @Test
+    void updateProjectDoesNotReportProgrammingErrorsAsValidationProblems() {
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new IllegalArgumentException("simulated programming error"));
+
+        assertThatThrownBy(() -> mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": [{"name": "Done"}]}
+                                """)))
+                .hasRootCauseInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

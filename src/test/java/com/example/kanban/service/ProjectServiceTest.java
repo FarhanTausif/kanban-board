@@ -6,6 +6,7 @@ import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
@@ -137,7 +138,9 @@ class ProjectServiceTest {
     @Test
     void createProjectRejectsBlankName() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("   ", null, "KAN")))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidRequestException.class)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("name");
         verify(projectRepository, never()).saveAndFlush(any());
         verifyNoInteractions(workflowStateRepository);
     }
@@ -145,7 +148,7 @@ class ProjectServiceTest {
     @Test
     void createProjectRejectsAnInvalidPrefix() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "1")))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("projectPrefix");
         verify(projectRepository, never()).saveAndFlush(any());
         verifyNoInteractions(workflowStateRepository);
@@ -165,8 +168,10 @@ class ProjectServiceTest {
     void createProjectRejectsAnEmptyExplicitStateList() {
         assertThatThrownBy(() -> projectService.createProject(
                 new ProjectRequest("Board", null, "KAN", List.of())))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("at least one workflow state");
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at least one workflow state")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("workflowStates");
         verify(projectRepository, never()).saveAndFlush(any());
         verifyNoInteractions(workflowStateRepository);
     }
@@ -175,7 +180,7 @@ class ProjectServiceTest {
     void createProjectRejectsCaseInsensitiveDuplicateStateNames() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "KAN",
                 List.of(new WorkflowStateRequest(null, "Done"), new WorkflowStateRequest(null, " done ")))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("unique");
         verify(projectRepository, never()).saveAndFlush(any());
         verifyNoInteractions(workflowStateRepository);
@@ -185,11 +190,11 @@ class ProjectServiceTest {
     void createProjectRejectsBlankAndTooLongStateNames() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "KAN",
                 List.of(new WorkflowStateRequest(null, "   ")))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("must not be blank");
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "KAN",
                 List.of(new WorkflowStateRequest(null, "a".repeat(81))))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("at most 80");
         verify(projectRepository, never()).saveAndFlush(any());
         verifyNoInteractions(workflowStateRepository);
@@ -199,7 +204,7 @@ class ProjectServiceTest {
     void createProjectRejectsStateIdsBecauseEveryNewStateIsCreated() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "KAN",
                 List.of(new WorkflowStateRequest(BACKLOG_STATE_ID, "Triage")))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("must not have an id");
         verify(projectRepository, never()).saveAndFlush(any());
         verifyNoInteractions(workflowStateRepository);
@@ -369,7 +374,7 @@ class ProjectServiceTest {
 
         assertThatThrownBy(() -> projectService.updateProject(PROJECT_ID,
                 new ProjectRequest("Board", null, null, List.of())))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("at least one workflow state");
         verifyNoInteractions(workflowStateRepository, taskRepository);
         verify(projectRepository, never()).save(any());
@@ -386,13 +391,13 @@ class ProjectServiceTest {
                 new ProjectRequest("Board", null, null, List.of(
                         new WorkflowStateRequest(REVIEW_STATE_ID, "First"),
                         new WorkflowStateRequest(REVIEW_STATE_ID, "Second")))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("ids must be unique");
         assertThatThrownBy(() -> projectService.updateProject(PROJECT_ID,
                 new ProjectRequest("Board", null, null, List.of(
                         new WorkflowStateRequest(null, "Done"),
                         new WorkflowStateRequest(null, " done ")))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("unique");
         verifyNoInteractions(taskRepository);
         verify(projectRepository, never()).save(any());
@@ -407,12 +412,12 @@ class ProjectServiceTest {
         assertThatThrownBy(() -> projectService.updateProject(PROJECT_ID,
                 new ProjectRequest("Board", null, null, List.of(
                         new WorkflowStateRequest(null, "   ")))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("must not be blank");
         assertThatThrownBy(() -> projectService.updateProject(PROJECT_ID,
                 new ProjectRequest("Board", null, null, List.of(
                         new WorkflowStateRequest(null, "a".repeat(81))))))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("at most 80");
         verifyNoInteractions(taskRepository);
         verify(projectRepository, never()).save(any());

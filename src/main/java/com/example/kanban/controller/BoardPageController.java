@@ -4,12 +4,14 @@ import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskForm;
 import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.ProjectEditForm;
+import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ReorderTaskForm;
 import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.UserSummaryResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
@@ -28,6 +30,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -108,9 +111,13 @@ public class BoardPageController {
         if (binding.hasErrors()) {
             return rerenderBoardWithProjectModal(projectId, model);
         }
+        Optional<ProjectRequest> request = ProjectEditRequests.toProjectRequest(binding, form);
+        if (request.isEmpty()) {
+            return rerenderBoardWithProjectModal(projectId, model);
+        }
         try {
-            projectService.updateProject(projectId, form.toProjectRequest());
-        } catch (IllegalArgumentException exception) {
+            projectService.updateProject(projectId, request.get());
+        } catch (InvalidRequestException exception) {
             binding.rejectValue("workflowStateNames", "invalid", exception.getMessage());
             return rerenderBoardWithProjectModal(projectId, model);
         } catch (WorkflowStateInUseException exception) {

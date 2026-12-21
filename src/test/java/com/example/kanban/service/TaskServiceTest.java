@@ -7,6 +7,7 @@ import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
@@ -204,7 +205,9 @@ class TaskServiceTest {
                 .thenReturn(List.of(backlog()));
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("  ", null, null)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(InvalidRequestException.class)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("title");
         verify(taskRepository, never()).save(any());
     }
 
@@ -216,8 +219,10 @@ class TaskServiceTest {
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
                 new TaskRequest("Task", null, null, TaskType.TASK, -1, null, null)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("storyPoints");
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("storyPoints")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("storyPoints");
         verify(taskRepository, never()).save(any());
     }
 
@@ -230,14 +235,18 @@ class TaskServiceTest {
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
                 new TaskRequest("Task", null, null, TaskType.TASK, null, ASSIGNEE_ID, null)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(ASSIGNEE_ID.toString());
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining(ASSIGNEE_ID.toString())
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("assigneeId");
 
         when(userRepository.existsById(TESTER_ID)).thenReturn(false);
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
                 new TaskRequest("Task", null, null, TaskType.TASK, null, null, TESTER_ID)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(TESTER_ID.toString());
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining(TESTER_ID.toString())
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("testerId");
         verify(taskRepository, never()).save(any());
         verify(currentUserProvider, never()).currentUserId();
     }
@@ -380,12 +389,16 @@ class TaskServiceTest {
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("Renamed", null, Priority.LOW, TaskType.BUG, 2, ASSIGNEE_ID, null)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining(ASSIGNEE_ID.toString());
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining(ASSIGNEE_ID.toString())
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("assigneeId");
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("Renamed", null, Priority.LOW, TaskType.BUG, -1, null, null)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("storyPoints");
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("storyPoints")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("storyPoints");
         assertThat(task.getTitle()).isEqualTo("Task");
         assertThat(task.getType()).isEqualTo(TaskType.TASK);
         verify(taskRepository, never()).save(any());
@@ -571,15 +584,15 @@ class TaskServiceTest {
 
         assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
                 new ReorderTaskRequest(null)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("position");
         assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
                 new ReorderTaskRequest(-1)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("position");
         assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
                 new ReorderTaskRequest(2)))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("position");
         assertThat(first.getPosition()).isZero();
         assertThat(second.getPosition()).isEqualTo(1);

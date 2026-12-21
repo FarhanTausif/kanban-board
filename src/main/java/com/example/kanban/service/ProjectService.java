@@ -6,6 +6,7 @@ import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
@@ -30,6 +31,12 @@ import java.util.stream.Collectors;
 
 @Service
 public class ProjectService {
+
+    /**
+     * Service-level input name for the ordered workflow state list; page controllers map it to their own form
+     * field so the service never depends on form field names.
+     */
+    private static final String WORKFLOW_STATES_FIELD = "workflowStates";
 
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
@@ -121,10 +128,12 @@ public class ProjectService {
         Set<String> seenNames = new HashSet<>();
         for (WorkflowStateRequest requested : requestedStates) {
             if (requested == null) {
-                throw new IllegalArgumentException("workflow state entry must not be null");
+                throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                        "workflow state entry must not be null");
             }
             if (requested.id() != null) {
-                throw new IllegalArgumentException("new project workflow states must not have an id");
+                throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                        "new project workflow states must not have an id");
             }
             names.add(uniqueStateName(requested.name(), seenNames));
         }
@@ -148,14 +157,16 @@ public class ProjectService {
         for (int position = 0; position < requestedStates.size(); position++) {
             WorkflowStateRequest requested = requestedStates.get(position);
             if (requested == null) {
-                throw new IllegalArgumentException("workflow state entry must not be null");
+                throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                        "workflow state entry must not be null");
             }
             String name = uniqueStateName(requested.name(), seenNames);
             UUID stateId = requested.id();
             WorkflowState existing = null;
             if (stateId != null) {
                 if (!seenIds.add(stateId)) {
-                    throw new IllegalArgumentException("workflow state ids must be unique");
+                    throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                            "workflow state ids must be unique");
                 }
                 existing = existingById.get(stateId);
                 if (existing == null) {
@@ -224,18 +235,20 @@ public class ProjectService {
 
     private static void requireAtLeastOneState(List<WorkflowStateRequest> states) {
         if (states.isEmpty()) {
-            throw new IllegalArgumentException("a project must have at least one workflow state");
+            throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                    "a project must have at least one workflow state");
         }
     }
 
     private static String uniqueStateName(String value, Set<String> seenNames) {
         String name = TextValidation.requireNonBlank(value, "workflow state name");
         if (name.length() > WorkflowState.MAX_NAME_LENGTH) {
-            throw new IllegalArgumentException("workflow state name must be at most "
-                    + WorkflowState.MAX_NAME_LENGTH + " characters");
+            throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                    "workflow state name must be at most " + WorkflowState.MAX_NAME_LENGTH + " characters");
         }
         if (!seenNames.add(name.toLowerCase(Locale.ROOT))) {
-            throw new IllegalArgumentException("workflow state names must be unique: " + name);
+            throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                    "workflow state names must be unique: " + name);
         }
         return name;
     }

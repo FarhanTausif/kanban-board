@@ -5,6 +5,7 @@ import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
@@ -169,7 +170,7 @@ class TaskControllerTest {
     @Test
     void createTaskReportsAMissingUserAsValidationFailure() throws Exception {
         when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
-                .thenThrow(new IllegalArgumentException("Assignee " + ASSIGNEE_ID + " was not found"));
+                .thenThrow(new InvalidRequestException("Assignee " + ASSIGNEE_ID + " was not found"));
 
         mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -404,7 +405,7 @@ class TaskControllerTest {
     @Test
     void reorderTaskRejectsOutOfRangePosition() throws Exception {
         when(taskService.reorderTask(eq(PROJECT_ID), eq(TASK_ID), any(ReorderTaskRequest.class)))
-                .thenThrow(new IllegalArgumentException("position must be between 0 and 1"));
+                .thenThrow(new InvalidRequestException("position must be between 0 and 1"));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", PROJECT_ID, TASK_ID)
                         .contentType(MediaType.APPLICATION_JSON)
