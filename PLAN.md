@@ -550,9 +550,11 @@ public record ReorderTaskForm(@NotNull @Min(0) Integer position) {}
   populated from `users`.
 - Project create maps `ProjectPrefixAlreadyUsedException` to a `projectPrefix` field error and
   `InvalidRequestException` to the field it names (`name`, `projectPrefix`, or `workflowStateNames`). Project
-  edit maps `InvalidRequestException` the same way and `WorkflowStateInUseException` to an in-use field error.
-  Both keep the modal open with entered values. A malformed workflow state id in the edit form becomes a
-  `workflowStateIds` field error (`ProjectEditRequests`) instead of throwing from the DTO layer.
+  edit maps `InvalidRequestException` the same way and `WorkflowStateInUseException` to a shared in-use
+  message through `ProjectEditRequests.updateProject`, used by both page controllers so the projects page and
+  the board modal cannot drift. Both keep the modal open with entered values. A malformed workflow state id in
+  the edit form becomes a `workflowStateIds` field error (`ProjectEditRequests`) instead of throwing from the
+  DTO layer.
 - Unknown enum values in create/edit task modals bind as field errors and re-render with the modal open. The
   move and reorder forms have no `BindingResult`; malformed input/cross-project/missing state ids or
   out-of-range positions result in the scoped error page (404 for missing project/task/state, 400 for

@@ -418,6 +418,23 @@ class BoardPageControllerTest {
     }
 
     @Test
+    void boardProjectEditMapsServiceValidationToTheMatchingFormField() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new InvalidRequestException("name", "name must be at most 120 characters"));
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("workflowStateIds", BACKLOG_STATE_ID.toString())
+                        .param("workflowStateNames", "Backlog"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(content().string(containsString("at most 120")));
+    }
+
+    @Test
     void boardProjectEditRejectsInvalidStateIdString() throws Exception {
         when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
 

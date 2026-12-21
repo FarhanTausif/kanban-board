@@ -337,8 +337,9 @@ Controller-enforced:
     move payload carries `stateId`. Reordering submits `position` to the page `/position` route or API
     `PUT .../position`; drag-and-drop submits those forms and keeps select + Move and Move up/down fallbacks.
 22. Form validation re-renders the page with field errors and preserved input; project create maps duplicate
-    prefixes and project update maps invalid state lists and in-use-state removal to field errors. Board page
-    exceptions for missing workflow states map to 404 and invalid input to 400.
+    prefixes and project update maps invalid state lists and in-use-state removal to field errors via the shared
+    `ProjectEditRequests.updateProject` helper used by both page controllers. Board page exceptions for missing
+    workflow states map to 404 and invalid input to 400.
 23. `th:text` only for user content; `th:utext` is forbidden.
 24. Controllers never import JPA entities; they work with DTOs. The board page uses `UserService` for the
     read-only picker directory and `TaskType`/`Priority` enums for selects.

@@ -11,8 +11,6 @@ import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.UserSummaryResponse;
-import com.example.kanban.exception.InvalidRequestException;
-import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
 import com.example.kanban.service.ProjectService;
@@ -115,14 +113,7 @@ public class BoardPageController {
         if (request.isEmpty()) {
             return rerenderBoardWithProjectModal(projectId, model);
         }
-        try {
-            projectService.updateProject(projectId, request.get());
-        } catch (InvalidRequestException exception) {
-            binding.rejectValue("workflowStateNames", "invalid", exception.getMessage());
-            return rerenderBoardWithProjectModal(projectId, model);
-        } catch (WorkflowStateInUseException exception) {
-            binding.rejectValue("workflowStateNames", "in-use",
-                    "A removed workflow state still contains tasks. Move or delete its tasks first.");
+        if (!ProjectEditRequests.updateProject(projectService, projectId, request.get(), binding)) {
             return rerenderBoardWithProjectModal(projectId, model);
         }
         return redirectToBoard(projectId);

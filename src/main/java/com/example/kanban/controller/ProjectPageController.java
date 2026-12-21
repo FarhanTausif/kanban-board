@@ -7,7 +7,6 @@ import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
-import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.WorkflowStateDefaults;
 import jakarta.validation.Valid;
@@ -77,7 +76,7 @@ public class ProjectPageController {
             model.addAttribute(OPEN_MODAL, "create");
             return renderProjects(model);
         } catch (InvalidRequestException exception) {
-            binding.rejectValue(formField(exception), "invalid", exception.getMessage());
+            binding.rejectValue(ProjectEditRequests.formField(exception), "invalid", exception.getMessage());
             model.addAttribute(OPEN_MODAL, "create");
             return renderProjects(model);
         }
@@ -99,16 +98,7 @@ public class ProjectPageController {
             model.addAttribute(OPEN_MODAL, "edit");
             return renderProjects(model);
         }
-        try {
-            projectService.updateProject(projectId, request.get());
-        } catch (InvalidRequestException exception) {
-            binding.rejectValue(formField(exception), "invalid", exception.getMessage());
-            model.addAttribute(EDITING_PROJECT_ID, projectId);
-            model.addAttribute(OPEN_MODAL, "edit");
-            return renderProjects(model);
-        } catch (WorkflowStateInUseException exception) {
-            binding.rejectValue("workflowStateNames", "in-use",
-                    "A removed workflow state still contains tasks. Move or delete its tasks first.");
+        if (!ProjectEditRequests.updateProject(projectService, projectId, request.get(), binding)) {
             model.addAttribute(EDITING_PROJECT_ID, projectId);
             model.addAttribute(OPEN_MODAL, "edit");
             return renderProjects(model);
@@ -141,17 +131,5 @@ public class ProjectPageController {
         return stateNames.stream()
                 .map(name -> new WorkflowStateRequest(null, name))
                 .toList();
-    }
-
-    /**
-     * Maps a service validation failure to the form field it belongs to. State-list and any other
-     * workflow-related messages attach to the state list; name and prefix messages attach to their own field.
-     */
-    private static String formField(InvalidRequestException exception) {
-        String field = exception.getField();
-        if ("name".equals(field) || "projectPrefix".equals(field)) {
-            return field;
-        }
-        return "workflowStateNames";
     }
 }
