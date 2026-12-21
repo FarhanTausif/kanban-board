@@ -25,6 +25,8 @@ import java.util.UUID;
 @Table(name = "tasks")
 public class Task {
 
+    public static final int MAX_TITLE_LENGTH = 150;
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false, columnDefinition = "uuid")
@@ -36,7 +38,7 @@ public class Task {
     @Column(name = "ticket_number", nullable = false, updatable = false)
     private long ticketNumber;
 
-    @Column(name = "title", nullable = false, length = 150)
+    @Column(name = "title", nullable = false, length = MAX_TITLE_LENGTH)
     private String title;
 
     @Column(name = "description", columnDefinition = "text")

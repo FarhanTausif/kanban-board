@@ -28,6 +28,19 @@ final class TextValidation {
     }
 
     /**
+     * Returns the trimmed value, or throws when it is null, blank, or longer than {@code maxLength}. Entity
+     * length constants are the single source of truth for the limits.
+     */
+    static String requireMaxLength(String value, String field, int maxLength) {
+        String trimmed = requireNonBlank(value, field);
+        if (trimmed.length() > maxLength) {
+            throw new InvalidRequestException(field,
+                    field + " must be at most " + maxLength + " characters");
+        }
+        return trimmed;
+    }
+
+    /**
      * Normalizes a project prefix to uppercase and checks the ticket-key format (ADR-0020).
      */
     static String requireProjectPrefix(String value) {

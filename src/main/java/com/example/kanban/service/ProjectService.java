@@ -63,7 +63,7 @@ public class ProjectService {
     @Transactional
     public CreatedResponse createProject(ProjectRequest request) {
         String projectPrefix = TextValidation.requireProjectPrefix(request.projectPrefix());
-        String name = TextValidation.requireNonBlank(request.name(), "name");
+        String name = TextValidation.requireMaxLength(request.name(), "name", Project.MAX_NAME_LENGTH);
         List<String> stateNames = stateNamesForCreate(request.workflowStates());
         if (projectRepository.existsByProjectPrefix(projectPrefix)) {
             throw new ProjectPrefixAlreadyUsedException(projectPrefix);
@@ -95,7 +95,7 @@ public class ProjectService {
     @Transactional
     public ProjectResponse updateProject(UUID projectId, ProjectRequest request) {
         Project project = findProject(projectId);
-        String name = TextValidation.requireNonBlank(request.name(), "name");
+        String name = TextValidation.requireMaxLength(request.name(), "name", Project.MAX_NAME_LENGTH);
         WorkflowStatePlan statePlan = request.workflowStates() == null
                 ? null
                 : planWorkflowStateUpdate(projectId, request.workflowStates());
@@ -257,11 +257,8 @@ public class ProjectService {
     }
 
     private static String uniqueStateName(String value, Set<String> seenNames) {
-        String name = TextValidation.requireNonBlank(value, "workflow state name");
-        if (name.length() > WorkflowState.MAX_NAME_LENGTH) {
-            throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
-                    "workflow state name must be at most " + WorkflowState.MAX_NAME_LENGTH + " characters");
-        }
+        String name = TextValidation.requireMaxLength(value, "workflow state name",
+                WorkflowState.MAX_NAME_LENGTH);
         if (!seenNames.add(name.toLowerCase(Locale.ROOT))) {
             throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
                     "workflow state names must be unique: " + name);

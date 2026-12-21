@@ -212,6 +212,21 @@ class TaskServiceTest {
     }
 
     @Test
+    void createTaskRejectsATooLongTitle() {
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
+                new TaskRequest("a".repeat(Task.MAX_TITLE_LENGTH + 1), null, null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Task.MAX_TITLE_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("title");
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
     void createTaskRejectsNegativeStoryPoints() {
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
@@ -378,6 +393,22 @@ class TaskServiceTest {
         assertThat(response.assigneeId()).isNull();
         assertThat(response.testerId()).isNull();
         assertThat(response.reporterId()).isEqualTo(REPORTER_ID);
+    }
+
+    @Test
+    void updateTaskRejectsATooLongTitleWithoutMutating() {
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+
+        assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("a".repeat(Task.MAX_TITLE_LENGTH + 1), null, null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Task.MAX_TITLE_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("title");
+        assertThat(task.getTitle()).isEqualTo("Task");
+        verify(taskRepository, never()).save(any());
     }
 
     @Test

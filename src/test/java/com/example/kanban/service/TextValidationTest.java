@@ -1,6 +1,7 @@
 package com.example.kanban.service;
 
 import com.example.kanban.exception.InvalidRequestException;
+import com.example.kanban.model.Task;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,6 +28,24 @@ class TextValidationTest {
     @Test
     void returnsTrimmedText() {
         assertThat(TextValidation.requireNonBlank("  Board  ", "name")).isEqualTo("Board");
+    }
+
+    @Test
+    void rejectsTextLongerThanTheLimit() {
+        assertThatThrownBy(() -> TextValidation.requireMaxLength(
+                "a".repeat(Task.MAX_TITLE_LENGTH + 1), "title", Task.MAX_TITLE_LENGTH))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessage("title must be at most " + Task.MAX_TITLE_LENGTH + " characters")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("title");
+    }
+
+    @Test
+    void acceptsTextAtTheLimitAfterTrimming() {
+        String atLimit = "a".repeat(Task.MAX_TITLE_LENGTH);
+
+        assertThat(TextValidation.requireMaxLength("  " + atLimit + "  ", "title", Task.MAX_TITLE_LENGTH))
+                .isEqualTo(atLimit);
     }
 
     @Test

@@ -62,7 +62,7 @@ public class TaskService {
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Project " + projectId + " has no workflow states"));
-        String title = TextValidation.requireNonBlank(request.title(), "title");
+        String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
         requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
         requireExistingUser(request.testerId(), "testerId", "Tester");
@@ -109,7 +109,7 @@ public class TaskService {
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
         Task task = findTask(projectId, taskId);
         Project project = findProject(projectId);
-        String title = TextValidation.requireNonBlank(request.title(), "title");
+        String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
         requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
         requireExistingUser(request.testerId(), "testerId", "Tester");

@@ -148,6 +148,18 @@ class ProjectServiceTest {
     }
 
     @Test
+    void createProjectRejectsATooLongName() {
+        assertThatThrownBy(() -> projectService.createProject(new ProjectRequest(
+                "a".repeat(Project.MAX_NAME_LENGTH + 1), null, "KAN")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Project.MAX_NAME_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("name");
+        verify(projectRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(workflowStateRepository);
+    }
+
+    @Test
     void createProjectRejectsAnInvalidPrefix() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "1")))
                 .isInstanceOf(InvalidRequestException.class)
@@ -222,9 +234,9 @@ class ProjectServiceTest {
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("must not be blank");
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "KAN",
-                List.of(new WorkflowStateRequest(null, "a".repeat(81))))))
+                List.of(new WorkflowStateRequest(null, "a".repeat(WorkflowState.MAX_NAME_LENGTH + 1))))))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("at most 80");
+                .hasMessageContaining("at most " + WorkflowState.MAX_NAME_LENGTH);
         verify(projectRepository, never()).saveAndFlush(any());
         verifyNoInteractions(workflowStateRepository);
     }
@@ -433,6 +445,20 @@ class ProjectServiceTest {
     }
 
     @Test
+    void updateProjectRejectsATooLongName() {
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+
+        assertThatThrownBy(() -> projectService.updateProject(PROJECT_ID,
+                new ProjectRequest("a".repeat(Project.MAX_NAME_LENGTH + 1), null, null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Project.MAX_NAME_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("name");
+        verify(projectRepository, never()).save(any());
+        verifyNoInteractions(workflowStateRepository);
+    }
+
+    @Test
     void updateProjectRejectsBlankAndTooLongStateNames() {
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
@@ -445,9 +471,9 @@ class ProjectServiceTest {
                 .hasMessageContaining("must not be blank");
         assertThatThrownBy(() -> projectService.updateProject(PROJECT_ID,
                 new ProjectRequest("Board", null, null, List.of(
-                        new WorkflowStateRequest(null, "a".repeat(81))))))
+                        new WorkflowStateRequest(null, "a".repeat(WorkflowState.MAX_NAME_LENGTH + 1))))))
                 .isInstanceOf(InvalidRequestException.class)
-                .hasMessageContaining("at most 80");
+                .hasMessageContaining("at most " + WorkflowState.MAX_NAME_LENGTH);
         verifyNoInteractions(taskRepository);
         verify(projectRepository, never()).save(any());
     }
