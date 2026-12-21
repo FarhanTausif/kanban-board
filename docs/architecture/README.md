@@ -56,7 +56,7 @@ pre-release by ADR-0022),
 | --- | --- | --- | --- |
 | Model | `com.example.kanban.model` | What is a project, state, task, or user, and what is always true? | Entities `Project`, `WorkflowState`, `Task`, `User`; enums `Priority`, `TaskType`, `UserRole` |
 | Repository | `com.example.kanban.repository` | How is state stored and queried? | `ProjectRepository`, `TaskRepository`, `WorkflowStateRepository`, read-only `UserRepository` |
-| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `UserService`, `CurrentUserProvider`, `TextValidation`, `WorkflowStateDefaults` |
+| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `UserService`, `CurrentUserProvider`, `TextValidation`, `WorkflowStateDefaults`, package-private `WorkflowStateReconciler` |
 | DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records, page form records, `UserSummaryResponse`, workflow state records |
 | Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf), `@RestController` (`/api/v1`), scoped exception handlers |
 | Config | `com.example.kanban.config` | How is everything assembled? | `AppConfig` (`Clock`, `CurrentUserProvider`), `LocalUserProperties`, `LocalCurrentUserProvider`, `LocalUserBootstrap` |
@@ -120,7 +120,7 @@ com.example.kanban
 ├── repository       ProjectRepository, TaskRepository, WorkflowStateRepository,
 │                    UserRepository, TaskRepository.ProjectTaskCount
 └── service          ProjectService, TaskService, UserService, CurrentUserProvider,
-                     TextValidation, WorkflowStateDefaults
+                     TextValidation, WorkflowStateDefaults, WorkflowStateReconciler
 ```
 
 ## Request flows
@@ -164,22 +164,24 @@ PUT /api/v1/projects/{p}  or  POST /projects/{p}
   → findProject(p)                               (else 404)
   → validate name; ignore any prefix (immutable)
   → if workflowStates == null: leave states unchanged
-  → otherwise plan the complete ordered state list:
+  → WorkflowStateReconciler.planUpdate validates the complete ordered list:
       - entries with id must match a project-scoped existing state
         (rename/reorder; duplicate id/name is 400; foreign id is 404)
       - entries without id add states at their list position
       - omitted existing states are removed only if no tasks reference them
         (else WorkflowStateInUseException → 409)
   → project.setName/setDescription/touch/save
-  → apply state deletes then temporary-name rename flush then saves,
-    normalizing positions to 0..n-1
+  → WorkflowStateReconciler.apply runs state deletes then a temporary-name rename flush
+    then saves, normalizing positions to 0..n-1, inside ProjectService's transaction
   ← ProjectResponse (with ordered workflowStates)
 ```
 
 The page edit form is loaded from `GET /projects?edit={id}` or from the board's in-place **Edit workflow** modal;
 it carries existing state ids alongside names, renders validation failures as field errors, and posts to the
 project route or `POST /projects/{p}/board/edit` (which delegates to the same `updateProject` service method and
-redirects back to the board). Project prefixes stay read-only and immutable.
+redirects back to the board). Project prefixes stay read-only and immutable. `ProjectService` remains the
+transaction owner and project-CRUD orchestrator; `WorkflowStateReconciler` is a package-private helper holding
+the workflow-state create/update/apply rules, so reconciliation can be unit-tested without project CRUD.
 
 **Create task (page and API)**
 

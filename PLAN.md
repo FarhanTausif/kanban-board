@@ -329,6 +329,8 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
 ### Behaviors
 
 - Services accept request DTOs and return response DTOs; entities never leave the service layer.
+  `ProjectService` owns project transactions; its package-private `WorkflowStateReconciler` handles workflow-state
+  create-name validation and update plan/apply within the caller's transaction.
 - `createProject` validates and normalizes the prefix and name (including the `MAX_NAME_LENGTH` limit),
   rejects a duplicate prefix with `ProjectPrefixAlreadyUsedException`, resolves the owner from
   `CurrentUserProvider`, saves the project, then
@@ -339,10 +341,12 @@ controllers; the service layer never sees Spring MVC, Jackson, or Thymeleaf type
   empty list are `InvalidRequestException` (400).
 - `updateProject` loads the project, validates the name (including the `MAX_NAME_LENGTH` limit), ignores any
   prefix (immutable), and applies `project.touch()`/save. If `workflowStates` is null, existing states are
-  untouched. Otherwise it plans the whole ordered list first: entries with an id must exist in this project (rename/reorder), entries without an
-  id add states, omitted existing states are removed only when task-free. Removing an in-use state throws
-  `WorkflowStateInUseException` (409). Positions are normalized to `0..n-1`; renames use temporary names
-  before flushing so swaps/reuse cannot trip the case-insensitive unique index mid-flush.
+  untouched. Otherwise a package-private `WorkflowStateReconciler` plans the whole ordered list first: entries
+  with an id must exist in this project (rename/reorder), entries without an id add states, omitted existing
+  states are removed only when task-free. Removing an in-use state throws `WorkflowStateInUseException` (409).
+  Positions are normalized to `0..n-1`; renames use temporary names before flushing so swaps/reuse cannot trip
+  the case-insensitive unique index mid-flush. `ProjectService` stays the orchestrator and transaction owner;
+  the reconciler holds the state validation/plan/apply logic and is unit-tested on its own.
 - `deleteProject` verifies project existence, deletes the project's tasks, then its workflow states, then the
   project, all in one `@Transactional` method. The project list exposes the task count; the UI confirms with
   it, and API clients use it as they see fit.
@@ -933,7 +937,8 @@ Use `/phase <n>`. Run `/verify` before claiming a gate passed.
    cascade order (tasks → workflow states → project); count aggregation; prefix normalization/duplicates and
    translation of a concurrent `uq_projects_project_prefix` violation; shared entity max-length checks for
    project name, task title, and workflow state name; workflow state create/update/reorder/remove/in-use/last-state
-   validation; ticket allocation under lock;
+   validation; standalone `WorkflowStateReconciler` plan/apply tests (temporary rename swap, add/remove, no-op);
+   ticket allocation under lock;
    same-state no-op; metadata defaults/clearing/missing-user validation; reporter immutability; updated responses
    returned by update/move; reorder up/down/end, gap normalization, same-index no-op, invalid index, and
    cross-project/missing tasks; user directory ordering.
