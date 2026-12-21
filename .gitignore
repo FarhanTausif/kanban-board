@@ -43,3 +43,4 @@ out/
 ### Local harness ###
 .opencode
 opencode.jsonc
+.kilo
