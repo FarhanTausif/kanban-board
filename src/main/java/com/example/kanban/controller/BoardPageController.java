@@ -11,6 +11,7 @@ import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.UserSummaryResponse;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
 import com.example.kanban.service.ProjectService;
@@ -71,7 +72,13 @@ public class BoardPageController {
             model.addAttribute(OPEN_MODAL, "create");
             return renderBoard(projectId, model);
         }
-        taskService.createTask(projectId, toTaskRequest(form));
+        try {
+            taskService.createTask(projectId, toTaskRequest(form));
+        } catch (InvalidRequestException exception) {
+            binding.rejectValue(exception.getField(), "invalid", exception.getMessage());
+            model.addAttribute(OPEN_MODAL, "create");
+            return renderBoard(projectId, model);
+        }
         return redirectToBoard(projectId);
     }
 
@@ -84,7 +91,14 @@ public class BoardPageController {
             model.addAttribute(OPEN_MODAL, "edit");
             return renderBoard(projectId, model);
         }
-        taskService.updateTask(projectId, taskId, toTaskRequest(form));
+        try {
+            taskService.updateTask(projectId, taskId, toTaskRequest(form));
+        } catch (InvalidRequestException exception) {
+            binding.rejectValue(exception.getField(), "invalid", exception.getMessage());
+            model.addAttribute("editingTaskId", taskId);
+            model.addAttribute(OPEN_MODAL, "edit");
+            return renderBoard(projectId, model);
+        }
         return redirectToBoard(projectId);
     }
 

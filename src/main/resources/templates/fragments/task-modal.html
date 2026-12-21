@@ -69,9 +69,8 @@
                                 <option th:each="user : ${users}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
                             </select>
-                            <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}">
-                                Choose an existing user.
-                            </div>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}"
+                                 th:errors="*{assigneeId}">Choose an existing user.</div>
                         </div>
                         <div class="col-sm-6">
                             <label class="kb-label" for="task-create-tester">Tester</label>
@@ -81,9 +80,8 @@
                                 <option th:each="user : ${users}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
                             </select>
-                            <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}">
-                                Choose an existing user.
-                            </div>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}"
+                                 th:errors="*{testerId}">Choose an existing user.</div>
                         </div>
                     </div>
                 </div>
@@ -167,9 +165,8 @@
                                 <option th:each="user : ${users}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
                             </select>
-                            <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}">
-                                Choose an existing user.
-                            </div>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}"
+                                 th:errors="*{assigneeId}">Choose an existing user.</div>
                         </div>
                         <div class="col-sm-6">
                             <label class="kb-label" for="task-edit-tester">Tester</label>
@@ -179,9 +176,8 @@
                                 <option th:each="user : ${users}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
                             </select>
-                            <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}">
-                                Choose an existing user.
-                            </div>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}"
+                                 th:errors="*{testerId}">Choose an existing user.</div>
                         </div>
                     </div>
                 </div>

@@ -499,16 +499,106 @@ class BoardPageControllerTest {
     }
 
     @Test
-    void invalidServiceInputRendersBadRequestPage() throws Exception {
+    void invalidServiceInputRerendersEditModalWithFieldError() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
         when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
-                .thenThrow(new InvalidRequestException("Assignee " + ASSIGNEE_ID + " was not found"));
+                .thenThrow(new InvalidRequestException("assigneeId",
+                        "Assignee " + ASSIGNEE_ID + " was not found"));
 
         mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
                         .param("title", "Renamed")
                         .param("priority", "LOW")
                         .param("assigneeId", ASSIGNEE_ID.toString()))
-                .andExpect(status().isBadRequest())
-                .andExpect(view().name("error/400"));
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editTaskForm", "assigneeId"))
+                .andExpect(model().attribute("openTaskModal", "edit"))
+                .andExpect(model().attribute("editingTaskId", TASK_ID))
+                .andExpect(content().string(containsString("was not found")));
+
+        verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class));
+    }
+
+    @Test
+    void missingAssigneeRerendersCreateModalWithAssigneeFieldError() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
+                .thenThrow(new InvalidRequestException("assigneeId",
+                        "Assignee " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks", PROJECT_ID)
+                        .param("title", "Write the API")
+                        .param("priority", "MEDIUM")
+                        .param("assigneeId", ASSIGNEE_ID.toString()))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("createTaskForm", "assigneeId"))
+                .andExpect(model().attribute("openTaskModal", "create"))
+                .andExpect(content().string(containsString("was not found")));
+
+        verify(taskService).createTask(eq(PROJECT_ID), any(TaskRequest.class));
+    }
+
+    @Test
+    void missingTesterRerendersCreateModalWithTesterFieldError() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(taskService.createTask(eq(PROJECT_ID), any(TaskRequest.class)))
+                .thenThrow(new InvalidRequestException("testerId",
+                        "Tester " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks", PROJECT_ID)
+                        .param("title", "Write the API")
+                        .param("priority", "MEDIUM")
+                        .param("testerId", ASSIGNEE_ID.toString()))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("createTaskForm", "testerId"))
+                .andExpect(model().attribute("openTaskModal", "create"))
+                .andExpect(content().string(containsString("was not found")));
+
+        verify(taskService).createTask(eq(PROJECT_ID), any(TaskRequest.class));
+    }
+
+    @Test
+    void missingAssigneeRerendersEditModalWithAssigneeFieldError() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
+                .thenThrow(new InvalidRequestException("assigneeId",
+                        "Assignee " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .param("title", "Renamed")
+                        .param("priority", "LOW")
+                        .param("assigneeId", ASSIGNEE_ID.toString()))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editTaskForm", "assigneeId"))
+                .andExpect(model().attribute("openTaskModal", "edit"))
+                .andExpect(model().attribute("editingTaskId", TASK_ID))
+                .andExpect(content().string(containsString("was not found")));
+
+        verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class));
+    }
+
+    @Test
+    void missingTesterRerendersEditModalWithTesterFieldError() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(taskService.updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class)))
+                .thenThrow(new InvalidRequestException("testerId",
+                        "Tester " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .param("title", "Renamed")
+                        .param("priority", "LOW")
+                        .param("testerId", ASSIGNEE_ID.toString()))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editTaskForm", "testerId"))
+                .andExpect(model().attribute("openTaskModal", "edit"))
+                .andExpect(model().attribute("editingTaskId", TASK_ID))
+                .andExpect(content().string(containsString("was not found")));
+
+        verify(taskService).updateTask(eq(PROJECT_ID), eq(TASK_ID), any(TaskRequest.class));
     }
 
     @Test
