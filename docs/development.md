@@ -15,7 +15,7 @@
 | --- | --- | --- | --- |
 | `KANBAN_DB_USERNAME` | no | `kanban_user` | Application DB user |
 | `KANBAN_DB_PASSWORD` | **yes** | — | Application DB password; no default in YAML |
-| `KANBAN_DB_NAME` | no | `kanban_db` | Main database |
+| `KANBAN_DB_NAME` | no | `kanban_db` | Main database name used by `scripts/dev-db.sh` (the app connects to `kanban_db`) |
 | `KANBAN_TEST_DB_NAME` | no | `kanban_test` | Test database |
 | `KANBAN_LOCAL_USER_ID` | no | `00000000-0000-0000-0000-000000000001` | Owner/reporter id used by the MVP until Spring Security (ADR-0016) |
 | `KANBAN_LOCAL_USER_USERNAME` | no | `local-user` | Username of the seeded local user |
@@ -27,12 +27,14 @@ export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='change-me-locally'
 ```
 
-Never commit `.env` or real credentials. `.env` is ignored by git.
+The `change-me-locally` value is only an example placeholder; replace it with a local password you choose (and
+the same one you pass to `./scripts/dev-db.sh`). Never commit `.env` or real credentials. `.env` is ignored by git.
 
 ## Database
 
-The current machine has `kanban_db`, `kanban_test`, and the `kanban_user` role; Flyway applies the migrations
-through `V7` on startup and in tests. To make the setup reproducible on a new machine:
+The `change-me-locally` line above is only an example; pick any local password and use the same value when you
+run `./scripts/dev-db.sh`. A typical local setup has `kanban_db`, `kanban_test`, and the `kanban_user` role;
+Flyway applies the migrations through `V7` on startup and in tests. To make the setup reproducible on a new machine:
 
 ```bash
 ./scripts/dev-db.sh
@@ -68,13 +70,57 @@ Current schema history (`V1`–`V7`):
 
 ## Run
 
+The database credentials must be present in the process that launches the app. A new IDE run configuration
+does not inherit your shell (`.bashrc`) or exported variables, so an IDE Play button can fail with
+`password authentication failed for user "kanban_user"` even when your terminal works.
+
+### Terminal (quick start)
+
 ```bash
+pg_isready
+
+export KANBAN_DB_USERNAME=kanban_user
+export KANBAN_DB_PASSWORD='choose-a-locally-chosen-password'
+./scripts/dev-db.sh
+
 ./gradlew bootRun
 ```
 
-- UI: <http://localhost:8080/projects> (Thymeleaf; custom `kb-*` CSS, vendored Bootstrap supplies modal behaviour
-  only, no CDN).
-- Project board: `http://localhost:8080/projects/{projectId}/board`.
+Then check it is up: `curl -i http://localhost:8080/api/v1/projects` (expect `200` and `[]` on a clean DB).
+`scripts/dev-db.sh` is idempotent, needs a superuser, and prints the exports to use. With peer/sudo auth
+(e.g. stock Ubuntu) you can run the equivalent SQL as the postgres OS user:
+
+```bash
+sudo -u postgres psql -c "CREATE ROLE kanban_user LOGIN PASSWORD 'choose-a-locally-chosen-password';"
+sudo -u postgres createdb -O kanban_user kanban_db
+sudo -u postgres createdb -O kanban_user kanban_test
+```
+
+or with a known superuser password:
+
+```bash
+PGSUPERUSER=postgres PGPASSWORD='<postgres-password>' ./scripts/dev-db.sh
+```
+
+The script accepts `PGSUPERPASSWORD` as well as `PGPASSWORD`, and falls back to the `postgres` role or `sudo`
+when no superuser credentials are supplied. It updates the role password on every run, so re-running it with
+the same `KANBAN_DB_PASSWORD` also repairs a mismatched app credential.
+
+### IDE run button (the Play button)
+
+1. Run → Edit Configurations → select the Spring Boot / `bootRun` configuration.
+2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user` and `KANBAN_DB_PASSWORD=<your local password>`.
+3. Apply, then run. Verify with `curl -i http://localhost:8080/api/v1/projects`.
+4. If it still fails, confirm the app actually received the value (e.g. temporarily check the datasource log)
+   and that the role password matches: re-run `./scripts/dev-db.sh` with the same `KANBAN_DB_PASSWORD`.
+
+`application.yaml` hardcodes `jdbc:postgresql://localhost:5432/kanban_db` and only reads username/password
+from the environment; there is no `KANBAN_DB_HOST`/`KANBAN_DB_PORT`/app-name override. `KANBAN_TEST_DB_NAME`
+is used only by the `test` profile.
+
+UI: <http://localhost:8080/projects> (Thymeleaf; custom `kb-*` CSS, vendored Bootstrap supplies modal behaviour
+only, no CDN).
+- Project board: <http://localhost:8080/projects/{projectId}/board>.
 - API base: <http://localhost:8080/api/v1/projects>.
 - Board JSON: `http://localhost:8080/api/v1/projects/{projectId}/board`.
 - User directory: <http://localhost:8080/api/v1/users> (read-only `id`/`username`).
@@ -219,14 +265,15 @@ row so concurrent position operations serialize per project. Request DTOs never 
 ## Test
 
 ```bash
-./gradlew test              # unit + local integration tests (no Docker)
+./gradlew test              # unit + local integration tests (no Docker; needs KANBAN_DB_PASSWORD and kanban_test)
 ./gradlew check             # test + static checks
 ./scripts/verify-architecture.sh
 ./gradlew integrationTest   # Testcontainers; requires Docker
 ```
 
 Test levels and conventions: `.opencode/skills/testing/SKILL.md`.
-Persistence tests use `kanban_test` through `src/test/resources/application-test.yaml`.
+Persistence tests use `kanban_test` through `src/test/resources/application-test.yaml`. Testcontainers tests
+are tagged `testcontainers` and excluded from `test`.
 
 ## Build
 
@@ -264,10 +311,11 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `password authentication failed for user "kanban_user"` | Env vars not exported or role password differs | `export KANBAN_DB_PASSWORD=...`, re-run `dev-db.sh` |
+| `password authentication failed for user "kanban_user"` | Env vars not exported **in the process that launches the app**, or the role password differs (IDE run configs do not inherit `.bashrc`/exported shell vars) | Export the vars in the launching shell, or set them in the IDE Run Configuration → Environment variables; re-run `./scripts/dev-db.sh` with the same `KANBAN_DB_PASSWORD` (it updates the role password) |
+| IDE Play button fails with `password authentication failed` | Launch process lacks `KANBAN_DB_PASSWORD` | Set it (and `KANBAN_DB_USERNAME`) in the IDE run configuration's Environment variables, or run from a terminal; see the "IDE run button" section above |
 | `Connection refused` on 5432 | PostgreSQL not running | `pg_isready`; start the service |
 | `password authentication failed for user "postgres"` in `dev-db.sh` | The superuser uses peer auth, not a password | `sudo -u postgres psql -c "CREATE DATABASE kanban_test OWNER kanban_user;"` |
-| Tests fail connecting to `kanban_test` | Test database missing | `sudo -u postgres createdb -O kanban_user kanban_test` |
+| Tests fail connecting to `kanban_test` | Test database missing or `KANBAN_DB_PASSWORD` not exported | `createdb -O kanban_user kanban_test` (or `sudo -u postgres createdb -O kanban_user kanban_test`) and export the password before running tests |
 | `Schema-validation: missing table "tasks"` | Entity added before the migration ran | Check `flyway_schema_history`; apply migrations before mapping the entity |
 | Flyway checksum mismatch | An applied migration was edited | Revert it; add a new `V8__...` file |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
@@ -299,10 +347,9 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 
 ## IDE
 
-- Import as a Gradle project; let IntelliJ use the Gradle wrapper.
-- Set the project SDK to Java 25 and the Gradle JVM to 25.
-- Enable annotation processing is **not** needed (no Lombok, no MapStruct).
-- Run configuration: Spring Boot → `KanbanBoardApplication`.
+| IDE | Import as a Gradle project; let IntelliJ use the Gradle wrapper. Set the project SDK and Gradle JVM to 25. Enable annotation processing is **not** needed (no Lombok, no MapStruct). Run configuration: Spring Boot → `KanbanBoardApplication`. |
+| IDE run config | Set `KANBAN_DB_USERNAME`/`KANBAN_DB_PASSWORD` in the Run Configuration → Environment variables (the IDE does not inherit `.bashrc`); see the "IDE run button" section above. |
+| For coding agents | Use the terminal quick start: export the vars, `./scripts/dev-db.sh`, `./gradlew bootRun`, then `curl -i http://localhost:8080/api/v1/projects` and report the status/body. Do not hardcode secrets, do not edit `application.yaml` defaults to bypass auth, and do not add a `.env` loader/helper script without discussion. If the IDE "Run" button is used, set the env vars in that run configuration first. |
 
 ## Rules
 
