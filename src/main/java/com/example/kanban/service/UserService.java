@@ -7,9 +7,9 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * Read-only user directory. There is no create, update, delete, or password operation while user management
- * is out of MVP scope; the directory exists so tickets can reference reporters, assignees, and testers
- * (ADR-0021).
+ * Read-only user directory for ticket pickers and JSON API clients (ADR-0021). It exposes only
+ * {@code id}/{@code username} and never credentials; account creation, profile changes, and admin status/role
+ * management belong to {@link AccountService}.
  */
 @Service
 public class UserService {

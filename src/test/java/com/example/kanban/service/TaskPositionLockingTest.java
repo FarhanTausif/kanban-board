@@ -7,12 +7,16 @@ import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.repository.ProjectRepository;
-import com.example.kanban.support.LocalUserFixture;
+import com.example.kanban.config.KanbanUserDetails;
+import com.example.kanban.model.UserRole;
+import com.example.kanban.support.AccountFixture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -62,7 +66,8 @@ class TaskPositionLockingTest {
 
     @BeforeEach
     void createProjectAndTasks() {
-        LocalUserFixture.insert(jdbcTemplate);
+        AccountFixture.insert(jdbcTemplate);
+        authenticate();
         projectId = projectService.createProject(new ProjectRequest("Position locks", null, "LOCK")).id();
         ProjectResponse project = projectService.getProject(projectId);
         backlogStateId = project.workflowStates().get(0).id();
@@ -75,8 +80,13 @@ class TaskPositionLockingTest {
 
     @AfterEach
     void deleteProject() {
-        if (projectId != null) {
-            projectService.deleteProject(projectId);
+        try {
+            authenticate();
+            if (projectId != null) {
+                projectService.deleteProject(projectId);
+            }
+        } finally {
+            SecurityContextHolder.clearContext();
         }
     }
 
@@ -107,7 +117,8 @@ class TaskPositionLockingTest {
             Future<?> lockHolder = pool.submit(() -> {
                 TransactionTemplate transaction = new TransactionTemplate(transactionManager);
                 transaction.executeWithoutResult(status -> {
-                    projectRepository.findByIdForUpdate(projectId).orElseThrow();
+                    projectRepository.findByIdAndOwnerIdForUpdate(projectId, AccountFixture.DEFAULT_USER_ID)
+                            .orElseThrow();
                     lockHeld.countDown();
                     await(releaseLock);
                 });
@@ -116,8 +127,13 @@ class TaskPositionLockingTest {
 
             CountDownLatch actionStarted = new CountDownLatch(1);
             Future<?> actionFuture = pool.submit(() -> {
+                authenticate();
                 actionStarted.countDown();
-                action.run();
+                try {
+                    action.run();
+                } finally {
+                    SecurityContextHolder.clearContext();
+                }
             });
             assertThat(actionStarted.await(5, TimeUnit.SECONDS)).isTrue();
             awaitProjectLockWaiter();
@@ -145,6 +161,14 @@ class TaskPositionLockingTest {
             Thread.sleep(10);
         }
         throw new AssertionError("Expected the task operation to wait on the project row lock");
+    }
+
+    private static void authenticate() {
+        KanbanUserDetails details = new KanbanUserDetails(AccountFixture.DEFAULT_USER_ID,
+                AccountFixture.DEFAULT_USERNAME, AccountFixture.DEFAULT_EMAIL,
+                AccountFixture.defaultPasswordHash(), UserRole.USER, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(details, null, details.getAuthorities()));
     }
 
     private static void await(CountDownLatch latch) {

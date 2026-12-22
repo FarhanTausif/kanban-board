@@ -97,20 +97,19 @@ public class ProjectService {
 
     @Transactional
     public void deleteProject(UUID projectId) {
-        if (!projectRepository.existsById(projectId)) {
-            throw new ProjectNotFoundException(projectId);
-        }
+        Project project = findProject(projectId);
         taskRepository.deleteByProjectId(projectId);
         workflowStateRepository.deleteByProjectId(projectId);
-        projectRepository.deleteById(projectId);
+        projectRepository.delete(project);
     }
 
     @Transactional(readOnly = true)
     public List<ProjectSummaryResponse> listProjects() {
-        Map<UUID, Long> taskCounts = taskRepository.countByProject().stream()
+        UUID ownerId = currentUserProvider.currentUserId();
+        Map<UUID, Long> taskCounts = taskRepository.countByProjectForOwner(ownerId).stream()
                 .collect(Collectors.toMap(TaskRepository.ProjectTaskCount::getProjectId,
                         TaskRepository.ProjectTaskCount::getTotal));
-        return projectRepository.findAllOrderedByName().stream()
+        return projectRepository.findOrderedByOwner(ownerId).stream()
                 .map(project -> new ProjectSummaryResponse(
                         project.getId(),
                         project.getProjectPrefix(),
@@ -144,7 +143,7 @@ public class ProjectService {
     }
 
     private Project findProject(UUID projectId) {
-        return projectRepository.findById(projectId)
+        return projectRepository.findByOwnerIdAndId(currentUserProvider.currentUserId(), projectId)
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
     }
 

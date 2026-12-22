@@ -5,7 +5,7 @@ import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.TaskType;
 import com.example.kanban.model.WorkflowState;
-import com.example.kanban.support.LocalUserFixture;
+import com.example.kanban.support.AccountFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,8 +46,8 @@ class TaskRepositoryTest {
     }
 
     @BeforeEach
-    void seedLocalUser() {
-        LocalUserFixture.insert(jdbcTemplate);
+    void seedAccount() {
+        AccountFixture.insert(jdbcTemplate);
     }
 
     @Test
@@ -130,18 +130,25 @@ class TaskRepositoryTest {
     }
 
     @Test
-    void countByProjectGroupsTasksPerProject() {
+    void countByProjectForOwnerGroupsOnlyTheOwnersProjects() {
+        UUID otherOwnerId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        AccountFixture.insert(jdbcTemplate, otherOwnerId, "other", "other@example.test", "USER", true);
         Project first = project("First");
         Project second = project("Second");
+        Project otherOwner = projectRepository.saveAndFlush(new Project(otherOwnerId, "OTHER", "Other", null));
+        workflowStateRepository.saveAndFlush(new WorkflowState(otherOwner.getId(), "Backlog", 0));
         taskRepository.saveAndFlush(task(first, "one", stateIdFor(first, "Backlog"), Priority.LOW, 0));
         taskRepository.saveAndFlush(task(first, "two", stateIdFor(first, "Done"), Priority.LOW, 0));
         taskRepository.saveAndFlush(task(second, "three", stateIdFor(second, "Review"), Priority.LOW, 0));
+        taskRepository.saveAndFlush(task(otherOwner, "four", stateIdFor(otherOwner, "Backlog"), Priority.LOW, 0));
 
-        List<TaskRepository.ProjectTaskCount> counts = taskRepository.countByProject();
+        List<TaskRepository.ProjectTaskCount> counts =
+                taskRepository.countByProjectForOwner(AccountFixture.DEFAULT_USER_ID);
 
         assertThat(counts).hasSize(2);
         assertThat(totalFor(counts, first.getId())).isEqualTo(2);
         assertThat(totalFor(counts, second.getId())).isEqualTo(1);
+        assertThat(counts).noneMatch(count -> count.getProjectId().equals(otherOwner.getId()));
     }
 
     @Test
@@ -185,7 +192,7 @@ class TaskRepositoryTest {
                 .stateId(UUID.randomUUID())
                 .priority(Priority.MEDIUM)
                 .position(0)
-                .reporterId(LocalUserFixture.LOCAL_USER_ID)
+                .reporterId(AccountFixture.DEFAULT_USER_ID)
                 .build();
 
         assertThatThrownBy(() -> taskRepository.saveAndFlush(orphan))
@@ -204,18 +211,18 @@ class TaskRepositoryTest {
                 .stateId(stateIdFor(project, "Backlog"))
                 .priority(Priority.HIGH)
                 .position(0)
-                .assigneeId(LocalUserFixture.LOCAL_USER_ID)
-                .reporterId(LocalUserFixture.LOCAL_USER_ID)
-                .testerId(LocalUserFixture.LOCAL_USER_ID)
+                .assigneeId(AccountFixture.DEFAULT_USER_ID)
+                .reporterId(AccountFixture.DEFAULT_USER_ID)
+                .testerId(AccountFixture.DEFAULT_USER_ID)
                 .build();
 
         Task saved = taskRepository.saveAndFlush(task);
 
         assertThat(saved.getType()).isEqualTo(TaskType.BUG);
         assertThat(saved.getStoryPoints()).isEqualTo(5);
-        assertThat(saved.getAssigneeId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
-        assertThat(saved.getReporterId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
-        assertThat(saved.getTesterId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
+        assertThat(saved.getAssigneeId()).isEqualTo(AccountFixture.DEFAULT_USER_ID);
+        assertThat(saved.getReporterId()).isEqualTo(AccountFixture.DEFAULT_USER_ID);
+        assertThat(saved.getTesterId()).isEqualTo(AccountFixture.DEFAULT_USER_ID);
     }
 
     @Test
@@ -269,7 +276,7 @@ class TaskRepositoryTest {
     }
 
     private Project project(String name) {
-        Project project = projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID,
+        Project project = projectRepository.saveAndFlush(new Project(AccountFixture.DEFAULT_USER_ID,
                 prefixFor(name), name, null));
         List<WorkflowState> states = new ArrayList<>();
         for (int position = 0; position < DEFAULT_STATE_NAMES.size(); position++) {
@@ -306,7 +313,7 @@ class TaskRepositoryTest {
                 .stateId(stateId)
                 .priority(priority)
                 .position(position)
-                .reporterId(LocalUserFixture.LOCAL_USER_ID);
+                .reporterId(AccountFixture.DEFAULT_USER_ID);
     }
 
     private UUID stateIdFor(Project project, String stateName) {

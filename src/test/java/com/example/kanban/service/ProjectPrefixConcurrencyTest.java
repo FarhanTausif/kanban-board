@@ -3,12 +3,16 @@ package com.example.kanban.service;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.repository.ProjectRepository;
-import com.example.kanban.support.LocalUserFixture;
+import com.example.kanban.config.KanbanUserDetails;
+import com.example.kanban.model.UserRole;
+import com.example.kanban.support.AccountFixture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestConstructor;
 
@@ -47,15 +51,21 @@ class ProjectPrefixConcurrencyTest {
     }
 
     @BeforeEach
-    void seedLocalUser() {
-        LocalUserFixture.insert(jdbcTemplate);
+    void seedAccount() {
+        AccountFixture.insert(jdbcTemplate);
+        authenticate();
     }
 
     @AfterEach
     void deleteCreatedProjects() {
-        projectRepository.findAllOrderedByName().stream()
-                .filter(project -> PREFIX.equals(project.getProjectPrefix()))
-                .forEach(project -> projectService.deleteProject(project.getId()));
+        try {
+            authenticate();
+            projectRepository.findOrderedByOwner(AccountFixture.DEFAULT_USER_ID).stream()
+                    .filter(project -> PREFIX.equals(project.getProjectPrefix()))
+                    .forEach(project -> projectService.deleteProject(project.getId()));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test
@@ -79,11 +89,22 @@ class ProjectPrefixConcurrencyTest {
 
     private String createAfter(CountDownLatch start) throws InterruptedException {
         start.await(5, TimeUnit.SECONDS);
+        authenticate();
         try {
             projectService.createProject(new ProjectRequest("Racing", null, PREFIX));
             return "created";
         } catch (ProjectPrefixAlreadyUsedException exception) {
             return "conflict";
+        } finally {
+            SecurityContextHolder.clearContext();
         }
+    }
+
+    private static void authenticate() {
+        KanbanUserDetails details = new KanbanUserDetails(AccountFixture.DEFAULT_USER_ID,
+                AccountFixture.DEFAULT_USERNAME, AccountFixture.DEFAULT_EMAIL,
+                AccountFixture.defaultPasswordHash(), UserRole.USER, true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(details, null, details.getAuthorities()));
     }
 }

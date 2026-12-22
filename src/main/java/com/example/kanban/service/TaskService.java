@@ -56,6 +56,7 @@ public class TaskService {
      */
     @Transactional
     public CreatedResponse createTask(UUID projectId, TaskRequest request) {
+        UUID currentUserId = currentUserProvider.currentUserId();
         Project project = findProjectForUpdate(projectId);
         WorkflowState initialState = workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId)
                 .stream()
@@ -67,7 +68,7 @@ public class TaskService {
         requireExistingUser(request.testerId(), "testerId", "Tester");
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         TaskType type = request.type() == null ? TaskType.TASK : request.type();
-        UUID reporterId = currentUserProvider.currentUserId();
+        UUID reporterId = currentUserId;
         int position = taskRepository.nextPosition(projectId, initialState.getId());
         long ticketNumber = project.nextTicketNumber();
         Task task = Task.builder()
@@ -90,8 +91,8 @@ public class TaskService {
 
     @Transactional(readOnly = true)
     public TaskResponse getTask(UUID projectId, UUID taskId) {
-        Task task = findTask(projectId, taskId);
         Project project = findProject(projectId);
+        Task task = findTask(projectId, taskId);
         return toResponse(task, project, findState(projectId, task.getStateId()).getName());
     }
 
@@ -106,8 +107,8 @@ public class TaskService {
 
     @Transactional
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
-        Task task = findTask(projectId, taskId);
         Project project = findProject(projectId);
+        Task task = findTask(projectId, taskId);
         String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
         requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
@@ -130,6 +131,7 @@ public class TaskService {
 
     @Transactional
     public void deleteTask(UUID projectId, UUID taskId) {
+        findProject(projectId);
         taskRepository.delete(findTask(projectId, taskId));
     }
 
@@ -240,7 +242,7 @@ public class TaskService {
     }
 
     private Project findProject(UUID projectId) {
-        return projectRepository.findById(projectId)
+        return projectRepository.findByOwnerIdAndId(currentUserProvider.currentUserId(), projectId)
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
     }
 
@@ -250,7 +252,7 @@ public class TaskService {
      * from stale column snapshots.
      */
     private Project findProjectForUpdate(UUID projectId) {
-        return projectRepository.findByIdForUpdate(projectId)
+        return projectRepository.findByIdAndOwnerIdForUpdate(projectId, currentUserProvider.currentUserId())
                 .orElseThrow(() -> new ProjectNotFoundException(projectId));
     }
 

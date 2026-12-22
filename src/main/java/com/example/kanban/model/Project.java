@@ -12,8 +12,9 @@ import java.util.UUID;
 
 /**
  * A project owns exactly one implicit board: the projection of its tasks grouped by its {@link WorkflowState} columns.
- * The owner is resolved by the service layer and never by a request DTO (ADR-0015, ADR-0016). The immutable
- * prefix and the monotonic ticket counter produce human-readable ticket keys (ADR-0020).
+ * The owner is resolved by the service layer from the authenticated principal and never by a request DTO
+ * (ADR-0015, ADR-0026). The immutable prefix and the monotonic ticket counter produce human-readable ticket
+ * keys (ADR-0020).
  */
 @Entity
 @Table(name = "projects")
@@ -26,7 +27,7 @@ public class Project {
     @Column(name = "id", nullable = false, updatable = false, columnDefinition = "uuid")
     private UUID id;
 
-    @Column(name = "owner_id", nullable = false, updatable = false, columnDefinition = "uuid")
+    @Column(name = "owner_id", nullable = false, columnDefinition = "uuid")
     private UUID ownerId;
 
     @Column(name = "project_prefix", nullable = false, updatable = false, length = 10)
