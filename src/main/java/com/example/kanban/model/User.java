@@ -14,8 +14,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A user account. Accounts are created by the initial-admin bootstrap; the schema stores only an encoded
- * BCrypt hash, which is deliberately not exposed through this entity (ADR-0024, ADR-0025).
+ * A user account. Accounts are created by self-registration, admin account management (status/role only), or
+ * the initial-admin bootstrap; the schema stores only an encoded BCrypt hash, which is deliberately not
+ * exposed through this entity (ADR-0024, ADR-0025).
  */
 @Entity
 @Table(name = "users")
@@ -96,5 +97,35 @@ public class User {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public void changeEmail(String email) {
+        this.email = Objects.requireNonNull(email, "email");
+        touch();
+    }
+
+    /**
+     * Replaces the encoded password hash. The service hashes the new password before calling this method.
+     */
+    public void changePasswordHash(String passwordHash) {
+        this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
+        touch();
+    }
+
+    public void changeEnabled(boolean enabled) {
+        this.enabled = enabled;
+        touch();
+    }
+
+    public void changeRole(UserRole role) {
+        this.role = Objects.requireNonNull(role, "role");
+        touch();
+    }
+
+    /**
+     * Refreshes {@code updatedAt}; the entity owns its timestamps (ADR-0017).
+     */
+    public void touch() {
+        this.updatedAt = Instant.now();
     }
 }
