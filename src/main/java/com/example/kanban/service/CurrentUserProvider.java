@@ -3,8 +3,9 @@ package com.example.kanban.service;
 import java.util.UUID;
 
 /**
- * Supplies the owner of newly created projects. Until Spring Security is wired the only implementation is
- * the configured local user (ADR-0016); the security phase replaces it with the authenticated principal.
+ * Supplies the id of the authenticated account to services without exposing Spring Security types to the
+ * service layer. {@code SecurityCurrentUserProvider} implements it from the authenticated principal
+ * (ADR-0024).
  */
 public interface CurrentUserProvider {
 

@@ -34,9 +34,19 @@ spring:
           no-cache: true
           must-revalidate: true
 
+server:
+  servlet:
+    session:
+      timeout: ${KANBAN_SESSION_TIMEOUT:30m}
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${KANBAN_SESSION_COOKIE_SECURE:false}
+
 kanban:
-  local-user:
-    # One configured owner until Spring Security lands (ADR-0016). Disable in any real deployment.
-    enabled: true
-    id: ${KANBAN_LOCAL_USER_ID:00000000-0000-0000-0000-000000000001}
-    username: ${KANBAN_LOCAL_USER_USERNAME:local-user}
+  admin:
+    # The first ADMIN is created only when no ADMIN exists. Missing values then fail startup (ADR-0025).
+    enabled: ${KANBAN_ADMIN_BOOTSTRAP_ENABLED:true}
+    username: ${KANBAN_ADMIN_USERNAME:}
+    email: ${KANBAN_ADMIN_EMAIL:}
+    password: ${KANBAN_ADMIN_PASSWORD:}

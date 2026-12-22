@@ -184,7 +184,7 @@ if [[ -d "$RESOURCES" ]]; then
     fi
 fi
 
-# 15. Credentials never leave model/repository.
+# 15. Credentials never leave model/repository/service auth code.
 for dir in "$CONTROLLER" "$DTO"; do
     [[ -d "$dir" ]] || continue
     hits="$(grep -RInE 'passwordHash|password_hash' "$dir" --include='*.java' || true)"
@@ -195,6 +195,26 @@ for dir in "$CONTROLLER" "$DTO"; do
         fail=1
     fi
 done
+
+if [[ -d "$TEMPLATES" ]]; then
+    hits="$(grep -RInE 'passwordHash|password_hash' "$TEMPLATES" --include='*.html' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: password hash referenced in templates (credentials never reach page models)"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+fi
+
+# 16. SecurityContextHolder is read only in config.SecurityCurrentUserProvider (ADR-0024, ADR-0026).
+hits="$(grep -RInE 'SecurityContextHolder' "$BASE" --include='*.java' \
+    | grep -v "/config/SecurityCurrentUserProvider.java:" || true)"
+if [[ -n "$hits" ]]; then
+    echo "FAIL: SecurityContextHolder used outside config.SecurityCurrentUserProvider"
+    printf '%s\n' "$hits" | sed 's/^/  /'
+    echo
+    fail=1
+fi
 
 if [[ $fail -ne 0 ]]; then
     echo "Architecture check failed."

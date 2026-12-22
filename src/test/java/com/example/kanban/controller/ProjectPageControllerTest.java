@@ -16,6 +16,7 @@ import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.WorkflowStateDefaults;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -45,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(ProjectPageController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class ProjectPageControllerTest {
 
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -77,7 +79,7 @@ class ProjectPageControllerTest {
                 .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
                 .andExpect(content().string(containsString("href=\"/projects?edit=" + PROJECT_ID + "\"")))
                 .andExpect(content().string(containsString("/vendor/bootstrap/bootstrap.min.css")))
-                .andExpect(content().string(containsString("href=\"/css/app.css?v=2\"")))
+                .andExpect(content().string(containsString("href=\"/css/app.css?v=3\"")))
                 .andExpect(content().string(containsString("src=\"/js/app.js?v=2\"")))
                 .andExpect(content().string(not(containsString("cdn.jsdelivr.net"))));
     }

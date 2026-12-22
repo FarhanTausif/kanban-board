@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: head('Forbidden · Kanban')}"></head>
+<body>
+
+<nav th:replace="~{fragments/header :: navbar}"></nav>
+
+<main class="container py-5 kb-page">
+    <div class="kb-card kb-error-card mx-auto">
+        <div class="kb-card-body text-center py-5">
+            <p class="kb-error-code mb-2">403</p>
+            <h1 class="kb-error-title">Access denied</h1>
+            <p class="kb-page-subtitle">You do not have permission to view this page or perform this action.</p>
+            <a class="kb-btn kb-btn-primary" th:href="@{/projects}">Back to projects</a>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{fragments/header :: scripts}"></th:block>
+
+</body>
+</html>

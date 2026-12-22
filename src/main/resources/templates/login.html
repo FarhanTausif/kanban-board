@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: head('Sign in · Kanban')}"></head>
+<body>
+
+<nav th:replace="~{fragments/header :: navbar}"></nav>
+
+<main class="container py-5 kb-page kb-auth-page">
+    <div class="kb-card kb-auth-card mx-auto">
+        <div class="kb-card-body">
+            <p class="kb-auth-eyebrow">Welcome back</p>
+            <h1 class="kb-auth-title">Sign in</h1>
+            <p class="kb-page-subtitle mb-4">Use your username or email address to open your boards.</p>
+
+            <div class="kb-alert kb-alert-error" role="alert" th:if="${param.error != null}">
+                Invalid username/email or password. Check your details and try again.
+            </div>
+            <div class="kb-alert kb-alert-success" role="status" th:if="${param.logout != null}">
+                You have been signed out.
+            </div>
+            <div class="kb-alert kb-alert-error" role="alert" th:if="${param.expired != null}">
+                Your session has ended. Sign in again.
+            </div>
+
+            <form method="post" th:action="@{/login}" class="kb-auth-form">
+                <div class="mb-3">
+                    <label class="kb-label" for="login-username">Username or email</label>
+                    <input type="text" class="kb-input" id="login-username" name="username"
+                           autocomplete="username" required autofocus>
+                </div>
+                <div class="mb-4">
+                    <label class="kb-label" for="login-password">Password</label>
+                    <input type="password" class="kb-input" id="login-password" name="password"
+                           autocomplete="current-password" required>
+                </div>
+                <button type="submit" class="kb-btn kb-btn-primary kb-btn-block">Sign in</button>
+            </form>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{fragments/header :: scripts}"></th:block>
+
+</body>
+</html>

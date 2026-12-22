@@ -486,6 +486,67 @@ a {
     font-size: 0.78rem;
 }
 
+
+/* --- Auth --------------------------------------------------------------- */
+
+.kb-btn-block {
+    width: 100%;
+}
+
+.kb-auth-page {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+}
+
+.kb-auth-card {
+    width: 100%;
+    max-width: 30rem;
+    border-color: var(--kb-border-strong);
+    box-shadow: var(--kb-shadow-md);
+}
+
+.kb-auth-card .kb-card-body {
+    padding: 2rem;
+}
+
+.kb-auth-eyebrow {
+    margin: 0 0 0.35rem;
+    color: var(--kb-accent);
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.kb-auth-title {
+    margin: 0 0 0.35rem;
+    font-size: 1.75rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+}
+
+.kb-alert {
+    padding: 0.75rem 0.9rem;
+    margin-bottom: 1.1rem;
+    border: 1px solid transparent;
+    border-radius: var(--kb-radius-sm);
+    font-size: 0.86rem;
+    font-weight: 600;
+}
+
+.kb-alert-success {
+    background: var(--kb-primary-soft);
+    border-color: #b7d5dc;
+    color: var(--kb-primary-strong);
+}
+
+.kb-alert-error {
+    background: var(--kb-danger-soft);
+    border-color: #e6bbb4;
+    color: var(--kb-danger-strong);
+}
+
 /* --- Workflow state builder --------------------------------------------- */
 
 .kb-state-builder-header {
