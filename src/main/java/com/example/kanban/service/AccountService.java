@@ -1,6 +1,13 @@
 package com.example.kanban.service;
 
+import com.example.kanban.dto.AccountResponse;
+import com.example.kanban.dto.ChangePasswordRequest;
 import com.example.kanban.dto.InitialAdminRequest;
+import com.example.kanban.dto.RegisterRequest;
+import com.example.kanban.dto.UpdateEmailRequest;
+import com.example.kanban.exception.AccountNotFoundException;
+import com.example.kanban.exception.DuplicateAccountException;
+import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
@@ -23,7 +30,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * Initial-admin provisioning for the security foundation.
+ * Registration, self-service profile changes, admin account management, and initial-admin provisioning.
  *
  * <p>Passwords enter this service only through request records, are immediately encoded with BCrypt before
  * persistence, and are never returned or logged (ADR-0024, ADR-0025).
@@ -50,12 +57,120 @@ public class AccountService {
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
     private final PasswordEncoder passwordEncoder;
+    private final CurrentUserProvider currentUserProvider;
+    private final SessionRevocation sessionRevocation;
 
     public AccountService(UserRepository userRepository, ProjectRepository projectRepository,
-                          PasswordEncoder passwordEncoder) {
+                          PasswordEncoder passwordEncoder, CurrentUserProvider currentUserProvider,
+                          SessionRevocation sessionRevocation) {
         this.userRepository = userRepository;
         this.projectRepository = projectRepository;
         this.passwordEncoder = passwordEncoder;
+        this.currentUserProvider = currentUserProvider;
+        this.sessionRevocation = sessionRevocation;
+    }
+
+    @Transactional
+    public AccountResponse register(RegisterRequest request) {
+        String username = normalizeUsername(request.username());
+        String email = normalizeEmail(request.email());
+        String password = validatePassword(request.password());
+        if (userRepository.existsByUsernameIgnoreCase(username)) {
+            throw new DuplicateAccountException("username", "That username is already taken.");
+        }
+        if (userRepository.existsByEmailIgnoreCase(email)) {
+            throw new DuplicateAccountException("email", "That email is already registered.");
+        }
+        User saved = userRepository.save(new User(username, email, passwordEncoder.encode(password),
+                UserRole.USER, true));
+        return toResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public AccountResponse currentAccount() {
+        return toResponse(findUser(currentUserProvider.currentUserId()));
+    }
+
+    @Transactional
+    public AccountResponse updateEmail(UpdateEmailRequest request) {
+        User user = findUser(currentUserProvider.currentUserId());
+        String email = normalizeEmail(request.email());
+        if (!email.equalsIgnoreCase(user.getEmail()) && userRepository.existsByEmailIgnoreCase(email)) {
+            throw new DuplicateAccountException("email", "That email is already registered.");
+        }
+        user.changeEmail(email);
+        userRepository.save(user);
+        return toResponse(user);
+    }
+
+    @Transactional
+    public void changePassword(ChangePasswordRequest request) {
+        UUID userId = currentUserProvider.currentUserId();
+        UserRepository.UserCredentials credentials = userRepository.findCredentialsById(userId)
+                .orElseThrow(() -> new AccountNotFoundException(userId));
+        String currentPassword = request.currentPassword() == null ? "" : request.currentPassword();
+        if (!passwordEncoder.matches(currentPassword, credentials.getPasswordHash())) {
+            throw new IllegalArgumentException("Current password is incorrect.");
+        }
+        String newPassword = validatePassword(request.newPassword());
+        if (passwordEncoder.matches(newPassword, credentials.getPasswordHash())) {
+            throw new IllegalArgumentException("New password must be different from the current password.");
+        }
+        User user = findUser(userId);
+        user.changePasswordHash(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+        sessionRevocation.revokeAll(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AccountResponse> listAccounts() {
+        requireCurrentAdmin();
+        return userRepository.findAllOrderedByUsername().stream()
+                .map(AccountService::toResponse)
+                .toList();
+    }
+
+    @Transactional
+    public AccountResponse changeEnabled(UUID accountId, boolean enabled) {
+        User actor = requireCurrentAdmin();
+        User target = findUser(accountId);
+        if (!enabled && target.getId().equals(actor.getId())) {
+            throw new ForbiddenOperationException("You cannot disable your own account.");
+        }
+        if (!enabled && target.getRole() == UserRole.ADMIN && target.isEnabled()
+                && userRepository.countByRoleAndEnabledTrue(UserRole.ADMIN) <= 1) {
+            throw new ForbiddenOperationException("The last active administrator cannot be disabled.");
+        }
+        if (target.isEnabled() != enabled) {
+            target.changeEnabled(enabled);
+            userRepository.save(target);
+        }
+        if (!enabled) {
+            sessionRevocation.revokeAll(accountId);
+        }
+        return AccountService.toResponse(target);
+    }
+
+    @Transactional
+    public AccountResponse changeRole(UUID accountId, UserRole role) {
+        User actor = requireCurrentAdmin();
+        User target = findUser(accountId);
+        if (target.getId().equals(actor.getId())) {
+            throw new ForbiddenOperationException("You cannot change your own role.");
+        }
+        if (role == null) {
+            throw new IllegalArgumentException("role is required");
+        }
+        if (target.getRole() == UserRole.ADMIN && target.isEnabled() && role == UserRole.USER
+                && userRepository.countByRoleAndEnabledTrue(UserRole.ADMIN) <= 1) {
+            throw new ForbiddenOperationException("The last active administrator cannot be demoted.");
+        }
+        if (target.getRole() != role) {
+            target.changeRole(role);
+            userRepository.save(target);
+            sessionRevocation.revokeAll(accountId);
+        }
+        return AccountService.toResponse(target);
     }
 
     /**
@@ -90,6 +205,20 @@ public class AccountService {
             projectRepository.reassignOwner(legacyIds, admin.getId());
         }
         return true;
+    }
+
+    private User requireCurrentAdmin() {
+        User actor = userRepository.findById(currentUserProvider.currentUserId())
+                .orElseThrow(() -> new ForbiddenOperationException("Administrator access is required."));
+        if (actor.getRole() != UserRole.ADMIN || !actor.isEnabled()) {
+            throw new ForbiddenOperationException("Administrator access is required.");
+        }
+        return actor;
+    }
+
+    private User findUser(UUID accountId) {
+        return userRepository.findById(accountId)
+                .orElseThrow(() -> new AccountNotFoundException(accountId));
     }
 
     static String normalizeUsername(String value) {
@@ -131,5 +260,10 @@ public class AccountService {
                     "password is too common; choose a less predictable password");
         }
         return value;
+    }
+
+    private static AccountResponse toResponse(User user) {
+        return new AccountResponse(user.getId(), user.getUsername(), user.getEmail(), user.getRole(),
+                user.isEnabled(), user.getCreatedAt());
     }
 }
