@@ -1,18 +1,21 @@
 package com.example.kanban.repository;
 
 import com.example.kanban.model.User;
+import com.example.kanban.model.UserRole;
+import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Read-only access to the user directory. It deliberately does not extend a CRUD repository: the MVP has no
- * user-management path (ADR-0021), so save and delete are not exposed at all.
+ * Account persistence. Writes are used by the initial-admin bootstrap. The credential projection is the only
+ * way to read {@code password_hash}; it stays inside repository/config/service code and never reaches a DTO,
+ * controller, or template (ADR-0024).
  */
-public interface UserRepository extends Repository<User, UUID> {
+public interface UserRepository extends JpaRepository<User, UUID> {
 
     Optional<User> findById(UUID id);
 
@@ -20,4 +23,40 @@ public interface UserRepository extends Repository<User, UUID> {
 
     @Query("SELECT u FROM User u ORDER BY LOWER(u.username), u.username")
     List<User> findAllOrderedByUsername();
+
+    boolean existsByUsernameIgnoreCase(String username);
+
+    boolean existsByEmailIgnoreCase(String email);
+
+    boolean existsByRole(UserRole role);
+
+    @Query("""
+           SELECT u.id AS id, u.username AS username, u.email AS email,
+                  u.passwordHash AS passwordHash, u.role AS role, u.enabled AS enabled
+           FROM User u
+           WHERE LOWER(u.username) = LOWER(:login) OR LOWER(u.email) = LOWER(:login)
+           """)
+    Optional<UserCredentials> findCredentialsByLogin(@Param("login") String login);
+
+    @Query("SELECT u.id FROM User u WHERE u.passwordHash = '!'")
+    List<UUID> findLegacyLocalAccountIds();
+
+    /**
+     * Narrow authentication view carrying the encoded hash. It is not a DTO and must not leave persistence or
+     * authentication code.
+     */
+    interface UserCredentials {
+
+        UUID getId();
+
+        String getUsername();
+
+        String getEmail();
+
+        String getPasswordHash();
+
+        UserRole getRole();
+
+        boolean isEnabled();
+    }
 }

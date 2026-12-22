@@ -14,11 +14,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A user account, mapped read-only over the {@code users} table created by {@code V2} (ADR-0014, ADR-0021).
- *
- * <p>The application has no user-creation path yet: the local-user bootstrap inserts the configured account
- * through SQL (ADR-0016), and the repository exposes reads only. {@code password_hash} is mapped so Hibernate
- * validates the table, but it deliberately has no accessor, so credentials cannot leave the persistence layer.
+ * A user account. Accounts are created by the initial-admin bootstrap; the schema stores only an encoded
+ * BCrypt hash, which is deliberately not exposed through this entity (ADR-0024, ADR-0025).
  */
 @Entity
 @Table(name = "users")
@@ -31,6 +28,9 @@ public class User {
 
     @Column(name = "username", nullable = false, length = 120)
     private String username;
+
+    @Column(name = "email", nullable = false, length = 254)
+    private String email;
 
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
@@ -52,10 +52,11 @@ public class User {
     }
 
     /**
-     * Creates an account for fixtures and the future security phase; no service exposes user creation today.
+     * Creates an account. {@code passwordHash} must already be an encoded value; callers never pass plaintext.
      */
-    public User(String username, String passwordHash, UserRole role, boolean enabled) {
+    public User(String username, String email, String passwordHash, UserRole role, boolean enabled) {
         this.username = Objects.requireNonNull(username, "username");
+        this.email = Objects.requireNonNull(email, "email");
         this.passwordHash = Objects.requireNonNull(passwordHash, "passwordHash");
         this.role = Objects.requireNonNull(role, "role");
         this.enabled = enabled;
@@ -69,6 +70,10 @@ public class User {
 
     public String getUsername() {
         return username;
+    }
+
+    public String getEmail() {
+        return email;
     }
 
     public UserRole getRole() {

@@ -2,10 +2,11 @@ package com.example.kanban.repository;
 
 import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
-import com.example.kanban.support.LocalUserFixture;
+import com.example.kanban.support.AccountFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestConstructor;
@@ -15,6 +16,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -24,6 +26,7 @@ class UserRepositoryTest {
 
     private static final UUID ALICE_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static final UUID ZOE_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static final UUID LEGACY_ID = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private static final Instant SEEDED_AT = Instant.parse("2026-01-01T00:00:00Z");
 
     private final UserRepository userRepository;
@@ -36,24 +39,26 @@ class UserRepositoryTest {
 
     @BeforeEach
     void seedUsers() {
-        LocalUserFixture.insert(jdbcTemplate);
-        LocalUserFixture.insert(jdbcTemplate, ALICE_ID, "alice", "USER", true);
-        LocalUserFixture.insert(jdbcTemplate, ZOE_ID, "Zoe", "ADMIN", false);
+        AccountFixture.insert(jdbcTemplate);
+        AccountFixture.insert(jdbcTemplate, ALICE_ID, "alice", "alice@example.test", "USER", true);
+        AccountFixture.insert(jdbcTemplate, ZOE_ID, "Zoe", "zoe@example.test", "ADMIN", false);
+        AccountFixture.insertLegacy(jdbcTemplate, LEGACY_ID, "legacy-user", "legacy@example.test");
     }
 
     @Test
     void listsEveryAccountOrderedByUsernameIgnoringCase() {
         assertThat(userRepository.findAllOrderedByUsername())
                 .extracting(User::getUsername)
-                .containsExactly("alice", LocalUserFixture.LOCAL_USERNAME, "Zoe");
+                .containsExactly("alice", "legacy-user", AccountFixture.DEFAULT_USERNAME, "Zoe");
     }
 
     @Test
-    void mapsTheSeededLocalAccount() {
-        User user = userRepository.findById(LocalUserFixture.LOCAL_USER_ID).orElseThrow();
+    void mapsTheSeededAccountIncludingEmail() {
+        User user = userRepository.findById(AccountFixture.DEFAULT_USER_ID).orElseThrow();
 
-        assertThat(user.getId()).isEqualTo(LocalUserFixture.LOCAL_USER_ID);
-        assertThat(user.getUsername()).isEqualTo(LocalUserFixture.LOCAL_USERNAME);
+        assertThat(user.getId()).isEqualTo(AccountFixture.DEFAULT_USER_ID);
+        assertThat(user.getUsername()).isEqualTo(AccountFixture.DEFAULT_USERNAME);
+        assertThat(user.getEmail()).isEqualTo(AccountFixture.DEFAULT_EMAIL);
         assertThat(user.getRole()).isEqualTo(UserRole.USER);
         assertThat(user.isEnabled()).isTrue();
         assertThat(user.getCreatedAt()).isEqualTo(SEEDED_AT);
@@ -70,8 +75,60 @@ class UserRepositoryTest {
 
     @Test
     void reportsWhetherAnAccountExists() {
-        assertThat(userRepository.existsById(LocalUserFixture.LOCAL_USER_ID)).isTrue();
-        assertThat(userRepository.existsById(UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc")))
+        assertThat(userRepository.existsById(AccountFixture.DEFAULT_USER_ID)).isTrue();
+        assertThat(userRepository.existsById(UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd")))
                 .isFalse();
+    }
+
+    @Test
+    void lookupsIgnoreCaseForUsernameAndEmail() {
+        assertThat(userRepository.existsByUsernameIgnoreCase("ALICE")).isTrue();
+        assertThat(userRepository.existsByUsernameIgnoreCase("nobody")).isFalse();
+        assertThat(userRepository.existsByEmailIgnoreCase("ALICE@EXAMPLE.TEST")).isTrue();
+        assertThat(userRepository.existsByEmailIgnoreCase("none@example.test")).isFalse();
+    }
+
+    @Test
+    void findsCredentialsByUsernameOrEmailCaseInsensitively() {
+        UserRepository.UserCredentials byUsername =
+                userRepository.findCredentialsByLogin("ALICE").orElseThrow();
+        UserRepository.UserCredentials byEmail =
+                userRepository.findCredentialsByLogin("AlIcE@Example.Test").orElseThrow();
+
+        assertThat(byUsername.getId()).isEqualTo(ALICE_ID);
+        assertThat(byUsername.getEmail()).isEqualTo("alice@example.test");
+        assertThat(byUsername.getPasswordHash()).startsWith("$2");
+        assertThat(byEmail.getId()).isEqualTo(ALICE_ID);
+        assertThat(userRepository.findCredentialsByLogin("missing")).isEmpty();
+    }
+
+    @Test
+    void findsLegacyLocalAccountsWithTheirDisabledMarker() {
+        UserRepository.UserCredentials credentials =
+                userRepository.findCredentialsByLogin("legacy-user").orElseThrow();
+
+        assertThat(credentials.getPasswordHash()).isEqualTo("!");
+        assertThat(credentials.isEnabled()).isFalse();
+        assertThat(userRepository.findLegacyLocalAccountIds()).containsExactly(LEGACY_ID);
+    }
+
+    @Test
+    void reportsExistingRoles() {
+        assertThat(userRepository.existsByRole(UserRole.ADMIN)).isTrue();
+        assertThat(userRepository.existsByRole(UserRole.USER)).isTrue();
+    }
+
+    @Test
+    void usernamesAreUniqueCaseInsensitively() {
+        assertThatThrownBy(() -> AccountFixture.insert(jdbcTemplate, UUID.randomUUID(), "ALICE",
+                "unique@example.test", "USER", true))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void emailsAreUniqueCaseInsensitively() {
+        assertThatThrownBy(() -> AccountFixture.insert(jdbcTemplate, UUID.randomUUID(), "unique-name",
+                "ALICE@example.test", "USER", true))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 }
