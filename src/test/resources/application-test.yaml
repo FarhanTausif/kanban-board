@@ -19,6 +19,6 @@ spring:
     cache: false
 
 kanban:
-  local-user:
-    # Tests insert the same fixed user through LocalUserFixture; never seed implicitly.
+  admin:
+    # Tests seed accounts explicitly through fixtures; never provision an admin implicitly.
     enabled: false
