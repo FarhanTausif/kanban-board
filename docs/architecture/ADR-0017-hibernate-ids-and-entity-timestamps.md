@@ -70,6 +70,13 @@ immutable `projects.project_prefix`. The ticket key `PREFIX-N` is derived; the U
 foreign key, the route id, and the `Location` value. Entity-owned timestamps are unchanged. [ADR-0021](ADR-0021-read-only-user-references.md)
 also means `users` now has a read-only entity, though the configured id is still supplied by the bootstrap.
 
+## Implementation note (2026-12-18)
+
+`User` is now a Hibernate-generated entity (`@GeneratedValue(strategy = GenerationType.UUID)`) as well; the
+configured local-user id/bootstrap are removed ([ADR-0024](ADR-0024-spring-security-authentication.md)).
+`InitialAdminBootstrap` creates the first admin through `AccountService` with unsaved entities, so Hibernate
+assigns its id and the entity owns timestamps; `AccountFixture` supplies explicit ids only for tests. The
+clock bean remains for application-level non-entity time, while entities continue to own their timestamps.
 
 ## Compliance
 

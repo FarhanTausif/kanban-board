@@ -17,14 +17,20 @@
 | `KANBAN_DB_PASSWORD` | **yes** | — | Application DB password; no default in YAML |
 | `KANBAN_DB_NAME` | no | `kanban_db` | Main database name used by `scripts/dev-db.sh` (the app connects to `kanban_db`) |
 | `KANBAN_TEST_DB_NAME` | no | `kanban_test` | Test database |
-| `KANBAN_LOCAL_USER_ID` | no | `00000000-0000-0000-0000-000000000001` | Owner/reporter id used by the MVP until Spring Security (ADR-0016) |
-| `KANBAN_LOCAL_USER_USERNAME` | no | `local-user` | Username of the seeded local user |
-| `KANBAN_LOCAL_USER_ENABLED` | no | `true` | Set `false` to stop seeding the local user; tests always disable it |
+| `KANBAN_ADMIN_BOOTSTRAP_ENABLED` | no | `true` | Enables initial-admin provisioning at startup |
+| `KANBAN_ADMIN_USERNAME` | **yes** when no `ADMIN` exists | — | Initial admin username (3–30 chars `[A-Za-z0-9._-]`) |
+| `KANBAN_ADMIN_EMAIL` | **yes** when no `ADMIN` exists | — | Initial admin email (valid address, unique case-insensitively) |
+| `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password (≥12 chars, ≤72 UTF-8 bytes; BCrypt-hashed) |
+| `KANBAN_SESSION_TIMEOUT` | no | `30m` | Session timeout (Spring duration syntax) |
+| `KANBAN_SESSION_COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS to mark the session cookie `Secure` |
 | `PGSUPERUSER` / `PGPASSWORD` | only for `dev-db.sh` | — | Admin credentials used to create role/databases (`PGSUPERPASSWORD` also accepted) |
 
 ```bash
 export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='change-me-locally'
+export KANBAN_ADMIN_USERNAME=root
+export KANBAN_ADMIN_EMAIL=root@example.test
+export KANBAN_ADMIN_PASSWORD='change-this-admin-password'
 ```
 
 The `change-me-locally` value is only an example placeholder; replace it with a local password you choose (and
@@ -32,9 +38,10 @@ the same one you pass to `./scripts/dev-db.sh`). Never commit `.env` or real cre
 
 ## Database
 
-The `change-me-locally` line above is only an example; pick any local password and use the same value when you
-run `./scripts/dev-db.sh`. A typical local setup has `kanban_db`, `kanban_test`, and the `kanban_user` role;
-Flyway applies the migrations through `V7` on startup and in tests. To make the setup reproducible on a new machine:
+The current machine has `kanban_db`, `kanban_test`, and the `kanban_user` role; Flyway applies the migrations
+through `V8` on startup and in tests. The `change-me-locally` line above is only an example; pick any local
+password and use the same value when you run `./scripts/dev-db.sh`. To make the setup reproducible on a new
+machine:
 
 ```bash
 ./scripts/dev-db.sh
@@ -56,7 +63,7 @@ sudo -u postgres createdb -O kanban_user kanban_test
 
 Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`.
 
-Current schema history (`V1`–`V7`):
+Current schema history (`V1`–`V8`):
 
 | Migration | Purpose |
 | --- | --- |
@@ -67,6 +74,7 @@ Current schema history (`V1`–`V7`):
 | `V5__add_workflow_states_and_task_state_id.sql` | Creates per-project `workflow_states`, seeds seven defaults, adds `tasks.state_id` FK/index (ADR-0019) |
 | `V6__drop_legacy_task_state.sql` | Drops the legacy global `tasks.state` column and its check constraint (ADR-0019) |
 | `V7__add_ticket_metadata.sql` | Adds `type`, `story_points`, `assignee_id`, `reporter_id`, `tester_id`, backfills reporter from project owner, adds checks/FKs/indexes (ADR-0021) |
+| `V8__add_user_accounts_and_email.sql` | Adds required `users.email` (backfilled with `user-<uuid>@legacy.invalid`), disables legacy `'!'` password rows, and adds case-insensitive unique indexes on username/email (ADR-0024, ADR-0025) |
 
 ## Run
 
@@ -86,7 +94,8 @@ export KANBAN_DB_PASSWORD='choose-a-locally-chosen-password'
 ./gradlew bootRun
 ```
 
-Then check it is up: `curl -i http://localhost:8080/api/v1/projects` (expect `200` and `[]` on a clean DB).
+Then check it is up (unauthenticated `/api/**` requests return `401`; sign in at `/login` or via `curl` below
+to see `200` and `[]` on a clean DB).
 `scripts/dev-db.sh` is idempotent, needs a superuser, and prints the exports to use. With peer/sudo auth
 (e.g. stock Ubuntu) you can run the equivalent SQL as the postgres OS user:
 
@@ -110,7 +119,8 @@ the same `KANBAN_DB_PASSWORD` also repairs a mismatched app credential.
 
 1. Run → Edit Configurations → select the Spring Boot / `bootRun` configuration.
 2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user` and `KANBAN_DB_PASSWORD=<your local password>`.
-3. Apply, then run. Verify with `curl -i http://localhost:8080/api/v1/projects`.
+3. Apply, then run. Open `/login` and sign in, or check `curl -i http://localhost:8080/api/v1/projects` for `401`
+   while signed out.
 4. If it still fails, confirm the app actually received the value (e.g. temporarily check the datasource log)
    and that the role password matches: re-run `./scripts/dev-db.sh` with the same `KANBAN_DB_PASSWORD`.
 
@@ -118,21 +128,32 @@ the same `KANBAN_DB_PASSWORD` also repairs a mismatched app credential.
 from the environment; there is no `KANBAN_DB_HOST`/`KANBAN_DB_PORT`/app-name override. `KANBAN_TEST_DB_NAME`
 is used only by the `test` profile.
 
-UI: <http://localhost:8080/projects> (Thymeleaf; custom `kb-*` CSS, vendored Bootstrap supplies modal behaviour
-only, no CDN).
-- Project board: <http://localhost:8080/projects/{projectId}/board>.
-- API base: <http://localhost:8080/api/v1/projects>.
+- Public UI: <http://localhost:8080/login>.
+- Authenticated UI: <http://localhost:8080/projects> (Thymeleaf; custom `kb-*` CSS, vendored Bootstrap supplies
+  modal behaviour only, no CDN). Self-registration, `/account`, and `/admin/users` belong to follow-up
+  sub-issue #10.
+- Project board: `http://localhost:8080/projects/{projectId}/board`.
+- API base: <http://localhost:8080/api/v1/projects> (requires a session cookie).
 - Board JSON: `http://localhost:8080/api/v1/projects/{projectId}/board`.
-- User directory: <http://localhost:8080/api/v1/users> (read-only `id`/`username`).
+- User directory: `http://localhost:8080/api/v1/users` (read-only `id`/`username`).
 - Config: `src/main/resources/application.yaml`.
-- Hikari connects to `kanban_db`; Flyway applies `V1`–`V7` on startup.
-- `LocalUserBootstrap` seeds the configured local user (`kanban.local-user.id`) before the first project is
-  created, so `projects.owner_id` and `tasks.reporter_id` are always satisfied. The bootstrap is idempotent and
-  disabled in the test profile; there is no seed migration. See ADR-0016.
+- Hikari connects to `kanban_db`; Flyway applies `V1`–`V8` on startup.
+- `InitialAdminBootstrap` provisions the first `ADMIN` from `KANBAN_ADMIN_*` when no `ADMIN` exists. Missing
+  or invalid configuration then fails startup; when an `ADMIN` already exists the runner is a no-op. The test
+  profile disables it and seeds accounts through fixtures (ADR-0025).
 - Architecture: `docs/architecture/README.md`; schema diagram: `docs/architecture/ERD.md`.
 
 Key behavior to know when trying the app:
 
+- Sign in at `/login` with username **or** email; the first `ADMIN` is provisioned at startup from
+  `KANBAN_ADMIN_*`. Passwords are stored only as BCrypt hashes and are never logged or returned.
+  Self-registration and account management are planned follow-up sub-issue #10 work.
+- Every project, board, task, and workflow state is owner-scoped to the signed-in user. Another user's ids
+  return `404`; `ADMIN` does not bypass owner isolation (ADR-0026).
+- Registration (`/register`), self-service `/account`, and admin `/admin/users` are not implemented in
+  sub-issue #9; they arrive with follow-up #10.
+- CSRF protection is on for all mutations. HTML forms carry a hidden `_csrf` token; API clients echo the
+  `XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header. `POST /logout` (not GET) invalidates the session.
 - New projects require a unique uppercase-normalizable prefix (2–10 letters/digits starting with a letter) and
   start with the seven default workflow states unless the request supplies an ordered state list. The prefix is
   immutable and appears in every ticket key (`PREFIX-N`).
@@ -153,12 +174,23 @@ Key behavior to know when trying the app:
   (ADR-0023).
 - Task types are `EPIC`, `STORY`, `TASK`, `BUG`, `ENHANCEMENT`, `SUB_TASK` (default `TASK`); priorities are
   `LOW`, `MEDIUM`, `HIGH`, `URGENT` (default `MEDIUM`). Story points are optional and non-negative.
-- Assignee and tester are optional user ids from the read-only user directory. The reporter is resolved from the
-  configured local user on creation and cannot be changed through request bodies. There is no login or user CRUD.
+- Assignee and tester are optional user ids from the read-only user directory. The reporter is resolved from
+  the signed-in user on creation and cannot be changed through request bodies.
 
 ## Manual smoke test
 
-Both surfaces work now. With the app running:
+With the app running and `KANBAN_ADMIN_*` configured (or an existing `ADMIN` account):
+
+### Authentication and security
+
+1. Open `/projects` while signed out; confirm you are redirected to `/login`.
+2. Sign in at `/login` with the configured admin username; sign out and sign back in using the admin email
+   address (case-insensitive).
+3. Confirm every mutation form includes a hidden `_csrf` token and `POST /logout` (not GET) signs you out.
+4. Submit an invalid login; confirm the `/login?error` message renders without revealing credentials.
+5. With a second account seeded in a test/dev database, create a project/task as one user and confirm the
+   other user's project and board URLs return `404`.
+6. Self-registration, `/account`, and `/admin/users` smoke steps arrive with follow-up sub-issue #10.
 
 ### Pages
 
@@ -185,82 +217,104 @@ Both surfaces work now. With the app running:
 ### API
 
 ```bash
-BASE=http://localhost:8080/api/v1
+BASE=http://localhost:8080
+JAR=/tmp/kanban-cookies.txt
+rm -f "$JAR"
 
-# 1. Empty project list -> 200 []
-curl -i "$BASE/projects"
+# 0. Unauthenticated API call -> 401 application/problem+json
+curl -i "$BASE/api/v1/projects"
 
-# 2. User directory (read-only ids/usernames) -> 200 []
-curl -s "$BASE/users"
+# 1. Sign in with the bootstrap admin (GET /login issues XSRF-TOKEN; POST /login uses it)
+curl -s -c "$JAR" "$BASE/login" >/dev/null
+CSRF=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$JAR")
+curl -s -b "$JAR" -c "$JAR" -X POST "$BASE/login" \
+  -H "X-XSRF-TOKEN: $CSRF" \
+  --data-urlencode 'username=root' \
+  --data-urlencode 'password=change-this-admin-password' >/dev/null
+CSRF=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$JAR")
+API="$BASE/api/v1"
 
-# 3. Create a project -> 201 + Location
-curl -i -X POST "$BASE/projects" \
+# 2. Lists -> 200 (empty on a fresh DB)
+curl -s -b "$JAR" "$API/projects"
+curl -s -b "$JAR" "$API/users"
+
+# 3. Create a project -> 201 + Location (mutations need X-XSRF-TOKEN)
+curl -i -b "$JAR" -X POST "$API/projects" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d '{"projectPrefix":"DEMO","name":"Demo","description":"First board","workflowStates":["Backlog","In Progress","Done"]}'
 
 PROJECT_ID=<id from the response>
 
 # 4. Read the project (workflow state ids) and board -> 200
-curl -s "$BASE/projects/$PROJECT_ID"
-curl -s "$BASE/projects/$PROJECT_ID/board"
+curl -s -b "$JAR" "$API/projects/$PROJECT_ID"
+curl -s -b "$JAR" "$API/projects/$PROJECT_ID/board"
 
 STATE_ID=<the stateId of the target board column from the board response>
 
 # 5. Create a task -> 201 + Location
-curl -i -X POST "$BASE/projects/$PROJECT_ID/tasks" \
+curl -i -b "$JAR" -X POST "$API/projects/$PROJECT_ID/tasks" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d '{"title":"Write the API","priority":"HIGH","type":"STORY","storyPoints":3}'
 
 TASK_ID=<id from the response>
 
 # 6. Read the board and the task list -> 200
-curl -s "$BASE/projects/$PROJECT_ID/board"
-curl -s "$BASE/projects/$PROJECT_ID/tasks"
+curl -s -b "$JAR" "$API/projects/$PROJECT_ID/board"
+curl -s -b "$JAR" "$API/projects/$PROJECT_ID/tasks"
 
 # 7. Move the task -> 200 with the updated task (append-to-end)
-curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID/state" \
+curl -i -b "$JAR" -X PUT "$API/projects/$PROJECT_ID/tasks/$TASK_ID/state" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d "{\"stateId\":\"$STATE_ID\"}"
 
 # 8. Reorder within the current column (zero-based final index) -> 200
-curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID/position" \
+curl -i -b "$JAR" -X PUT "$API/projects/$PROJECT_ID/tasks/$TASK_ID/position" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d '{"position":0}'
 
 # 9. Update title/description/priority/type/story points -> 200
-curl -i -X PUT "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID" \
+curl -i -b "$JAR" -X PUT "$API/projects/$PROJECT_ID/tasks/$TASK_ID" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d '{"title":"Write the REST API","description":"Done","priority":"URGENT","type":"BUG","storyPoints":5}'
 
 # 10. Second project: its board, states, and ticket numbers are independent
-curl -i -X POST "$BASE/projects" \
+curl -i -b "$JAR" -X POST "$API/projects" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d '{"projectPrefix":"SECOND","name":"Second"}'
 
-# 11. Cross-project task id -> 404
-curl -i "$BASE/projects/<other-project-id>/tasks/$TASK_ID"
+# 11. Cross-project task id -> 404; another user's project id -> 404
+curl -i -b "$JAR" "$API/projects/<other-project-id>/tasks/$TASK_ID"
 
 # 12. Duplicate prefix -> 409; invalid body -> 400 application/problem+json
-curl -i -X POST "$BASE/projects" \
+curl -i -b "$JAR" -X POST "$API/projects" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d '{"projectPrefix":"DEMO","name":"Duplicate"}'
-curl -i -X POST "$BASE/projects" \
+curl -i -b "$JAR" -X POST "$API/projects" \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -H 'Content-Type: application/json' \
   -d '{"name":"   "}'
 
 # 13. Delete the task, then the project -> 204, then GET -> 404
-curl -i -X DELETE "$BASE/projects/$PROJECT_ID/tasks/$TASK_ID"
-curl -i -X DELETE "$BASE/projects/$PROJECT_ID"
-curl -i "$BASE/projects/$PROJECT_ID"
+curl -i -b "$JAR" -X DELETE "$API/projects/$PROJECT_ID/tasks/$TASK_ID" -H "X-XSRF-TOKEN: $CSRF"
+curl -i -b "$JAR" -X DELETE "$API/projects/$PROJECT_ID" -H "X-XSRF-TOKEN: $CSRF"
+curl -i -b "$JAR" "$API/projects/$PROJECT_ID"
 ```
 
 The move request (`PUT .../state`) replaces the task's state sub-resource with the target workflow state's
 project-scoped `stateId`; moving to the task's current state is a no-op and cross-column moves append to the
 destination. The position request (`PUT .../position`) takes the zero-based final index after removing the task
 from its current column, normalizes the column to `0..n-1`, rejects indexes outside `0..size-1` with `400`, and
-leaves `updatedAt` unchanged for a same-index request (ADR-0023). Create, move, and reorder lock the project
-row so concurrent position operations serialize per project. Request DTOs never accept `ownerId` or
-`reporterId`.
+leaves `updatedAt` unchanged for a same-index request (ADR-0023). Create, move, and reorder lock the
+owner-scoped project row (`PESSIMISTIC_WRITE`) so concurrent position operations serialize per project.
+Request DTOs never accept `ownerId`, `reporterId`, or project `prefix` on update. API mutations without a
+valid CSRF token return `403`.
 
 ## Test
 
@@ -273,7 +327,8 @@ row so concurrent position operations serialize per project. Request DTOs never 
 
 Test levels and conventions: `.opencode/skills/testing/SKILL.md`.
 Persistence tests use `kanban_test` through `src/test/resources/application-test.yaml`. Testcontainers tests
-are tagged `testcontainers` and excluded from `test`.
+are tagged `testcontainers` and excluded from `test`. The test profile disables initial-admin bootstrap; tests
+seed BCrypt-hashed accounts through `AccountFixture` and use `TestCsrf.csrf()` in full-context MockMvc tests.
 
 ## Build
 
@@ -288,20 +343,21 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 ```
 src/main/java/com/example/kanban
 ├── KanbanBoardApplication
-├── config                       # Clock + CurrentUserProvider wiring, local user bootstrap
-├── controller                   # @Controller pages + @RestController /api/v1 + advices
-├── dto                          # request/response records and page forms
-├── exception                    # six application exceptions
+├── config                       # SecurityConfig, CurrentUserProvider, session revocation, admin bootstrap, Clock
+├── controller                   # @Controller pages/auth + @RestController /api/v1 + scoped advices
+├── dto                          # request/response records, InitialAdminRequest, and page forms
+├── exception                    # application exceptions (missing/conflict/validation)
 ├── model                        # Project, WorkflowState, Task, User; Priority, TaskType, UserRole
-├── repository                   # Project/Task/WorkflowState repositories, read-only UserRepository
-└── service                      # ProjectService, TaskService, UserService, CurrentUserProvider
+├── repository                   # owner/project-scoped repositories, UserRepository with credentials projection
+└── service                      # ProjectService, TaskService, UserService, AccountService (bootstrap), CurrentUserProvider, ...
+
 src/main/resources
 ├── application.yaml
-├── db/migration                 # Flyway V1–V7
+├── db/migration                 # Flyway V1–V8
 ├── static                       # css, js, vendored Bootstrap
-└── templates                    # projects.html, board.html, fragments, error
+└── templates                    # login, projects, board, fragments, error
 src/test/java/com/example/kanban
-src/test/resources              # application-test.yaml (kanban_test)
+src/test/resources               # application-test.yaml (kanban_test)
 ```
 
 Each layer package keeps a `package-info.java`. Production code uses constructor injection only; do not add
@@ -317,31 +373,37 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | `password authentication failed for user "postgres"` in `dev-db.sh` | The superuser uses peer auth, not a password | `sudo -u postgres psql -c "CREATE DATABASE kanban_test OWNER kanban_user;"` |
 | Tests fail connecting to `kanban_test` | Test database missing or `KANBAN_DB_PASSWORD` not exported | `createdb -O kanban_user kanban_test` (or `sudo -u postgres createdb -O kanban_user kanban_test`) and export the password before running tests |
 | `Schema-validation: missing table "tasks"` | Entity added before the migration ran | Check `flyway_schema_history`; apply migrations before mapping the entity |
-| Flyway checksum mismatch | An applied migration was edited | Revert it; add a new `V8__...` file |
+| Flyway checksum mismatch | An applied migration was edited | Revert it; add a new `V9__...` file |
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
-| `users` table exists but nothing can log in | Expected: V2/V7 are read-only directory groundwork | Do not add Spring Security or user CRUD without a superseding ADR (ADR-0014, ADR-0021) |
-| Project insert fails with `owner_id` or task insert with `reporter_id` FK violation | The local user is missing and the bootstrap is disabled | Enable `kanban.local-user.enabled` or insert the configured user; references use `users(id)` (ADR-0015, ADR-0016, ADR-0021) |
-| Local user is not created on startup | `kanban.local-user.enabled: false` or the username is taken by another id | Check the property and `users` rows; the bootstrap uses `ON CONFLICT DO NOTHING` |
+| Startup fails with missing/invalid `KANBAN_ADMIN_*` | No `ADMIN` exists yet and bootstrap values are absent/invalid | Export valid `KANBAN_ADMIN_USERNAME`, `KANBAN_ADMIN_EMAIL`, `KANBAN_ADMIN_PASSWORD` (or sign in with an existing admin) |
+| A newly provisioned admin does not own legacy projects | Legacy local-user projects are transferred to the first admin only when legacy `'!'` password rows exist | Check `users.password_hash = '!'` legacy rows and startup logs |
+| Login fails with valid-looking credentials | Wrong username/email, disabled account, or wrong password | Check the account status and credentials; passwords are case-sensitive |
+| `403` on a page form POST | Missing/invalid `_csrf` hidden input or session cookie | Ensure the form is rendered by Thymeleaf with CSRF support and the session is valid |
+| `403` on an API mutation | CSRF cookie/header missing or mismatched | Send the `XSRF-TOKEN` cookie value in `X-XSRF-TOKEN` along with the session cookie |
+| `401` on `/api/v1/**` | Not signed in | Sign in first and reuse the `JSESSIONID` cookie |
+| `/admin/**` returns `403` / `error/403` | Signed-in account is not an active `ADMIN` | Use the provisioned admin account (admin UI arrives in #10) |
 | `409 Conflict` on project create | Project prefix already used | Choose another 2–10 character prefix (letters/digits, starting with a letter) |
 | `409 Conflict` on project update | Tried to remove a workflow state that still contains tasks | Move or delete those tasks first |
 | `400` on move request | Missing/invalid `stateId` UUID, or state id belongs to another project (404) | Send a `stateId` from the project's board/`ProjectResponse` |
 | `400` on position request | Missing/negative position or index outside the current column (`0..size-1`) | Send the zero-based final index after removing the task from its current column |
 | `404` on position request | Task does not exist in this project or is outside its current column | Use the project-scoped task id; reorder only within the task's current column |
 | `400` on `priority`, `type`, or `state` | Value is not an accepted enum name / legacy field used | Use `LOW/MEDIUM/HIGH/URGENT`, `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK`, or `stateId`; workflow states are row data, not enum names |
+| Project or task endpoint returns `404` for a valid own id | Resource belongs to another user or another project | Expected owner/project isolation; do not bypass |
 | Project delete fails with an FK violation | Tasks or workflow states were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
 | Tasks leak into another project | Unscoped task/state query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
-| Ticket numbers collide under concurrent creates | Project row not locked for allocation | Create task uses `ProjectRepository.findByIdForUpdate`; unique `(project_id, ticket_number)` is the safety net |
-| Concurrent moves share a position or reorders overwrite each other | Move/reorder did not lock the project row | Use `findByIdForUpdate` in `moveTask` and `reorderTask`, as in `createTask` |
+| Ticket numbers collide under concurrent creates | Project row not locked for allocation | Create task uses owner-scoped `ProjectRepository.findByIdAndOwnerIdForUpdate`; unique `(project_id, ticket_number)` is the safety net |
+| Concurrent moves share a position or reorders overwrite each other | Move/reorder did not lock the project row | Use owner-scoped `findByIdAndOwnerIdForUpdate` in `moveTask` and `reorderTask`, as in `createTask` |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
 | Response is HTML or a redirect on `/api/v1` | A page controller is mapped under `/api/v1`, or a view name is returned | Keep `@RestController` classes on `/api/v1`; no `ModelAndView` |
 | API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Scope `@RestControllerAdvice` with `assignableTypes` (including `UserController`) and map every application exception |
-| Browser shows a JSON error for a page | `@RestControllerAdvice` is unscoped and captured a page controller | Scope it with `assignableTypes`; render `error/400`/`error/404` from the page advice |
+| Browser shows a JSON error for a page | `@RestControllerAdvice` is unscoped and captured a page controller | Scope it with `assignableTypes`; render error views from the page advice |
 | `@Autowired` appears in a service | Field/setter injection habit | Use constructor injection with `final` fields; the architecture guard fails otherwise |
 | `TemplateInputException` / template not found | View name and file disagree, or `templates/` is missing | View name is the path under `templates/` without `.html` |
 | Page changes not visible after restart | Thymeleaf cache on | Keep `spring.thymeleaf.cache: false` in dev |
-| `405` on a page form submit | Form method/action does not match the route | Page mutations are `POST`; check the `th:action` and `method` |
+| `405` on a page form submit | Form method/action does not match the route | Page mutations are `POST` (including logout); check the `th:action` and `method` |
 | `th:field` binding error on a record form | Form record is not the `th:object` model attribute | Add the form with `@ModelAttribute` and keep `th:object="${...}"` aligned |
 | Cross-project task URL returns 404 | Expected scoping behavior | Do not "fix"; the task is invisible outside its project |
+| Cross-owner project URL returns 404 | Expected owner isolation behavior | Do not "fix"; the project is invisible outside its owner |
 | `integrationTest` cannot find Docker | Docker/Podman absent | Keep using the local profile; run integration tests in CI |
 | IntelliJ uses wrong JDK | IDE JDK not set | Set project SDK/toolchain to 25 |
 

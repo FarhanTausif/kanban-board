@@ -87,3 +87,15 @@ onward:
   `https://kanban.example/errors/conflict`.
 - ADR-0018 is marked superseded by this record with a note that only the pre-release clause changed.
 - The release checklist (future) verifies that ADR-0018's strict rule is back in force after tagging.
+
+## Implementation note (2026-12-18)
+
+[ADR-0024](ADR-0024-spring-security-authentication.md) and
+[ADR-0026](ADR-0026-strict-owner-isolation.md) change `v1` behavior in place before the first release: every
+`/api/v1/**` route now requires an authenticated session (unauthenticated → `401 application/problem+json`),
+denied/CSRF-invalid requests → `403`, and projects/tasks/boards are owner-scoped (cross-owner ids → `404`).
+Mutating API calls require the `XSRF-TOKEN` cookie echoed as `X-XSRF-TOKEN`. Account management is out of
+scope for `/api/v1` (page-only when delivered in #10); `GET /api/v1/users` is unchanged as the read-only
+`{id, username}` directory.
+The error catalog now includes the security `401`/`403` ProblemDetail responses alongside the existing
+`400`/`404`/`409`/`415` entries.

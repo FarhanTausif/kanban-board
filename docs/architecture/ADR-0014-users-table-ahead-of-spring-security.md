@@ -94,3 +94,15 @@ still no Spring Security wiring, login flow, or user management.
 columns are unchanged, `password_hash` never leaves the persistence layer, and there is still no login, user
 CRUD, or authorization.
 
+## Implementation note (2026-12-18)
+
+[ADR-0024](ADR-0024-spring-security-authentication.md) completes the security groundwork: Spring Security
+form authentication, BCrypt hashing, session management, and CSRF are wired in sub-issue #9, with
+self-service/admin account management following in #10. [ADR-0025](ADR-0025-initial-admin-bootstrap.md) provisions the first `ADMIN` from configurable
+environment variables, and [ADR-0026](ADR-0026-strict-owner-isolation.md) enforces the deferred ownership
+scoping and cross-owner 404 behavior. `V8` adds the required `email` column, back-fills legacy rows with
+non-deliverable `@legacy.invalid` addresses, disables `'!'` marker accounts, and adds case-insensitive unique
+indexes on username and email. In #9 `User` is written only by the initial-admin bootstrap through
+`AccountService` (#10 adds account-management writes); credentials remain excluded from entities' public API
+and all DTOs except the narrow repository credential projection.
+

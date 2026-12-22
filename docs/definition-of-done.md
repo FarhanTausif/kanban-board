@@ -8,13 +8,17 @@ optional, deferred, or "will do later".
 - [ ] Application starts on Java 25 and connects to PostgreSQL.
       Verify: `./gradlew bootRun`, startup logs show Hikari + Flyway.
 - [ ] Flyway creates `users`, `projects` (with `owner_id`, `project_prefix`, `ticket_counter`),
-      `workflow_states`, and `tasks` (with state and ticket metadata/user references), and `ddl-auto: validate`
-      passes with all four entities.
-      Verify: `./gradlew test`; `flyway_schema_history` has V1–V7.
-- [ ] `GET /projects` renders every project with prefix, name, description, task count, and last update.
-      Verify: MockMvc page test with two projects + manual walkthrough.
-- [ ] `GET /api/v1/projects` returns the same list as JSON.
-      Verify: MockMvc JSON test with two projects + manual curl.
+      `workflow_states`, and `tasks` (with state and ticket metadata/user references), applies V1–V8, and
+      `ddl-auto: validate` passes with all four entities.
+      Verify: `./gradlew test`; `flyway_schema_history` has V1–V8.
+- [ ] Every project has exactly one owner (`projects.owner_id`) and at least one workflow state; a user may own
+      zero or many projects, and tasks inherit ownership through their project.
+      Verify: persistence constraints + service tests; no `owner_id` on tasks.
+- [ ] Project creation resolves its owner from `CurrentUserProvider`, never from a request body.
+      Verify: service tests with mocked provider; request DTOs have no owner field.
+- [ ] `GET /projects` renders the signed-in user's projects with prefix, name, description, task count, and
+      last update; `GET /api/v1/projects` returns the same owner-scoped list as JSON.
+      Verify: MockMvc page/API tests with two projects for one owner; another owner's projects are absent.
 - [ ] Projects can be created, read, updated, and deleted on both surfaces.
       Verify: page + API route tests; validation errors return a re-rendered form or `400 ProblemDetail`.
 - [ ] `POST /api/v1/projects` returns `201 Created`, a `Location` header, and `{ "id": ... }`.
@@ -59,6 +63,9 @@ optional, deferred, or "will do later".
       Verify: persistence test with identical positions in both projects; cross-project state service/API tests.
 - [ ] Cross-project task access returns `404` and never mutates the other project's task.
       Verify: page + API + service tests for update/move/delete/get.
+- [ ] Another user's project, board, task, and workflow-state ids return `404` on both surfaces for reads,
+      updates, moves, reorders, and deletes; `ADMIN` does not bypass owner isolation.
+      Verify: `SecurityIntegrationTest` owner-isolation cases + service tests with mocked owners + page/API tests.
 
 ## Tasks
 
@@ -102,12 +109,67 @@ optional, deferred, or "will do later".
       column.
       Verify: page + board JSON tests with mixed state positions and task positions.
 
+## Security and accounts
+
+Sub-issue #9 implements the security foundation and strict owner isolation. Self-registration, self-service
+`/account`, and page-only admin `/admin/users` are follow-up sub-issue #10 work; items marked **#10** below
+are tracked there and are not part of this change set.
+
+- [ ] Spring Security session authentication is active for all pages and `/api/**`; public requests are limited
+      to `/login` and static assets. Unauthenticated page requests redirect to `/login`;
+      unauthenticated `/api/**` requests return `401` `application/problem+json` (`ProblemDetail`); non-admin
+      `/admin/**` returns `403`; denied/CSRF-invalid API requests return `403` `ProblemDetail`.
+      Verify: `SecurityIntegrationTest` + page/API security tests.
+- [ ] Login accepts username **or** email case-insensitively (`GET/POST /login`) with form login; `POST /logout`
+      invalidates the session, clears authentication, deletes `JSESSIONID`/`XSRF-TOKEN`, and redirects to
+      `/login?logout`; GET logout is not accepted. Session fixation protection (`changeSessionId`) and session
+      timeout/cookie configuration are in place.
+      Verify: `SecurityIntegrationTest` login by both identifiers, logout invalidation, and session tests.
+- [ ] Passwords are stored only as BCrypt hashes; `User` has no password-hash accessor; `UserRepository` exposes
+      `UserCredentials` only to authentication code; plaintext passwords are never stored, logged, or returned;
+      `password_hash` never appears in DTOs, page models, templates, JSON, or errors.
+      Verify: `UserTest`, repository tests, architecture guard, template/DTO review, `SecurityIntegrationTest`.
+- [ ] Registration (`GET/POST /register`) validates username (3–30 `[A-Za-z0-9._-]+`), email (trimmed
+      lower-case, valid, ≤254, case-insensitively unique), password (≥12 chars, ≤72 UTF-8 bytes) and
+      confirmation; duplicate username/email is rejected; new accounts are enabled `USER` users. **#10**
+      Verify: `AccountServiceTest`, `AuthPageControllerTest`, validation and duplicate tests.
+- [ ] Self-service `/account` supports own email update (normalized lower-case, case-insensitively unique) and
+      password change (current password verified, new password validated and BCrypt-encoded, all sessions
+      revoked, redirect `?passwordChanged`). **#10**
+      Verify: `AccountServiceTest`, `AccountPageControllerTest`, `SecurityIntegrationTest`.
+- [ ] Admin `/admin/users` is page-only: lists accounts, enables/disables, and changes role between `USER` and
+      `ADMIN`. Admins cannot disable/change their own account or disable/demote the last active `ADMIN`; there
+      is no hard delete and no admin-set password. Status/role changes revoke all target sessions. **#10**
+      Verify: `AccountServiceTest`, `AdminPageControllerTest`, `SecurityIntegrationTest` guardrail cases.
+- [ ] No REST account/admin endpoints exist in `v1`; `GET /api/v1/users` remains the read-only directory
+      exposing only `{id, username}` ordered by username.
+      Verify: controller/route review + `UserControllerTest`.
+- [ ] CSRF protection is always on. Every HTML mutation form (including login, logout, and project/task forms)
+      carries hidden `_csrf`; mutating `/api/**` requests must echo the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`;
+      missing/invalid tokens return `403` (ProblemDetail for API). Session revocation infrastructure is wired
+      for #10 account changes.
+      Verify: `TestCsrf`-based full-context tests + template review.
+- [ ] The shared navbar stays at the pre-#6 links in #9; signed-in username, Account/Admin links, and a POST
+      logout control arrive with follow-up #10. **#10**
+      Verify: page rendering tests + template review.
+- [ ] Initial-admin bootstrap: `InitialAdminBootstrap` provisions the first enabled `ADMIN` from
+      `KANBAN_ADMIN_USERNAME`/`KANBAN_ADMIN_EMAIL`/`KANBAN_ADMIN_PASSWORD` only when no `ADMIN` exists;
+      missing/invalid values fail startup; an existing `ADMIN` makes it a no-op without validating env values;
+      legacy `'!'` local-user projects are adopted by the first admin; the test profile disables the bootstrap
+      and `AccountFixture` seeds BCrypt-hashed accounts.
+      Verify: `InitialAdminBootstrapTest`, `AccountServiceTest`, `application-test.yaml`, test fixtures.
+
 ## Web UI
 
 - [ ] Page controllers are `@Controller`; they return view names and redirects, never JSON.
       Verify: review; page controllers in `controller` have no `@RestController` and no `@ResponseBody`.
-- [ ] All twelve page routes in `PLAN.md` exist with the documented methods.
+- [ ] All page routes in `PLAN.md` implemented for #9 exist with the documented methods: `/login`, `/logout`,
+      project/board routes, and project/task mutation routes. `/register`, `/account`, and `/admin/users` routes
+      arrive with follow-up #10. **#10**
       Verify: MockMvc view-name and redirect tests per route.
+- [ ] `login.html` (username or email) renders correctly and includes a CSRF token; `error/403.html` renders for
+      denied page access. Registration, account, and admin templates arrive with follow-up #10. **#10**
+      Verify: `AuthPageControllerTest` and security integration tests.
 - [ ] `projects.html` shows cards (prefix, name, count, update, actions) or an explicit empty state; its
       project modals scroll internally with fixed headers/footers, include a prefix field (read-only on edit),
       and include a workflow state builder that can add, reorder, and remove rows while preserving state ids on
@@ -127,16 +189,19 @@ optional, deferred, or "will do later".
       Verify: MockMvc invalid-submit tests asserting modal flags, field errors, and model attrs; template/JS
       review.
 - [ ] Missing project/task/workflow state renders `error/404` with status `404`; malformed input/illegal
-      argument renders `error/400`.
+      argument renders `error/400`; denied page access renders `error/403`; duplicate account handling arrives
+      with follow-up #10. **#10**
       Verify: MockMvc status + view-name tests.
-- [ ] User content is escaped: `th:text` only, no `th:utext`.
-      Verify: grep + a rendering test with `<script>` in a title.
+- [ ] User content is escaped: `th:text` only, no `th:utext`; password hashes never appear in templates or model
+      attributes.
+      Verify: grep + a rendering test with `<script>` in a title; arch guard.
 - [ ] Static assets are served locally; no CDN links. Custom `kb-*` CSS owns the visual system, scrollable
       modals, viewport-pinned board scrolling, and drag-and-drop states; vendored Bootstrap supplies modal
       behaviour only; `app.js` handles modal behavior, the state builder, and drag-and-drop form submission.
       Verify: grep for `http://`/`https://` in `templates/` and `static/`; template/CSS/JS review.
-- [ ] Project deletion is a POST with confirmation, and the dialog states the task count.
-      Verify: template review; no delete link uses `GET`.
+- [ ] Project deletion is a POST with confirmation, and the dialog states the task count; logout is a POST form,
+      never a GET link.
+      Verify: template review; no delete/logout link uses `GET`.
 - [ ] Priority and type are conveyed by text as well as colour, and workflow column names are legible headings.
       Verify: manual walkthrough; markup review.
 - [ ] Drag-and-drop is a progressive enhancement: select + Move changes state and Move up/down reorders within a
@@ -148,14 +213,18 @@ optional, deferred, or "will do later".
 - [ ] Every API controller is a `@RestController` under `/api/v1`, including the read-only `GET /api/v1/users`
       directory; no view names or templates.
       Verify: review + grep for `ModelAndView`, `.html`, `redirect:` in REST controller methods.
+- [ ] `/api/**` requires authentication. Unauthenticated requests return `401` `ProblemDetail`; denied or
+      CSRF-invalid requests return `403` `ProblemDetail`; both are `application/problem+json` written by
+      `ApiAuthenticationEntryPoint`/`ApiAccessDeniedHandler` in `config`.
+      Verify: `SecurityIntegrationTest` + `RestApiIntegrationTest`.
 - [ ] Responses are `application/json`; errors are `application/problem+json`.
       Verify: MockMvc `content().contentTypeCompatibleWith(...)`.
 - [ ] Validation failures return `400` with field errors; malformed JSON, illegal service input (for example
       negative story points, missing assignee/tester user ids, or an out-of-range reorder position), and unknown
       enum values return `400`.
       Verify: MockMvc invalid-body tests + reorder out-of-range test.
-- [ ] Unknown project/task/workflow state, cross-project task access, and cross-project workflow state ids
-      return `404 ProblemDetail`.
+- [ ] Unknown project/task/workflow state, cross-project task access, cross-project workflow state ids, and
+      another owner's ids return `404 ProblemDetail`.
       Verify: MockMvc tests; no stack traces in the body.
 - [ ] Duplicate project prefixes and removing a workflow state that still contains tasks return `409 Conflict`
       `ProblemDetail`.
@@ -165,64 +234,72 @@ optional, deferred, or "will do later".
 - [ ] Enums are serialized by name (`type`, `priority`); workflow states are exposed by `stateId`/`stateName`;
       ticket keys are `prefix-number`; timestamps are ISO-8601 UTC.
       Verify: JSON assertions on `type`, `priority`, `stateId`, `stateName`, `ticketKey`, `updatedAt`.
-- [ ] User directory responses expose only `id` and `username`, ordered by username; credentials/roles/enabled
-      never cross HTTP.
+- [ ] User directory responses expose only `id` and `username`, ordered by username; credentials, email, roles,
+      enabled status, and password hashes never cross `/api/v1`.
       Verify: MockMvc JSON assertions + DTO/arch guard review.
 - [ ] `PUT .../state` uses `{ "stateId": "<uuid>" }`; `PUT .../position` uses `{ "position": <index> }` where
       the index is the zero-based final index after removing the task, same-index requests are no-ops, and
       invalid/out-of-range indexes return `400`. Request DTOs never accept `ownerId`, `reporterId`, or project
-      `prefix` on update.
+      `prefix` on update; no account/admin REST endpoints exist.
       Verify: DTO review + API tests + full-path reorder test.
 - [ ] The REST advice never handles page controllers; a browser never receives `ProblemDetail`.
       Verify: `@RestControllerAdvice(assignableTypes = ...)` + a page 404 rendering test.
 - [ ] Project creation resolves its owner from `CurrentUserProvider`, task creation resolves its reporter from
-      `CurrentUserProvider`, and a fresh database gets the configured local user before the first project is
-      created.
-      Verify: service tests with mocked provider; startup log or `users` row; request DTOs have no owner/reporter
-      field.
-- [ ] No pagination, CORS, authentication, or user CRUD in the MVP; `users` is a read-only directory and
-      owner-scoped queries are deferred.
-      Verify: review; these are documented as out of scope.
+      `CurrentUserProvider`; `SecurityContextHolder` is read only in `config.SecurityCurrentUserProvider`.
+      Verify: service tests with mocked provider; request DTOs have no owner/reporter field; arch guard.
+- [ ] Mutations require CSRF: HTML forms carry `_csrf`; API clients echo `XSRF-TOKEN` in `X-XSRF-TOKEN`.
+      Session revocation infrastructure is wired for follow-up #10 password/status/role changes. **#10**
+      Verify: `TestCsrf`/`SecurityIntegrationTest` CSRF cases and infrastructure tests.
+- [ ] No pagination or CORS in the MVP; these are documented as out of scope.
+      Verify: review.
 
 ## Architecture
 
 - [ ] Model and service tests run without a Spring context.
       Verify: those test classes import no Spring test annotations; plain JUnit/Mockito.
 - [ ] No forbidden framework dependency leaks into `model`, `repository`, `service`, `dto`, or `exception`.
+      `AccountService` uses only Spring Security's `PasswordEncoder` interface; services never read
+      `SecurityContextHolder`.
       Verify: `./scripts/verify-architecture.sh`.
-- [ ] Every task and workflow-state repository method and route is project-scoped; no unscoped lookup exists.
+- [ ] Every task and workflow-state repository method and route is owner/project-scoped; no unscoped lookup
+      exists.
       Verify: review + arch guard + service tests.
-- [ ] Persistence, web, and REST integration tests pass.
+- [ ] Persistence, web, REST, and security integration tests pass.
       Verify: `./gradlew test`; `./gradlew integrationTest` where Docker exists.
 - [ ] Both controller styles call services only; no repository/JPA access in either.
       Verify: review + arch guard.
 - [ ] Page and REST controllers live in `controller`, do not import each other, and each advice is scoped
-      with `assignableTypes` (REST advice includes `UserController`).
+      with `assignableTypes` (page advice scoped to all page controllers; REST advice includes `UserController`).
       Verify: `./scripts/verify-architecture.sh` + review.
-- [ ] All database access goes through `ProjectRepository`, `TaskRepository`, `WorkflowStateRepository`, or the
-      read-only `UserRepository`.
-      Verify: grep for Spring Data usage outside `repository`.
+- [ ] All database access goes through `ProjectRepository`, `TaskRepository`, `WorkflowStateRepository`, or
+      `UserRepository`; only `UserRepository.UserCredentials` reads `password_hash` and it never leaves
+      persistence/auth/password-verification code.
+      Verify: grep for Spring Data usage outside `repository`; arch guard credential checks.
 - [ ] Services map entities to DTOs; controllers never see entities; `model` imports neither Thymeleaf nor
       Jackson.
       Verify: arch guard + review.
-- [ ] The schema has `users` (V2), project ownership (V3), project prefix/counter and ticket numbers (V4),
-      per-project `workflow_states` plus task `state_id` (V5–V6), and ticket metadata/user references (V7). Every
-      project has one owner and at least one workflow state; tasks have no owner column. No Spring Security
-      dependency or login flow exists yet.
-      Verify: `flyway_schema_history` has V1–V7; review `build.gradle` and the migrations.
-- [ ] No `@Autowired` in `src/main`; constructor injection only.
+- [ ] The schema has `users` (V2, V8 email/unique indexes), project ownership (V3), project prefix/counter and
+      ticket numbers (V4), per-project `workflow_states` plus task `state_id` (V5–V6), and ticket
+      metadata/user references (V7). Every project has one owner and at least one workflow state; tasks have no
+      owner column.
+      Verify: `flyway_schema_history` has V1–V8; review `build.gradle` and the migrations.
+- [ ] Spring Security 7 wiring lives in `config` (`SecurityConfig`, `SecurityCurrentUserProvider`,
+      `SecuritySessionRevocation`, `ApiAuthenticationEntryPoint`, `ApiAccessDeniedHandler`,
+      `SecurityProblemResponse`, `CsrfCookieFilter`, `AdminBootstrapProperties`, `InitialAdminBootstrap`);
+      no `@Autowired` in `src/main`; constructor injection only.
       Verify: `./scripts/verify-architecture.sh` + review.
 
 ## Quality and documentation
 
 - [ ] `./gradlew check` is green.
 - [ ] `./scripts/verify-architecture.sh` is green.
-- [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md`.
+- [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md` (ADR-0024–0026 cover
+      Spring Security/accounts, initial-admin bootstrap, and owner isolation; ADR-0016 marked superseded).
 - [ ] `docs/architecture/README.md` matches the actual package map and both route sets.
-- [ ] `docs/architecture/ERD.md` matches the V1–V7 schema and the `model` package.
-- [ ] `docs/api/openapi.yaml` matches the implemented `/api/v1` routes and post-issue-#5 schemas (Phase 5).
-- [ ] `docs/development.md` reproduces a working environment from scratch, including the page walkthrough and
-      curl examples.
+- [ ] `docs/architecture/ERD.md` matches the V1–V8 schema and the `model` package.
+- [ ] `docs/api/openapi.yaml` matches the implemented `/api/v1` routes and post-issue-#6 schemas (Phase 5).
+- [ ] `docs/development.md` reproduces a working environment from scratch, including security/session env vars,
+      the page walkthrough, and curl examples with session + CSRF flow.
 - [ ] `PLAN.md` status reflects reality.
 - [ ] No secrets, `.env`, or local credentials are committed.
 
@@ -238,13 +315,14 @@ optional, deferred, or "will do later".
 | Priority does not order or filter | ADR-0008 |
 | No archive/undo for project deletion | ADR-0009 |
 | Two delivery surfaces; only `/api/v1` is a REST contract | ADR-0011 |
-| Page mutations use POST-redirect-GET; no CSRF because there is no Spring Security | ADR-0011 |
-| `users` table is Spring Security groundwork; no login or user CRUD yet | ADR-0014 |
-| Projects belong to exactly one user; tasks inherit ownership | ADR-0015 |
-| One configured local user supplies the owner and reporter until Spring Security | ADR-0016, ADR-0021 |
+| Page mutations use POST-redirect-GET; HTML forms include hidden `_csrf`; API mutations echo the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN` | ADR-0011, ADR-0024 |
+| Session form login accepts username or email case-insensitively; BCrypt-only password storage; no OAuth2/LDAP/MFA/password reset | ADR-0024 |
+| Account management (follow-up #10) is page-only in `v1`; no REST account/admin endpoints; no hard delete; admins never set passwords | ADR-0024 |
+| Initial admin is provisioned from `KANBAN_ADMIN_*` only when no `ADMIN` exists; invalid/missing values fail startup; legacy local-user projects adopt into it | ADR-0025 |
+| Projects belong to exactly one user; tasks inherit ownership; cross-owner ids return 404; `ADMIN` does not bypass isolation | ADR-0015, ADR-0026 |
 | Workflow states are per-project rows; at least one state; in-use removal returns 409 | ADR-0019 |
 | Ticket prefixes are immutable and unique; numbers are project-local and allocated under a project lock | ADR-0020 |
-| User references are read-only; only `id`/`username` cross HTTP; missing user ids are 400 | ADR-0021 |
+| Only `UserSummaryResponse(id, username)` crosses `/api/v1`; `password_hash` never leaves persistence/auth code | ADR-0021, ADR-0024 |
 | JSON API lives under `/api/v1` and evolves in place before first release; no pagination or CORS yet | ADR-0018, ADR-0022, ADR-0011 |
 | Drag-and-drop is a progressive enhancement over POST forms; cross-column drag appends to the end and reorder is within-column only; position writes lock the project row | ADR-0023 |
 | Board layout is viewport-pinned with inner column scrolling; project modals scroll internally | ADR-0023 |
@@ -255,5 +333,5 @@ optional, deferred, or "will do later".
 ./gradlew check
 ./scripts/verify-architecture.sh
 ./gradlew integrationTest   # Docker only
-./gradlew bootRun           # smoke: pages walkthrough + curl /api/v1/projects -> create -> board -> move
+./gradlew bootRun           # smoke: login, projects walkthrough + session/CSRF curl flow
 ```

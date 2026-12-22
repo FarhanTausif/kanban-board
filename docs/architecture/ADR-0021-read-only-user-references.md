@@ -96,3 +96,15 @@ security-phase work under [ADR-0014](ADR-0014-users-table-ahead-of-spring-securi
 - Service tests cover a missing assignee/tester id (`400`), reporter resolution from `CurrentUserProvider`,
   reporter immutability, and clearing an optional user.
 - REST tests assert `GET /api/v1/users` ordering and shape, and that `password_hash` never appears.
+
+## Implementation note (2026-12-18)
+
+[ADR-0024](ADR-0024-spring-security-authentication.md) amends the read-only clauses for user accounts: the
+table now has a required `email` (`V8`), credentials are unique case-insensitively, and `AccountService`
+handles initial-admin provisioning in #9 and will manage registration, self-service email/password changes,
+and admin enable/disable/role changes in follow-up #10 (with `User` writable through `UserRepository`).
+Ticket references and the `GET /api/v1/users` directory remain as decided here: task DTOs still carry only
+UUID user references, `UserSummaryResponse(id, username)` is the only user shape on public HTTP, password
+hashes are read only through `UserRepository.UserCredentials`, and `CurrentUserProvider` now returns the
+authenticated principal id. Account management is page-only in `v1`; in #9 accounts come from the
+initial-admin bootstrap or test fixtures, and #10 registration owns user self-creation.
