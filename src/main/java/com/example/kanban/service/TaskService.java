@@ -139,8 +139,8 @@ public class TaskService {
      */
     @Transactional
     public TaskResponse moveTask(UUID projectId, UUID taskId, MoveTaskRequest request) {
-        Task task = findTask(projectId, taskId);
         Project project = findProjectForUpdate(projectId);
+        Task task = findTask(projectId, taskId);
         UUID targetStateId = request.stateId();
         if (task.getStateId().equals(targetStateId)) {
             return toResponse(task, project, findState(projectId, task.getStateId()).getName());
@@ -165,8 +165,8 @@ public class TaskService {
      */
     @Transactional
     public TaskResponse reorderTask(UUID projectId, UUID taskId, ReorderTaskRequest request) {
-        Task task = findTask(projectId, taskId);
         Project project = findProjectForUpdate(projectId);
+        Task task = findTask(projectId, taskId);
         WorkflowState state = findState(projectId, task.getStateId());
         List<Task> column = new ArrayList<>(
                 taskRepository.findAllForProjectState(projectId, task.getStateId()));

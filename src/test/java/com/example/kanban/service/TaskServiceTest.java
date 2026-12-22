@@ -530,8 +530,6 @@ class TaskServiceTest {
 
     @Test
     void moveTaskThrowsWhenTheProjectIsMissing() {
-        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
-        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.moveTask(PROJECT_ID, TASK_ID,
@@ -650,19 +648,19 @@ class TaskServiceTest {
 
     @Test
     void reorderTaskThrowsWhenTheTaskIsMissingOrBelongsToAnotherProject() {
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
                 new ReorderTaskRequest(0)))
                 .isInstanceOf(TaskNotFoundException.class);
-        verifyNoInteractions(projectRepository, workflowStateRepository);
+        verify(projectRepository).findByIdForUpdate(PROJECT_ID);
+        verifyNoInteractions(workflowStateRepository);
         verify(taskRepository, never()).saveAll(any());
     }
 
     @Test
     void reorderTaskThrowsWhenTheProjectIsMissing() {
-        Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
-        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
