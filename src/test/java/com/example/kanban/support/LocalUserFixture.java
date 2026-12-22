@@ -22,12 +22,21 @@ public final class LocalUserFixture {
     }
 
     public static void insert(JdbcTemplate jdbcTemplate) {
+        insert(jdbcTemplate, LOCAL_USER_ID, LOCAL_USERNAME, "USER", true);
+    }
+
+    /**
+     * Inserts an arbitrary account for directory tests. The id is supplied explicitly, matching how the
+     * bootstrap creates the local user.
+     */
+    public static void insert(JdbcTemplate jdbcTemplate, UUID id, String username, String role,
+                              boolean enabled) {
         Timestamp timestamp = Timestamp.from(CREATED_AT);
         jdbcTemplate.update("""
                             INSERT INTO users (id, username, password_hash, role, enabled, created_at, updated_at)
-                            VALUES (?, ?, '!', 'USER', TRUE, ?, ?)
+                            VALUES (?, ?, '!', ?, ?, ?, ?)
                             ON CONFLICT DO NOTHING
                             """,
-                LOCAL_USER_ID, LOCAL_USERNAME, timestamp, timestamp);
+                id, username, role, enabled, timestamp, timestamp);
     }
 }

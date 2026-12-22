@@ -1,7 +1,11 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.TaskNotFoundException;
+import com.example.kanban.exception.WorkflowStateInUseException;
+import com.example.kanban.exception.WorkflowStateNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -26,16 +30,32 @@ import java.util.Map;
  *
  * <p>Ordered first so this advice wins over Spring Boot's general {@code ProblemDetailsExceptionHandler} for
  * the exceptions it declares; those that it does not declare still fall through to Boot.
+ *
+ * <p>Only {@link InvalidRequestException} is treated as a client validation failure. A bare
+ * {@code IllegalArgumentException} from the JDK, Spring, or Hibernate is not caught and surfaces as a server
+ * error instead of masquerading as a 400.
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class, BoardController.class})
+@RestControllerAdvice(assignableTypes = {ProjectController.class, TaskController.class, BoardController.class,
+        UserController.class})
 public class RestExceptionHandler {
 
     private static final String ERROR_TYPE_BASE = "https://kanban.example/errors/";
 
-    @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class})
+    @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class,
+            WorkflowStateNotFoundException.class})
     public ProblemDetail handleNotFound(RuntimeException exception, HttpServletRequest request) {
         return problem(HttpStatus.NOT_FOUND, "not-found", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler({ProjectPrefixAlreadyUsedException.class, WorkflowStateInUseException.class})
+    public ProblemDetail handleConflict(RuntimeException exception, HttpServletRequest request) {
+        return problem(HttpStatus.CONFLICT, "conflict", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(InvalidRequestException.class)
+    public ProblemDetail handleInvalidInput(InvalidRequestException exception, HttpServletRequest request) {
+        return problem(HttpStatus.BAD_REQUEST, "validation", exception.getMessage(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

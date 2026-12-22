@@ -94,7 +94,7 @@ report "controller imports repository directly" \
     "$CONTROLLER"
 
 report "controller imports JPA entities/persistence" \
-    "^[[:space:]]*import[[:space:]]+(jakarta\\.persistence|${BASE_PKG}\\.model\\.(Project|Task))" \
+    "^[[:space:]]*import[[:space:]]+(jakarta\\.persistence|${BASE_PKG}\\.model\\.(Project|Task|User)\\b)" \
     "$CONTROLLER"
 
 report "controller imports Spring Data" \
@@ -183,6 +183,18 @@ if [[ -d "$RESOURCES" ]]; then
         fail=1
     fi
 fi
+
+# 15. Credentials never leave model/repository.
+for dir in "$CONTROLLER" "$DTO"; do
+    [[ -d "$dir" ]] || continue
+    hits="$(grep -RInE 'passwordHash|password_hash' "$dir" --include='*.java' || true)"
+    if [[ -n "$hits" ]]; then
+        echo "FAIL: password hash referenced in controller/dto (credentials stay in model/repository)"
+        printf '%s\n' "$hits" | sed 's/^/  /'
+        echo
+        fail=1
+    fi
+done
 
 if [[ $fail -ne 0 ]]; then
     echo "Architecture check failed."

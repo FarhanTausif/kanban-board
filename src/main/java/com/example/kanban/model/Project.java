@@ -11,12 +11,15 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * A project owns exactly one implicit board: the projection of its tasks grouped by {@link WorkflowState}.
- * The owner is resolved by the service layer and never by a request DTO (ADR-0015, ADR-0016).
+ * A project owns exactly one implicit board: the projection of its tasks grouped by its {@link WorkflowState} columns.
+ * The owner is resolved by the service layer and never by a request DTO (ADR-0015, ADR-0016). The immutable
+ * prefix and the monotonic ticket counter produce human-readable ticket keys (ADR-0020).
  */
 @Entity
 @Table(name = "projects")
 public class Project {
+
+    public static final int MAX_NAME_LENGTH = 120;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
@@ -26,7 +29,13 @@ public class Project {
     @Column(name = "owner_id", nullable = false, updatable = false, columnDefinition = "uuid")
     private UUID ownerId;
 
-    @Column(name = "name", nullable = false, length = 120)
+    @Column(name = "project_prefix", nullable = false, updatable = false, length = 10)
+    private String projectPrefix;
+
+    @Column(name = "ticket_counter", nullable = false)
+    private long ticketCounter;
+
+    @Column(name = "name", nullable = false, length = MAX_NAME_LENGTH)
     private String name;
 
     @Column(name = "description", columnDefinition = "text")
@@ -41,8 +50,9 @@ public class Project {
     protected Project() {
     }
 
-    public Project(UUID ownerId, String name, String description) {
+    public Project(UUID ownerId, String projectPrefix, String name, String description) {
         this.ownerId = ownerId;
+        this.projectPrefix = projectPrefix;
         this.name = name;
         this.description = description;
         this.createdAt = Instant.now();
@@ -55,6 +65,23 @@ public class Project {
 
     public UUID getOwnerId() {
         return ownerId;
+    }
+
+    public String getProjectPrefix() {
+        return projectPrefix;
+    }
+
+    /**
+     * Allocates the next ticket number for this project. The caller must hold the pessimistic project lock and
+     * run inside a transaction, so two concurrent creates cannot read the same counter (ADR-0020).
+     */
+    public long nextTicketNumber() {
+        ticketCounter++;
+        return ticketCounter;
+    }
+
+    public long getTicketCounter() {
+        return ticketCounter;
     }
 
     public String getName() {

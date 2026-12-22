@@ -86,3 +86,11 @@ Deliberately **not** part of this decision:
 The ownership deferral in this ADR is superseded by [ADR-0015](ADR-0015-project-ownership.md):
 `projects.owner_id` is now `NOT NULL` and references `users(id)`. The rest of this record stands — there is
 still no Spring Security wiring, login flow, or user management.
+
+## Implementation note (2026-12-15)
+
+[ADR-0021](ADR-0021-read-only-user-references.md) maps the existing table with a read-only `model.User` entity,
+`UserRepository`, and `UserService`, so tasks can reference users as reporter, assignee, and tester. The table
+columns are unchanged, `password_hash` never leaves the persistence layer, and there is still no login, user
+CRUD, or authorization.
+

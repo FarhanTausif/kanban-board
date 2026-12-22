@@ -1,8 +1,14 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.ProjectEditForm;
 import com.example.kanban.dto.ProjectForm;
 import com.example.kanban.dto.ProjectRequest;
+import com.example.kanban.dto.ProjectResponse;
+import com.example.kanban.dto.WorkflowStateRequest;
+import com.example.kanban.exception.InvalidRequestException;
+import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.service.ProjectService;
+import com.example.kanban.service.WorkflowStateDefaults;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -11,12 +17,16 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
  * Thymeleaf pages for projects. Mutations use POST-redirect-GET because HTML forms cannot send PUT or DELETE;
- * every method makes one service call and the page model carries DTOs only.
+ * every method makes one service call and the page model carries DTOs only. The edit modal is loaded from
+ * {@code GET /projects?edit={id}} so its workflow state rows are rendered from the project's current states.
  */
 @Controller
 public class ProjectPageController {
@@ -24,6 +34,7 @@ public class ProjectPageController {
     static final String CREATE_FORM = "createProjectForm";
     static final String EDIT_FORM = "editProjectForm";
     static final String OPEN_MODAL = "openProjectModal";
+    static final String EDITING_PROJECT_ID = "editingProjectId";
 
     private final ProjectService projectService;
 
@@ -37,7 +48,15 @@ public class ProjectPageController {
     }
 
     @GetMapping("/projects")
-    public String projects(Model model) {
+    public String projects(@RequestParam(required = false) UUID edit, Model model) {
+        if (edit != null) {
+            ProjectResponse project = projectService.getProject(edit);
+            if (!model.containsAttribute(EDIT_FORM)) {
+                model.addAttribute(EDIT_FORM, ProjectEditForm.from(project));
+            }
+            model.addAttribute(EDITING_PROJECT_ID, edit);
+            model.addAttribute(OPEN_MODAL, "edit");
+        }
         return renderProjects(model);
     }
 
@@ -48,20 +67,43 @@ public class ProjectPageController {
             model.addAttribute(OPEN_MODAL, "create");
             return renderProjects(model);
         }
-        projectService.createProject(new ProjectRequest(form.name(), form.description()));
+        try {
+            projectService.createProject(new ProjectRequest(form.name(), form.description(),
+                    form.projectPrefix(), newStateRequests(form.workflowStateNames())));
+        } catch (ProjectPrefixAlreadyUsedException exception) {
+            binding.rejectValue("projectPrefix", "duplicate",
+                    "This prefix is already used by another project.");
+            model.addAttribute(OPEN_MODAL, "create");
+            return renderProjects(model);
+        } catch (InvalidRequestException exception) {
+            binding.rejectValue(ProjectEditRequests.formField(exception, "workflowStateNames"),
+                    "invalid", exception.getMessage());
+            model.addAttribute(OPEN_MODAL, "create");
+            return renderProjects(model);
+        }
         return "redirect:/projects";
     }
 
     @PostMapping("/projects/{projectId}")
     public String updateProject(@PathVariable UUID projectId,
-                                @Valid @ModelAttribute(EDIT_FORM) ProjectForm form,
+                                @Valid @ModelAttribute(EDIT_FORM) ProjectEditForm form,
                                 BindingResult binding, Model model) {
         if (binding.hasErrors()) {
-            model.addAttribute("editingProjectId", projectId);
+            model.addAttribute(EDITING_PROJECT_ID, projectId);
             model.addAttribute(OPEN_MODAL, "edit");
             return renderProjects(model);
         }
-        projectService.updateProject(projectId, new ProjectRequest(form.name(), form.description()));
+        Optional<ProjectRequest> request = ProjectEditRequests.toProjectRequest(binding, form);
+        if (request.isEmpty()) {
+            model.addAttribute(EDITING_PROJECT_ID, projectId);
+            model.addAttribute(OPEN_MODAL, "edit");
+            return renderProjects(model);
+        }
+        if (!ProjectEditRequests.updateProject(projectService, projectId, request.get(), binding)) {
+            model.addAttribute(EDITING_PROJECT_ID, projectId);
+            model.addAttribute(OPEN_MODAL, "edit");
+            return renderProjects(model);
+        }
         return "redirect:/projects";
     }
 
@@ -74,11 +116,21 @@ public class ProjectPageController {
     private String renderProjects(Model model) {
         model.addAttribute("projects", projectService.listProjects());
         if (!model.containsAttribute(CREATE_FORM)) {
-            model.addAttribute(CREATE_FORM, new ProjectForm("", ""));
+            model.addAttribute(CREATE_FORM,
+                    new ProjectForm("", "", "", WorkflowStateDefaults.NAMES));
         }
         if (!model.containsAttribute(EDIT_FORM)) {
-            model.addAttribute(EDIT_FORM, new ProjectForm("", ""));
+            model.addAttribute(EDIT_FORM, new ProjectEditForm("", "", "", List.of()));
         }
+        Object editingId = model.getAttribute(EDITING_PROJECT_ID);
+        model.addAttribute("editProjectAction",
+                editingId == null ? "/projects" : "/projects/" + editingId);
         return "projects";
+    }
+
+    private static List<WorkflowStateRequest> newStateRequests(List<String> stateNames) {
+        return stateNames.stream()
+                .map(name -> new WorkflowStateRequest(null, name))
+                .toList();
     }
 }
