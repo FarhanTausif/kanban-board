@@ -1,6 +1,7 @@
 package com.example.kanban.controller;
 
 import com.example.kanban.dto.UserSummaryResponse;
+import com.example.kanban.service.AccountService;
 import com.example.kanban.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +32,9 @@ class UserControllerTest {
 
     @MockitoBean
     private UserService userService;
+
+    @MockitoBean
+    private AccountService accountService;
 
     @Test
     void listUsersReturnsIdAndUsernameOnly() throws Exception {

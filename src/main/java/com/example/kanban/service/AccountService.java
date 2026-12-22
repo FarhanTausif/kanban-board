@@ -110,11 +110,12 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException(userId));
         String currentPassword = request.currentPassword() == null ? "" : request.currentPassword();
         if (!passwordEncoder.matches(currentPassword, credentials.getPasswordHash())) {
-            throw new IllegalArgumentException("Current password is incorrect.");
+            throw new InvalidRequestException("currentPassword", "Current password is incorrect.");
         }
         String newPassword = validatePassword(request.newPassword());
         if (passwordEncoder.matches(newPassword, credentials.getPasswordHash())) {
-            throw new IllegalArgumentException("New password must be different from the current password.");
+            throw new InvalidRequestException(
+                    "newPassword", "New password must be different from the current password.");
         }
         User user = findUser(userId);
         user.changePasswordHash(passwordEncoder.encode(newPassword));
@@ -159,7 +160,7 @@ public class AccountService {
             throw new ForbiddenOperationException("You cannot change your own role.");
         }
         if (role == null) {
-            throw new IllegalArgumentException("role is required");
+            throw new InvalidRequestException("role", "role is required");
         }
         if (target.getRole() == UserRole.ADMIN && target.isEnabled() && role == UserRole.USER
                 && userRepository.countByRoleAndEnabledTrue(UserRole.ADMIN) <= 1) {
