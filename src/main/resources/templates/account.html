@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: head('Account · Kanban')}"></head>
+<body>
+
+<nav th:replace="~{fragments/header :: navbar}"></nav>
+
+<main class="container py-4 kb-page">
+    <div class="kb-page-header">
+        <div>
+            <h1 class="kb-page-title">Account</h1>
+            <p class="kb-page-subtitle mb-0">Manage your profile email and password.</p>
+        </div>
+        <a class="kb-btn kb-btn-secondary" th:href="@{/projects}">Back to projects</a>
+    </div>
+
+    <div class="kb-alert kb-alert-success" role="status" th:if="${param.updated != null}">
+        Your email was updated.
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <section class="kb-card h-100">
+                <div class="kb-card-body">
+                    <h2 class="kb-section-title">Profile</h2>
+                    <dl class="kb-account-details mb-0">
+                        <div>
+                            <dt>Username</dt>
+                            <dd th:text="${account.username()}">user</dd>
+                        </div>
+                        <div>
+                            <dt>Email</dt>
+                            <dd th:text="${account.email()}">user@example.com</dd>
+                        </div>
+                        <div>
+                            <dt>Role</dt>
+                            <dd th:text="${account.role()}">USER</dd>
+                        </div>
+                        <div>
+                            <dt>Status</dt>
+                            <dd th:text="${account.enabled()} ? 'Active' : 'Disabled'">Active</dd>
+                        </div>
+                        <div>
+                            <dt>Member since</dt>
+                            <dd><time th:attr="datetime=${account.createdAt()}"
+                                      th:text="${#temporals.format(account.createdAt(), 'yyyy-MM-dd')}">2026-01-01</time></dd>
+                        </div>
+                    </dl>
+                </div>
+            </section>
+        </div>
+
+        <div class="col-lg-7">
+            <section class="kb-card mb-4">
+                <div class="kb-card-body">
+                    <h2 class="kb-section-title">Change email</h2>
+                    <form method="post" th:action="@{/account/email}" th:object="${emailForm}" novalidate>
+                        <div class="mb-3">
+                            <label class="kb-label" for="account-email">Email</label>
+                            <input type="email" class="kb-input" id="account-email" autocomplete="email"
+                                   maxlength="254" th:field="*{email}"
+                                   th:classappend="${#fields.hasErrors('email')} ? 'is-invalid'">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('email')}"
+                                 th:errors="*{email}">Enter a valid email address.</div>
+                        </div>
+                        <button type="submit" class="kb-btn kb-btn-primary">Save email</button>
+                    </form>
+                </div>
+            </section>
+
+            <section class="kb-card">
+                <div class="kb-card-body">
+                    <h2 class="kb-section-title">Change password</h2>
+                    <p class="kb-page-subtitle mb-3">Changing your password signs out your active sessions.</p>
+                    <form method="post" th:action="@{/account/password}" th:object="${changePasswordForm}"
+                          novalidate>
+                        <div class="kb-alert kb-alert-error" role="alert" th:if="${#fields.hasGlobalErrors()}">
+                            <div th:each="error : ${#fields.globalErrors()}" th:text="${error}">
+                                Could not change password.
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="kb-label" for="account-current-password">Current password</label>
+                            <input type="password" class="kb-input" id="account-current-password"
+                                   autocomplete="current-password" th:field="*{currentPassword}"
+                                   th:classappend="${#fields.hasErrors('currentPassword')} ? 'is-invalid'">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('currentPassword')}"
+                                 th:errors="*{currentPassword}">Current password is required.</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="kb-label" for="account-new-password">New password</label>
+                            <input type="password" class="kb-input" id="account-new-password"
+                                   autocomplete="new-password" minlength="12" maxlength="72"
+                                   th:field="*{newPassword}"
+                                   th:classappend="${#fields.hasErrors('newPassword')} ? 'is-invalid'">
+                            <div class="kb-form-hint">At least 12 characters and at most 72 bytes.</div>
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('newPassword')}"
+                                 th:errors="*{newPassword}">Enter a new password.</div>
+                        </div>
+                        <div class="mb-4">
+                            <label class="kb-label" for="account-confirm-password">Confirm new password</label>
+                            <input type="password" class="kb-input" id="account-confirm-password"
+                                   autocomplete="new-password" maxlength="72" th:field="*{confirmPassword}"
+                                   th:classappend="${#fields.hasErrors('confirmPassword')} ? 'is-invalid'">
+                            <div class="invalid-feedback" th:if="${#fields.hasErrors('confirmPassword')}"
+                                 th:errors="*{confirmPassword}">Confirm your new password.</div>
+                        </div>
+                        <button type="submit" class="kb-btn kb-btn-primary">Change password</button>
+                    </form>
+                </div>
+            </section>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{fragments/header :: scripts}"></th:block>
+
+</body>
+</html>
