@@ -2,14 +2,14 @@
 
 A multi-project Kanban board with a server-rendered Thymeleaf UI and a JSON REST API, built as a Spring Boot
 Layered Architecture application. Authentication and sessions are handled by Spring Security with BCrypt
-password hashing, CSRF protection, and an initial-admin bootstrap from environment variables; account
-self-service and admin account management are planned for follow-up sub-issue #10. Every project owns one
-implicit board whose ordered columns are per-project `workflow_states` rows (seven defaults: Backlog, To Do,
-In Progress, Review, Verification, Blocked, Done). Tickets carry human-readable keys (`PREFIX-N`), type,
-optional story points, and references to users as assignee, reporter, and tester. **Projects, boards, tasks,
-and workflow states are strictly owner-scoped**: another user's ids behave as missing (404); `ADMIN` does not
-bypass owner isolation. The core rule: **source dependencies point inward.** Framework, database, security,
-and HTTP are details around a layered service core.
+password hashing, CSRF protection, self-service account pages, admin account management, and an initial-admin
+bootstrap from environment variables. Every project owns one implicit board whose ordered columns are
+per-project `workflow_states` rows (seven defaults: Backlog, To Do, In Progress, Review, Verification,
+Blocked, Done). Tickets carry human-readable keys (`PREFIX-N`), type, optional story points, and references to
+users as assignee, reporter, and tester. **Projects, boards, tasks, and workflow states are strictly
+owner-scoped**: another user's ids behave as missing (404); `ADMIN` manages accounts only. The core rule:
+**source dependencies point inward.** Framework, database, security, and HTTP are details around a layered
+service core.
 
 **Diagrams:** the entity relationship diagram is in [ERD.md](ERD.md). Decisions are in
 [ADR-0012](ADR-0012-layered-architecture.md) (layered architecture),
@@ -40,7 +40,7 @@ pre-release by ADR-0022),
 │           session revocation, initial-admin bootstrap)               │
 │  ┌────────────────────────────────────────────────────────────────┐  │
 │  │ Controller layer                                               │  │
-│  │ @Controller (pages/auth) @RestController (/api/v1)            ││
+│  │ @Controller (pages/auth/account/admin) @RestController (/api/v1)│  │
 │  │  ┌──────────────────────────────────────────────────────────┐  │  │
 │  │  │ Service layer                                            │  │  │
 │  │  │  ProjectService · TaskService · UserService · AccountService│
@@ -67,15 +67,15 @@ pre-release by ADR-0022),
 | Model | `com.example.kanban.model` | What is a project, state, task, or user account, and what is always true? | Entities `Project`, `WorkflowState`, `Task`, `User`; enums `Priority`, `TaskType`, `UserRole` |
 | Repository | `com.example.kanban.repository` | How is state stored and queried? | Owner-scoped `ProjectRepository`, project-scoped `TaskRepository`/`WorkflowStateRepository`, `UserRepository` with narrow credentials projection |
 | Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `UserService`, `AccountService`, `CurrentUserProvider`, `SessionRevocation`, `TextValidation`, `WorkflowStateDefaults` (public `NAMES` shared with the create form), package-private `WorkflowStateReconciler` |
-| DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records, page form records, `InitialAdminRequest`, `UserSummaryResponse`, workflow state records |
-| Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf projects/board/auth pages), `@RestController` (`/api/v1`), scoped exception handlers |
+| DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records, page form records, `AccountResponse`, `UserSummaryResponse`, workflow state records |
+| Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf pages/auth/account/admin), `@RestController` (`/api/v1`), scoped exception handlers, `CurrentUserAdvice` |
 | Config | `com.example.kanban.config` | How is everything assembled? | `SecurityConfig`, `SecurityCurrentUserProvider`, `SecuritySessionRevocation`, `ApiAuthenticationEntryPoint`, `ApiAccessDeniedHandler`, `CsrfCookieFilter`, `AdminBootstrapProperties`, `InitialAdminBootstrap`, `AppConfig` (`Clock`) |
-| Exception | `com.example.kanban.exception` | Which application failures are expected? | Missing/conflict/validation exceptions and `InvalidRequestException` |
+| Exception | `com.example.kanban.exception` | Which application failures are expected? | Missing/conflict/validation exceptions including `AccountNotFoundException`, `DuplicateAccountException`, `ForbiddenOperationException`, `InvalidRequestException` |
 
 Both controller styles call the same service layer and never know the other exists. Services accept request
 DTOs and return response DTOs; entities never leave the service layer. `UserService` is the read-only ticket
-directory; `AccountService` currently owns initial-admin provisioning only. Self-registration, profile changes,
-and admin status/role management are follow-up #10 work; `/api/v1` exposes only the read-only user directory
+directory; `AccountService` owns registration, profile changes, admin status/role management, and initial-admin
+provisioning. Account management is page-only in `v1`; `/api/v1` exposes only the read-only user directory
 (ADR-0024).
 
 ## Dependency matrix
@@ -116,18 +116,22 @@ com.example.kanban
 ├── config           SecurityConfig, SecurityCurrentUserProvider, SecuritySessionRevocation,
 │                    ApiAuthenticationEntryPoint, ApiAccessDeniedHandler, SecurityProblemResponse,
 │                    CsrfCookieFilter, AdminBootstrapProperties, InitialAdminBootstrap, AppConfig (Clock)
-├── controller       ProjectPageController, BoardPageController, AuthPageController,
-│                    ProjectController, TaskController, BoardController, UserController,
-│                    PageExceptionHandler, RestExceptionHandler
+├── controller       ProjectPageController, BoardPageController, AuthPageController, AccountPageController,
+│                    AdminPageController, CurrentUserAdvice, ProjectController, TaskController,
+│                    BoardController, UserController, PageExceptionHandler, RestExceptionHandler
 ├── dto              ProjectRequest, TaskRequest, MoveTaskRequest, ReorderTaskRequest, WorkflowStateRequest,
 │                    ProjectForm, ProjectEditForm, TaskForm, MoveTaskForm, ReorderTaskForm,
 │                    CreateProjectRequest, UpdateProjectRequest, WorkflowStateInput,
-│                    CreateTaskRequest, UpdateTaskRequest, InitialAdminRequest,
+│                    CreateTaskRequest, UpdateTaskRequest, AccountResponse, RegisterRequest, RegisterForm,
+│                    UpdateEmailRequest, EmailForm, ChangePasswordRequest, ChangePasswordForm,
+│                    InitialAdminRequest, AccountStatusForm, AccountRoleForm,
 │                    ProjectResponse, ProjectSummaryResponse, TaskResponse, BoardResponse,
 │                    BoardColumnResponse, WorkflowStateResponse, UserSummaryResponse, CreatedResponse
 ├── exception        ProjectNotFoundException, TaskNotFoundException,
 │                    ProjectPrefixAlreadyUsedException, WorkflowStateNotFoundException,
-│                    WorkflowStateInUseException, InvalidRequestException
+│                    WorkflowStateInUseException, AccountNotFoundException,
+│                    DuplicateAccountException, ForbiddenOperationException,
+│                    InvalidRequestException
 ├── model            Project, WorkflowState, Task, User entities;
 │                    Priority, TaskType, UserRole enums
 ├── repository       ProjectRepository, TaskRepository, WorkflowStateRepository, UserRepository,
@@ -143,8 +147,8 @@ com.example.kanban
 ```
 request
   → Spring Security filter chain
-      • public: /login, /css/**, /js/**, /vendor/**, /favicon.ico, /error (registration /register is reserved for #10)
-      • /admin/** requires ROLE_ADMIN (admin account pages arrive in #10)
+      • public: /login, /register, /css/**, /js/**, /vendor/**, /favicon.ico, /error
+      • /admin/** requires ROLE_ADMIN
       • everything else requires an authenticated session
   → CSRF: csrf.spa() cookie XSRF-TOKEN (readable) + header X-XSRF-TOKEN for API or hidden _csrf in forms;
           CsrfCookieFilter materializes the deferred cookie
@@ -156,7 +160,7 @@ request
              maximumSessions(-1), expiredUrl /login?expired, timeout KANBAN_SESSION_TIMEOUT (default 30m)
 ```
 
-**Login and logout**
+**Login, logout, registration**
 
 ```
 GET /login                          → login template (public); authenticated users redirect to /projects
@@ -166,14 +170,40 @@ POST /login (username or email)     → SecurityConfig formLogin + UserDetailsSe
   ← redirect /projects (success) or /login?error (bad/disabled/unknown credentials)
 POST /logout                        → invalidate session, clear authentication, delete JSESSIONID +
                                       XSRF-TOKEN, redirect /login?logout (GET is not accepted)
+
+GET /register                       → register template (public)
+POST /register                      → AuthPageController (@Valid RegisterForm)
+  → AccountService.register (write @Transactional)
+  → normalize username/email, validate password; duplicate username/email → DuplicateAccountException
+  → BCrypt encode password; save enabled USER
+  ← redirect /login?registered; validation errors re-render register with field errors
 ```
 
-**Planned account management (sub-issue #10, not yet implemented)**
+**Self-service account page**
 
-Self-registration (`GET/POST /register` through `AuthPageController` + `AccountService.register`),
-self-service `/account` (email/password update with current-password verification and session revocation), and
-page-only admin `/admin/users` (list, enable/disable, role change guardrails) are pending sub-issue #10 along
-with their DTOs, templates, navbar profile/logout, and tests.
+```
+GET /account                        → AccountPageController → AccountService.currentAccount()
+  → AccountResponse (id, username, email, role, enabled, createdAt; never password hash)
+POST /account/email                 → AccountService.updateEmail (normalize, case-insensitive unique)
+  ← redirect /account?updated or re-render with email field error
+POST /account/password              → AccountService.changePassword
+  → verify current password against UserRepository.UserCredentials hash
+  → validate new password, encode BCrypt, save
+  → SessionRevocation.revokeAll(userId) expires all registered sessions
+  → invalidate current HttpSession
+  ← redirect /login?passwordChanged; errors re-render with field errors
+```
+
+**Admin account management (page-only, `ROLE_ADMIN`)**
+
+```
+GET /admin/users                    → AccountService.listAccounts() (ADMIN checked in filter chain and service)
+POST /admin/users/{id}/status       → AccountService.changeEnabled(id, enabled)
+POST /admin/users/{id}/role         → AccountService.changeRole(id, role)
+  guardrails: cannot disable/change own role; cannot disable/demote the last active ADMIN;
+              no hard delete; no admin-set passwords; role/status changes revoke all target sessions
+  ← redirect /admin/users; forbidden actions flash adminError; invalid role/status is rejected
+```
 
 **List projects (page and API; owner-scoped)**
 
@@ -316,10 +346,10 @@ GET /projects/{p}/board  or  GET /api/v1/projects/{p}/board
 The board page also loads `ProjectService.getProject(p)` for the in-place edit-workflow modal and
 `UserService.listUsers()` for the assignee/tester pickers, exposing `editProjectForm`, `editProjectAction`,
 `openProjectModal`, `editingProjectId`, `users`, `userNames`, `priorities`, `types`, and task modal state in
-addition to the board and task forms. The shared navbar stays at the pre-#6 links; signed-in profile,
-Account/Admin links, and the POST logout button arrive with sub-issue #10. Drag-and-drop on the page is a
-progressive enhancement submitting the existing move form for cross-column drops and the position form for
-same-column drops; select + Move and Move up/down remain accessible fallbacks (ADR-0023).
+addition to the board and task forms. `CurrentUserAdvice` adds `currentUser` (`AccountResponse`) to page models
+so the shared navbar shows the signed-in username, Account/Admin links, and a POST logout form. Drag-and-drop on
+the page is a progressive enhancement submitting the existing move form for cross-column drops and the
+position form for same-column drops; select + Move and Move up/down remain accessible fallbacks (ADR-0023).
 
 **Delete project (either surface; owner-scoped)**
 
@@ -363,12 +393,12 @@ Service-enforced / schema-backed:
    case-insensitive email (trimmed, lowercased, ≤254), a password of at least 15 characters and at most 72
    UTF-8 bytes that is not listed in `src/main/resources/common-passwords.txt`, a BCrypt-encoded
    `password_hash`, role `USER`/`ADMIN`, and `enabled` status. Plaintext passwords are never stored or logged.
-2. Account creation is limited to the initial-admin bootstrap. Self-registration, self-service email/password
-   changes, and admin status/role management are planned follow-up #10 rules (no hard delete; admins never set
-   passwords).
+2. Registration creates enabled `USER` accounts. Self-service changes can update own email/password (verifying
+   the current password); admins can only change status/role, never passwords, and cannot disable/demote
+   themselves or the last active admin. No account hard delete exists.
 3. Session security: form login accepts username or email case-insensitively; logout invalidates the session;
-   session fixation rotates session id; session-revocation infrastructure is wired for #10 account changes;
-   CSRF tokens guard every mutating request.
+   session fixation rotates session id; disabling/role changes/password changes revoke all sessions; CSRF
+   tokens guard every mutating request.
 4. Project name is non-null, trimmed, non-empty, and at most `Project.MAX_NAME_LENGTH` (120) characters;
    names may repeat. Project descriptions are optional and capped at `Project.MAX_DESCRIPTION_LENGTH` (2000)
    characters.
@@ -426,8 +456,8 @@ Application-enforced:
     value. `UserSummaryResponse(id, username)` is the only user shape crossing HTTP; credentials never appear
     in controllers, DTOs, page models, or JSON.
 24. Credentials: `User` has no getter for `password_hash`; `UserRepository.UserCredentials` is the only
-    credential read path and stays in authentication code; `UserSummaryResponse` never contains a hash.
-    `AccountService` BCrypt-encodes immediately before saving the initial admin.
+    credential read path and stays in persistence/authentication/password-change code; `AccountResponse` and
+    `UserSummaryResponse` never contain hashes. `AccountService` BCrypt-encodes immediately before saving.
 25. Admin bootstrap runs only when no ADMIN exists; missing/invalid variables then fail startup; existing
     ADMIN makes it a no-op without validating variables (ADR-0025).
 26. `AdminBootstrapProperties`/`InitialAdminBootstrap` read `kanban.admin.*`; the test profile disables the
@@ -436,8 +466,9 @@ Application-enforced:
 Controller-enforced:
 
 25. Page auth failures redirect to `/login`; `/api/**` auth/access failures return RFC 9457
-    `application/problem+json` `401`/`403` via security handlers. `/admin/**` requires `ROLE_ADMIN`; non-admin
-    page access renders `error/403` through the security access-denied handler.
+    `application/problem+json` `401`/`403` via security handlers. `/admin/**` requires `ROLE_ADMIN`; the page
+    exception advice maps `ForbiddenOperationException` → `error/403`, `AccountNotFoundException` → `error/404`,
+    `DuplicateAccountException` → `error/409`.
 26. Page mutations use POST-redirect-GET; all forms (including logout) are POST and carry Spring Security's
     hidden `_csrf` token. No business rules in templates. Project create/edit modals scroll internally with
     fixed header/footer; the board is viewport-pinned with its horizontal scrollbar at the bottom of the screen
@@ -450,14 +481,17 @@ Controller-enforced:
     prefixes and project update binds one indexed `states` list of `{ id, name }` rows so each id stays paired
     with its name, mapping invalid state lists and in-use-state removal to field errors via the shared
     `ProjectEditRequests.updateProject` helper used by both page controllers. Board page exceptions for missing
-    workflow states map to 404 and invalid input to 400. Account forms map errors to field/global errors in #10.
+    workflow states map to 404 and invalid input to 400. Registration/email/password forms map
+    validation/duplicate/forbidden errors to field/global errors or scoped error pages as appropriate.
 23. `th:text` only for user content; `th:utext` is forbidden.
 24. Controllers never import JPA entities; they work with DTOs. The board page uses `UserService` for the
-    read-only picker directory and `TaskType`/`Priority` enums for selects.
-25. Errors render `error/400`/`error/403`/`error/404` on page routes, never JSON. `PageExceptionHandler` maps
-    missing resources to 404 and `BindException`/`MethodArgumentTypeMismatchException`/`InvalidRequestException`
-    to 400; the security access-denied handler renders `error/403`. A bare `IllegalArgumentException` is not
-    mapped and surfaces as a server error.
+    read-only picker directory and `TaskType`/`Priority` enums for selects. `CurrentUserAdvice` adds the
+    signed-in profile DTO for the navbar.
+25. Errors render `error/400`/`error/403`/`error/404`/`error/409` on page routes, never JSON.
+    `PageExceptionHandler` maps missing resources to 404, `ForbiddenOperationException` to 403,
+    `DuplicateAccountException` to 409, and `BindException`/`MethodArgumentTypeMismatchException`/
+    `InvalidRequestException` to 400. A bare `IllegalArgumentException` is not mapped and surfaces as a server
+    error.
 26. Both advices are scoped with `assignableTypes`, because page and REST controllers share `controller`, and
     both are ordered first so Boot's general `ProblemDetailsExceptionHandler` cannot take their failures.
     The REST advice covers `ProjectController`, `TaskController`, `BoardController`, and `UserController`.
@@ -486,17 +520,18 @@ REST-enforced:
     `stateId`/`stateName`, not an enum. Timestamps are ISO-8601 UTC `Instant` values. Projects are ordered by
     `LOWER(name), name`; tasks by `position`; users by `LOWER(username), username`; workflow states by
     `position`.
-40. Account management is out of scope for `/api/v1`; `UserSummaryResponse(id, username)` is the only user
-    shape on public JSON. Account pages (registration/profile/admin) arrive in follow-up #10.
+40. Account registration/login/profile/admin management are page-only. `AccountResponse` (used by page models)
+    is not serialized on `/api/v1`; `UserSummaryResponse(id, username)` remains the only user shape on public
+    JSON.
 
 Ownership and user references (schema-enforced, V2/V3/V7/V8):
 
 - Every project has exactly one owner: `projects.owner_id` is `NOT NULL` and references `users(id)`.
   A user may own zero or many projects; deleting a referenced user is blocked by `ON DELETE RESTRICT`.
 - Tasks inherit project ownership through their project and have no `owner_id`.
-- `users` is mapped by `model.User`; `UserRepository` supports the initial-admin bootstrap write, with a narrow
-  `UserCredentials` projection exposing `password_hash` only to authentication code. `password_hash` never
-  appears in DTOs, page models, templates, or JSON.
+- `users` is mapped by `model.User`; `UserRepository` supports account writes for `AccountService` and the
+  initial-admin bootstrap, with a narrow `UserCredentials` projection exposing `password_hash` only to
+  authentication/password-change code. `password_hash` never appears in DTOs, page models, templates, or JSON.
 - Owner and reporter resolution use `service.CurrentUserProvider`, implemented by
   `config.SecurityCurrentUserProvider` from the authenticated `KanbanUserDetails` principal. Request DTOs never
   carry owner or reporter ids.
@@ -522,8 +557,8 @@ Ownership and user references (schema-enforced, V2/V3/V7/V8):
 | Workflow states | Per-project `workflow_states` rows ordered by `position`; tasks reference `stateId`; default seven states; at least one state; in-use removal is 409; names unique per project case-insensitively | 0019 |
 | Task scoping | Project-scoped task and state repository methods; cross-project access is 404 | 0007, 0019 |
 | Owner isolation | Owner-scoped project repository methods; tasks inherit via project; cross-owner ids 404; admin does not bypass | 0015, 0026 |
-| Authentication | Spring Security form login (username or email, case-insensitive), BCrypt, session fixation protection, session registry and revocation support | 0024 |
-| Account management | Planned follow-up #10: self-registration and `/account` email/password; admin `/admin/users` status/role guardrails; page-only in v1; no hard delete | 0024 |
+| Authentication | Spring Security form login (username or email, case-insensitive), BCrypt, session fixation protection, session registry revocation | 0024 |
+| Account management | Self-registration and `/account` email/password; admin `/admin/users` status/role guardrails; page-only in v1; no hard delete | 0024 |
 | Initial admin | `KANBAN_ADMIN_*` startup provisioning only when no ADMIN exists; invalid/missing config fails startup; test profile disables; legacy project adoption | 0025 |
 | CSRF | `csrf.spa()` cookie `XSRF-TOKEN` + header `X-XSRF-TOKEN`; hidden `_csrf` on forms; `CsrfCookieFilter`; 403 on failure | 0024 |
 | Errors | page advice → error views; REST advice → `ProblemDetail`; security handlers → 401/403 `ProblemDetail` for `/api/**`; framework `415` fall-through | 0011, 0012, 0022, 0024 |

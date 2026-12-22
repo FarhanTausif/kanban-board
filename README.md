@@ -1,21 +1,21 @@
 # Kanban Board
 
-A multi-project Kanban board built as a layered Spring Boot application with a Spring Security session
-authentication foundation. Every project owns exactly one implicit board with its own ordered workflow columns
+A multi-project Kanban board built as a layered Spring Boot application with Spring Security authentication
+and account management. Every project owns exactly one implicit board with its own ordered workflow columns
 (seven defaults: **Backlog**, **To Do**, **In Progress**, **Review**, **Verification**, **Blocked**, **Done**)
-and tasks that move between columns through an explicit state change. Account self-service and admin
-account-management pages are planned for the follow-up sub-issue.
+and tasks that move between columns through an explicit state change.
 
 Tickets carry human-readable keys (`PREFIX-N`), type, priority, optional story points, and user references for
 assignee, reporter, and tester.
 
 - **JSON REST API** at `/api/v1` (projects, tasks, boards, and the read-only user directory) with RFC 9457
   errors, session authentication, and CSRF protection.
-- **Server-rendered UI** with Thymeleaf: login, project pages, a workflow state builder, dynamic boards,
-  ticket metadata modals, and Bootstrap 5.3.9 vendored with no CDN.
+- **Server-rendered UI** with Thymeleaf: login/registration, self-service account page, admin account
+  management, project pages, a workflow state builder, dynamic boards, ticket metadata modals, and Bootstrap
+  5.3.9 vendored with no CDN.
 - PostgreSQL schema managed by Flyway (`V1`–`V8`); Hibernate only validates it.
 - Strict owner isolation: users only see and modify their own projects, boards, tasks, and workflow states;
-  another user's ids return `404`. `ADMIN` does not bypass owner isolation.
+  another user's ids return `404`. `ADMIN` manages accounts only, never other users' boards.
 
 ## Tech stack
 
@@ -96,7 +96,7 @@ export KANBAN_SESSION_COOKIE_SECURE=false  # plain HTTP localhost only
 # 2. Start the application
 ./gradlew bootRun
 
-# 3. Open the UI, sign in with the configured admin
+# 3. Open the UI, sign in with the configured admin or register a user
 #    http://localhost:8080/login
 ```
 
@@ -159,13 +159,13 @@ Tests use `kanban_test` through `src/test/resources/application-test.yaml`, so `
 excluded from `test`; they require Docker.
 
 For agents: follow the quick start above, then verify with `curl -i http://localhost:8080/api/v1/projects`
-(expecting `401` while signed out). Do not hardcode credentials in source/config, do not "fix" an auth
+(expecting `200` and `[]` for a clean DB). Do not hardcode credentials in source/config, do not "fix" an auth
 error by editing `application.yaml` defaults, and do not add a `.env` loader or helper script without
 discussion — the env vars belong in the process that launches the app.
 
 The built jar is `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 
-## Authentication
+## Authentication and accounts
 
 Page routes (Thymeleaf, session-based):
 
@@ -173,13 +173,24 @@ Page routes (Thymeleaf, session-based):
 | --- | --- | --- | --- |
 | `GET` | `/login` | public | Sign-in page (username or email + password) |
 | `POST` | `/login` | public | Spring Security form login; redirects to `/projects` on success, `/login?error` on failure |
+| `GET` | `/register` | public | Registration form (username, email, password, confirm password) |
+| `POST` | `/register` | public | Creates an enabled `USER` account; redirects to `/login?registered` |
 | `POST` | `/logout` | authenticated | Invalidates the session, clears cookies, redirects to `/login?logout` (GET is not accepted) |
+| `GET` | `/account` | authenticated | Signed-in profile and email/password forms |
+| `POST` | `/account/email` | authenticated | Updates own email; duplicate → field error |
+| `POST` | `/account/password` | authenticated | Verifies current password, saves new BCrypt hash, revokes all sessions, redirects to `/login?passwordChanged` |
+| `GET` | `/admin/users` | `ADMIN` | Lists accounts with status/role controls |
+| `POST` | `/admin/users/{id}/status` | `ADMIN` | Enable/disable an account (`enabled`) |
+| `POST` | `/admin/users/{id}/role` | `ADMIN` | Change role (`USER`/`ADMIN`) |
 
-Unauthenticated page requests redirect to `/login`; `/admin/**` requires `ROLE_ADMIN` and renders `error/403`
-for non-admins. Unauthenticated `/api/**` requests return `401 application/problem+json`; denied or
-CSRF-invalid `/api/**` requests return `403 application/problem+json`. All page mutations are `POST` forms
-carrying a hidden `_csrf` token. The initial `ADMIN` is provisioned at startup when no admin exists; account
-self-service and admin account-management pages belong to the follow-up sub-issue.
+Guardrails: admins cannot disable/change their own role, cannot disable/demote the last active admin, cannot
+set another user's password, and accounts are never hard-deleted. Disabling an account, changing its role, or
+changing its password revokes all of its sessions. All page mutations are `POST` forms carrying a hidden
+`_csrf` token.
+
+Unauthenticated page requests redirect to `/login`; `/admin/**` without `ROLE_ADMIN` renders `error/403`.
+Unauthenticated `/api/**` requests return `401 application/problem+json`; denied or CSRF-invalid `/api/**`
+requests return `403 application/problem+json`.
 
 ## REST API
 
@@ -191,8 +202,8 @@ prefixes and in-use state removal return `409 Conflict`. Requests and responses 
 
 Mutating API calls (`POST`/`PUT`/`DELETE`) require the CSRF cookie/header pair: the `XSRF-TOKEN` cookie is
 issued on GET requests and must be echoed in the `X-XSRF-TOKEN` header. `GET` requests do not require a CSRF
-token. The `GET /api/v1/users` directory is read-only and exposes only `{ id, username }`; no REST
-account/admin endpoints exist in `v1`.
+token. The `GET /api/v1/users` directory is read-only and exposes only `{ id, username }`; account management
+is page-only in `v1` (ADR-0024).
 
 | Method | Path |
 | --- | --- |
@@ -241,9 +252,9 @@ curl -s -b "$JAR" "$BASE/api/v1/projects/$PROJECT_ID/board"
 ```
 src/main/java/com/example/kanban
 ├── config          # SecurityConfig, CurrentUserProvider wiring, session revocation, admin bootstrap, Clock
-├── controller      # @Controller pages/auth, @RestController /api/v1, scoped advices
-├── dto             # request/response records, InitialAdminRequest, and page forms
-├── exception       # application exceptions (missing/conflict/invalid input)
+├── controller      # @Controller pages/auth/account/admin, @RestController /api/v1, scoped advices
+├── dto             # request/response records, account DTOs, and page forms
+├── exception       # application exceptions (missing/conflict/invalid/forbidden/duplicate account)
 ├── model           # Project, WorkflowState, Task, User + Priority, TaskType, UserRole
 ├── repository      # owner/project-scoped repositories, account-capable UserRepository
 └── service         # ProjectService, TaskService, UserService, AccountService, CurrentUserProvider, ...
@@ -252,7 +263,7 @@ src/main/resources
 ├── application.yaml
 ├── db/migration    # Flyway V1–V8
 ├── static          # css, js, vendored Bootstrap
-└── templates       # login, projects, board, fragments, error views
+└── templates       # login/register/account/admin, projects, board, fragments, error views
 ```
 
 Dependencies point inward: `controller → service → repository → model`. Controllers never touch repositories or
@@ -282,13 +293,14 @@ is read only in `config.SecurityCurrentUserProvider`.
 | `Connection refused` on 5432 | Start PostgreSQL (`pg_isready`) |
 | Tests fail connecting to `kanban_test` | Create it: `createdb -O kanban_user kanban_test` |
 | Startup fails with `Initial admin configuration is required` or invalid admin values | Export `KANBAN_ADMIN_USERNAME`, `KANBAN_ADMIN_EMAIL`, `KANBAN_ADMIN_PASSWORD` (or sign in with an existing admin) |
-| Login always fails | Use the configured username or email; passwords are case-sensitive and at least 15 characters (common passwords are rejected). Over plain HTTP localhost, also set `KANBAN_SESSION_COOKIE_SECURE=false` (the default is `true`) |
+| Login always fails | Use the configured or registered username or email; passwords are case-sensitive and at least 15 characters (common passwords are rejected). Over plain HTTP localhost, also set `KANBAN_SESSION_COOKIE_SECURE=false` (the default is `true`) |
 | `403` on an API mutation | Send the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header and the session cookie |
 | `401` on `/api/v1/**` | Sign in first; API calls use the session cookie (`JSESSIONID`) |
 | Flyway checksum mismatch | An applied migration was edited; revert it and add a new `V…` file |
 | `415 Unsupported Media Type` | Send `Content-Type: application/json` |
 | `400` on `stateId`, `priority`, or `type` | Use a workflow state UUID from the project and enum names like `HIGH`, `URGENT`, `TASK` |
 | `409 Conflict` on project create/update | Choose another project prefix or remove tasks from a workflow state before deleting it |
+| An admin cannot disable/demote an account | Self-changes and disabling/demoting the last active admin are blocked by design |
 | A user does not see another user's project | Expected owner isolation; cross-owner ids return `404` |
 | IDE Play / run button fails with `password authentication failed for user "kanban_user"` | The launch process lacks the env var (IDE run configs don't inherit `.bashrc`/exported vars) | Set `KANBAN_DB_USERNAME`/`KANBAN_DB_PASSWORD` in the IDE Run Configuration → Environment variables, or run from a terminal where they are exported; re-run `./scripts/dev-db.sh` if the role password differs |
 | `./gradlew test` fails with `password authentication failed` | `KANBAN_DB_PASSWORD` not exported and/or `kanban_test` missing | Export the password and create the test DB (`createdb -O kanban_user kanban_test`); Docker is only needed for `./gradlew integrationTest` |
