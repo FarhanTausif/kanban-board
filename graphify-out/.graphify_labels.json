@@ -1,7 +1,5 @@
 {
   "0": "Task Data Transfer Objects",
-  "1": "Spring Data JPA Repositories",
-  "3": "Project Entity",
   "4": "Vendor Bootstrap JS Bundle",
   "7": "Board Page Controller Tests",
   "8": "Vendor Bootstrap Touch Events",
@@ -9,8 +7,6 @@
   "10": "Project Listing Layer",
   "13": "Application Configuration",
   "14": "Board Page Controller",
-  "16": "JPA Entity Annotations",
-  "17": "Task Controller Tests",
   "18": "Vendor Bootstrap Tooltip",
   "21": "Vendor Bootstrap Base",
   "22": "Vendor Bootstrap Dropdown",
