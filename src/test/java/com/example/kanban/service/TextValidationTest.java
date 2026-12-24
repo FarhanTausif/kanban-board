@@ -49,6 +49,23 @@ class TextValidationTest {
     }
 
     @Test
+    void acceptsNullAndTextAtTheLimitForOptionalFields() {
+        assertThat(TextValidation.requireOptionalMaxLength(null, "description", 10)).isNull();
+        assertThat(TextValidation.requireOptionalMaxLength("0123456789", "description", 10))
+                .isEqualTo("0123456789");
+    }
+
+    @Test
+    void rejectsOptionalTextLongerThanTheLimit() {
+        assertThatThrownBy(() -> TextValidation.requireOptionalMaxLength(
+                "a".repeat(11), "description", 10))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessage("description must be at most 10 characters")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("description");
+    }
+
+    @Test
     void rejectsAnInvalidPrefixAsARequestValidationFailure() {
         assertThatThrownBy(() -> TextValidation.requireProjectPrefix("1"))
                 .isInstanceOf(InvalidRequestException.class)

@@ -88,7 +88,7 @@ class TaskServiceTest {
     @Test
     void createTaskAppendsToTheFirstWorkflowStateAllocatesATicketAndDefaultsPriorityToMedium() {
         Project project = project();
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog(), inProgress(), review(), done()));
         when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(4);
@@ -122,7 +122,7 @@ class TaskServiceTest {
 
     @Test
     void createTaskStoresTypeStoryPointsAndValidatedUserReferences() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
         when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
@@ -148,7 +148,7 @@ class TaskServiceTest {
         Project project = project();
         UUID triageId = UUID.fromString("88888888-8888-8888-8888-888888888888");
         WorkflowState triage = state(triageId, "Triage", 0);
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(triage, done()));
         when(taskRepository.nextPosition(PROJECT_ID, triageId)).thenReturn(0);
@@ -163,7 +163,7 @@ class TaskServiceTest {
 
     @Test
     void createTaskKeepsTheRequestedPriority() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
         when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
@@ -177,7 +177,7 @@ class TaskServiceTest {
 
     @Test
     void createTaskThrowsWhenTheProjectIsMissing() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null)))
                 .isInstanceOf(ProjectNotFoundException.class);
@@ -188,7 +188,7 @@ class TaskServiceTest {
 
     @Test
     void createTaskThrowsWhenTheProjectHasNoWorkflowStates() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID)).thenReturn(List.of());
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null)))
@@ -200,7 +200,7 @@ class TaskServiceTest {
 
     @Test
     void createTaskRejectsBlankTitle() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
 
@@ -213,7 +213,7 @@ class TaskServiceTest {
 
     @Test
     void createTaskRejectsATooLongTitle() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
 
@@ -227,8 +227,39 @@ class TaskServiceTest {
     }
 
     @Test
+    void createTaskRejectsATooLongDescription() {
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
+                new TaskRequest("Task", "a".repeat(Task.MAX_DESCRIPTION_LENGTH + 1), null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Task.MAX_DESCRIPTION_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("description");
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void createTaskAcceptsADescriptionAtTheLimit() {
+        Project project = project();
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
+        String description = "a".repeat(Task.MAX_DESCRIPTION_LENGTH);
+
+        taskService.createTask(PROJECT_ID, new TaskRequest("Task", description, null));
+
+        ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
+        verify(taskRepository).save(saved.capture());
+        assertThat(saved.getValue().getDescription()).isEqualTo(description);
+    }
+
+    @Test
     void createTaskRejectsNegativeStoryPoints() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
 
@@ -243,7 +274,7 @@ class TaskServiceTest {
 
     @Test
     void createTaskRejectsAMissingAssigneeOrTester() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
         when(userRepository.existsById(ASSIGNEE_ID)).thenReturn(false);
@@ -263,14 +294,13 @@ class TaskServiceTest {
                 .extracting(exception -> ((InvalidRequestException) exception).getField())
                 .isEqualTo("testerId");
         verify(taskRepository, never()).save(any());
-        verify(currentUserProvider, never()).currentUserId();
     }
 
     @Test
     void getTaskUsesTheProjectScopedLookupAndReturnsStateIdNameAndTicketKey() {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 1, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
                 .thenReturn(Optional.of(backlog()));
 
@@ -293,6 +323,7 @@ class TaskServiceTest {
 
     @Test
     void getTaskThrowsWhenTheTaskIsInAnotherProjectOrMissing() {
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.getTask(PROJECT_ID, TASK_ID))
@@ -301,7 +332,7 @@ class TaskServiceTest {
 
     @Test
     void listTasksKeepsRepositoryOrderAndResolvesStateNames() {
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog(), inProgress(), review(), done()));
         when(taskRepository.findAllForProject(PROJECT_ID)).thenReturn(List.of(
@@ -319,7 +350,7 @@ class TaskServiceTest {
     void updateTaskChangesOnlyEditableFieldsAndKeepsTheState() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
 
@@ -352,7 +383,7 @@ class TaskServiceTest {
         task.setAssigneeId(OWNER_ID);
         task.setTesterId(OWNER_ID);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
         when(userRepository.existsById(ASSIGNEE_ID)).thenReturn(true);
@@ -380,7 +411,7 @@ class TaskServiceTest {
         task.setAssigneeId(OWNER_ID);
         task.setTesterId(OWNER_ID);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
 
@@ -399,7 +430,7 @@ class TaskServiceTest {
     void updateTaskRejectsATooLongTitleWithoutMutating() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("a".repeat(Task.MAX_TITLE_LENGTH + 1), null, null)))
@@ -412,10 +443,27 @@ class TaskServiceTest {
     }
 
     @Test
+    void updateTaskRejectsATooLongDescriptionWithoutMutating() {
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
+        task.setDescription("Existing");
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
+
+        assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("Renamed", "a".repeat(Task.MAX_DESCRIPTION_LENGTH + 1), Priority.LOW)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Task.MAX_DESCRIPTION_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("description");
+        assertThat(task.getDescription()).isEqualTo("Existing");
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
     void updateTaskRejectsMissingUsersAndNegativeStoryPointsWithoutMutating() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(userRepository.existsById(ASSIGNEE_ID)).thenReturn(false);
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
@@ -438,6 +486,7 @@ class TaskServiceTest {
     @Test
     void deleteTaskDeletesTheScopedTask() {
         Task task = task(TASK_ID, 1, DONE_STATE_ID, 0, CREATED_AT);
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
 
         taskService.deleteTask(PROJECT_ID, TASK_ID);
@@ -449,7 +498,7 @@ class TaskServiceTest {
     void movingToTheCurrentStateIsANoOp() {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
                 .thenReturn(Optional.of(backlog()));
 
@@ -468,7 +517,7 @@ class TaskServiceTest {
     void movingToAnotherStateAppendsToThatColumn() {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
         when(taskRepository.nextPosition(PROJECT_ID, REVIEW_STATE_ID)).thenReturn(5);
@@ -484,15 +533,15 @@ class TaskServiceTest {
         assertThat(response.position()).isEqualTo(5);
         assertThat(response.updatedAt()).isBetween(before, after);
         verify(taskRepository).save(task);
-        verify(projectRepository).findByIdForUpdate(PROJECT_ID);
-        verify(projectRepository, never()).findById(PROJECT_ID);
+        verify(projectRepository).findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID);
+        verify(projectRepository, never()).findById(any());
     }
 
     @Test
     void movingToAnotherStateReadsTheNextPositionBeforeChangingTheState() {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 5, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, DONE_STATE_ID))
                 .thenReturn(Optional.of(done()));
         when(taskRepository.nextPosition(PROJECT_ID, DONE_STATE_ID)).thenAnswer(invocation -> {
@@ -516,7 +565,7 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
         UUID foreignStateId = UUID.randomUUID();
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, foreignStateId))
                 .thenReturn(Optional.empty());
 
@@ -530,7 +579,7 @@ class TaskServiceTest {
 
     @Test
     void moveTaskThrowsWhenTheProjectIsMissing() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.moveTask(PROJECT_ID, TASK_ID,
                 new MoveTaskRequest(REVIEW_STATE_ID)))
@@ -562,8 +611,8 @@ class TaskServiceTest {
         assertThat(second.getUpdatedAt()).isBetween(before, after);
         assertThat(third.getUpdatedAt()).isBetween(before, after);
         verify(taskRepository).saveAll(List.of(second, third, first));
-        verify(projectRepository).findByIdForUpdate(PROJECT_ID);
-        verify(projectRepository, never()).findById(PROJECT_ID);
+        verify(projectRepository).findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID);
+        verify(projectRepository, never()).findById(any());
     }
 
     @Test
@@ -648,20 +697,20 @@ class TaskServiceTest {
 
     @Test
     void reorderTaskThrowsWhenTheTaskIsMissingOrBelongsToAnotherProject() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
                 new ReorderTaskRequest(0)))
                 .isInstanceOf(TaskNotFoundException.class);
-        verify(projectRepository).findByIdForUpdate(PROJECT_ID);
+        verify(projectRepository).findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID);
         verifyNoInteractions(workflowStateRepository);
         verify(taskRepository, never()).saveAll(any());
     }
 
     @Test
     void reorderTaskThrowsWhenTheProjectIsMissing() {
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.empty());
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.reorderTask(PROJECT_ID, TASK_ID,
                 new ReorderTaskRequest(0)))
@@ -672,7 +721,7 @@ class TaskServiceTest {
 
     @Test
     void getBoardReturnsOrderedColumnsWithTheirTasks() {
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog(), inProgress(), review(), done()));
         Task backlogFirst = task(UUID.randomUUID(), 1, BACKLOG_STATE_ID, 0, CREATED_AT);
@@ -713,10 +762,21 @@ class TaskServiceTest {
 
     @Test
     void getBoardThrowsWhenTheProjectIsMissing() {
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.getBoard(PROJECT_ID))
                 .isInstanceOf(ProjectNotFoundException.class);
+        verifyNoInteractions(taskRepository, workflowStateRepository);
+    }
+
+    @Test
+    void projectOperationsResolveTheProjectThroughTheCurrentOwner() {
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> taskService.getBoard(PROJECT_ID))
+                .isInstanceOf(ProjectNotFoundException.class);
+        verify(projectRepository).findByOwnerIdAndId(REPORTER_ID, PROJECT_ID);
+        verify(projectRepository, never()).findById(any());
         verifyNoInteractions(taskRepository, workflowStateRepository);
     }
 
@@ -728,7 +788,7 @@ class TaskServiceTest {
     private void stubReorder(Task requested, Task... column) {
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, requested.getId()))
                 .thenReturn(Optional.of(requested));
-        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, BACKLOG_STATE_ID))
                 .thenReturn(Optional.of(backlog()));
         when(taskRepository.findAllForProjectState(PROJECT_ID, BACKLOG_STATE_ID))

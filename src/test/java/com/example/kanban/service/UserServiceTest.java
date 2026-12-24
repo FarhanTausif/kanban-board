@@ -53,6 +53,7 @@ class UserServiceTest {
     }
 
     private static User user(UUID id, String username) {
-        return TestEntities.withId(new User(username, "encoded-hash", UserRole.USER, true), id);
+        return TestEntities.withId(new User(username, username + "@example.test", "encoded-hash",
+                UserRole.USER, true), id);
     }
 }

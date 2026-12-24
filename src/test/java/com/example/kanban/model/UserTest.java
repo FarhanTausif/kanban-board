@@ -12,11 +12,12 @@ class UserTest {
     void constructorStoresAccountFieldsAndOwnsTimestamps() {
         Instant before = Instant.now();
 
-        User user = new User("reviewer", "encoded-hash", UserRole.ADMIN, false);
+        User user = new User("reviewer", "reviewer@example.test", "encoded-hash", UserRole.ADMIN, false);
 
         Instant after = Instant.now();
         assertThat(user.getId()).isNull();
         assertThat(user.getUsername()).isEqualTo("reviewer");
+        assertThat(user.getEmail()).isEqualTo("reviewer@example.test");
         assertThat(user.getRole()).isEqualTo(UserRole.ADMIN);
         assertThat(user.isEnabled()).isFalse();
         assertThat(user.getCreatedAt()).isBetween(before, after);

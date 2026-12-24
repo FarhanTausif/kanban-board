@@ -2,7 +2,7 @@ package com.example.kanban.repository;
 
 import com.example.kanban.model.Project;
 import com.example.kanban.model.WorkflowState;
-import com.example.kanban.support.LocalUserFixture;
+import com.example.kanban.support.AccountFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,8 +37,8 @@ class WorkflowStateRepositoryTest {
     }
 
     @BeforeEach
-    void seedLocalUser() {
-        LocalUserFixture.insert(jdbcTemplate);
+    void seedAccount() {
+        AccountFixture.insert(jdbcTemplate);
     }
 
     @Test
@@ -139,7 +139,7 @@ class WorkflowStateRepositoryTest {
     }
 
     private Project project(String name) {
-        return projectRepository.saveAndFlush(new Project(LocalUserFixture.LOCAL_USER_ID, prefixFor(name),
+        return projectRepository.saveAndFlush(new Project(AccountFixture.DEFAULT_USER_ID, prefixFor(name),
                 name, null));
     }
 

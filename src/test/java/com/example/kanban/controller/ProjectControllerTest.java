@@ -15,6 +15,7 @@ import com.example.kanban.service.ProjectService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -42,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(ProjectController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class ProjectControllerTest {
 
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -136,6 +138,33 @@ class ProjectControllerTest {
                         .content("""
                                 {"name": "Demo", "projectPrefix": "KAN", "workflowStates": []}
                                 """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void createProjectRejectsTooLongDescriptionAndTooManyWorkflowStates() throws Exception {
+        String tooManyStates = String.join(",", java.util.Collections.nCopies(21, "\"State\""));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN", "workflowStates": [%s]}
+                                """.formatted(tooManyStates)))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
@@ -260,6 +289,33 @@ class ProjectControllerTest {
                         .content("""
                                 {"name": "Renamed", "workflowStates": []}
                                 """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void updateProjectRejectsTooLongDescriptionAndTooManyWorkflowStates() throws Exception {
+        String tooManyStates = String.join(",", java.util.Collections.nCopies(21, "{\"name\": \"State\"}"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": [%s]}
+                                """.formatted(tooManyStates)))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))

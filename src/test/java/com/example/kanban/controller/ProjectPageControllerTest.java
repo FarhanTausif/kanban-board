@@ -16,6 +16,7 @@ import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.WorkflowStateDefaults;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -45,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
 @WebMvcTest(ProjectPageController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class ProjectPageControllerTest {
 
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -77,7 +79,7 @@ class ProjectPageControllerTest {
                 .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
                 .andExpect(content().string(containsString("href=\"/projects?edit=" + PROJECT_ID + "\"")))
                 .andExpect(content().string(containsString("/vendor/bootstrap/bootstrap.min.css")))
-                .andExpect(content().string(containsString("href=\"/css/app.css?v=2\"")))
+                .andExpect(content().string(containsString("href=\"/css/app.css?v=3\"")))
                 .andExpect(content().string(containsString("src=\"/js/app.js?v=2\"")))
                 .andExpect(content().string(not(containsString("cdn.jsdelivr.net"))));
     }
@@ -211,6 +213,35 @@ class ProjectPageControllerTest {
                 .andExpect(view().name("projects"))
                 .andExpect(model().attributeHasFieldErrors("createProjectForm", "projectPrefix"))
                 .andExpect(model().attribute("openProjectModal", "create"));
+
+        verify(projectService, never()).createProject(any());
+    }
+
+    @Test
+    void createProjectRejectsTooLongDescriptionAndTooManyStates() throws Exception {
+        when(projectService.listProjects()).thenReturn(List.of());
+        String[] tooManyStates = java.util.Collections.nCopies(21, "State").toArray(String[]::new);
+
+        mockMvc.perform(post("/projects")
+                        .param("name", "Demo")
+                        .param("description", "a".repeat(2001))
+                        .param("projectPrefix", "KAN")
+                        .param("workflowStateNames", "Backlog"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects"))
+                .andExpect(model().attributeHasFieldErrors("createProjectForm", "description"))
+                .andExpect(model().attribute("openProjectModal", "create"))
+                .andExpect(content().string(containsString("Description must be at most 2000 characters.")));
+
+        mockMvc.perform(post("/projects")
+                        .param("name", "Demo")
+                        .param("projectPrefix", "KAN")
+                        .param("workflowStateNames", tooManyStates))
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects"))
+                .andExpect(model().attributeHasFieldErrors("createProjectForm", "workflowStateNames"))
+                .andExpect(model().attribute("openProjectModal", "create"))
+                .andExpect(content().string(containsString("Add at most 20 workflow states.")));
 
         verify(projectService, never()).createProject(any());
     }
@@ -386,6 +417,37 @@ class ProjectPageControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects"))
                 .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(model().attribute("editingProjectId", PROJECT_ID));
+
+        verify(projectService, never()).updateProject(any(), any());
+    }
+
+    @Test
+    void updateProjectRejectsTooLongDescriptionAndTooManyStates() throws Exception {
+        when(projectService.listProjects()).thenReturn(List.of());
+
+        mockMvc.perform(post("/projects/{projectId}", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("description", "a".repeat(2001))
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "description"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(model().attribute("editingProjectId", PROJECT_ID));
+
+        var request = post("/projects/{projectId}", PROJECT_ID)
+                .param("name", "Renamed");
+        for (int i = 0; i < 21; i++) {
+            request.param("states[" + i + "].id", "");
+            request.param("states[" + i + "].name", "State " + i);
+        }
+        mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andExpect(view().name("projects"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "states"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(model().attribute("editingProjectId", PROJECT_ID));
 

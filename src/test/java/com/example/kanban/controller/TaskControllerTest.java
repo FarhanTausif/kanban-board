@@ -14,6 +14,7 @@ import com.example.kanban.service.TaskService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -40,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(TaskController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class TaskControllerTest {
 
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -149,6 +151,21 @@ class TaskControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
                 .andExpect(jsonPath("$.errors[0].field").value("storyPoints"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void createTaskRejectsATooLongDescription() throws Exception {
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Task", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
 
         verifyNoInteractions(taskService);
     }
@@ -279,6 +296,21 @@ class TaskControllerTest {
                 .andExpect(jsonPath("$.errors", hasSize(1)))
                 .andExpect(jsonPath("$.errors[0].field").value("priority"))
                 .andExpect(jsonPath("$.errors[0].message").value("must not be null"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void updateTaskRejectsATooLongDescription() throws Exception {
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Task", "priority": "LOW", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
 
         verifyNoInteractions(taskService);
     }

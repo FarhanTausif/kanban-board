@@ -12,12 +12,13 @@ import java.util.List;
  * unique across projects (ADR-0020). An omitted {@code workflowStates} uses the predefined states; when
  * present it must contain at least one non-blank name and becomes the project's ordered columns (ADR-0019).
  */
-public record CreateProjectRequest(@NotBlank @Size(max = 120) String name, String description,
+public record CreateProjectRequest(@NotBlank @Size(max = 120) String name,
+                                   @Size(max = 2000) String description,
                                    @NotBlank @Size(min = 2, max = 10)
                                    @Pattern(regexp = "[A-Za-z][A-Za-z0-9]{1,9}",
                                            message = "must be 2-10 letters or digits and start with a letter")
                                    String projectPrefix,
-                                   @Size(min = 1)
+                                   @Size(min = 1, max = 20)
                                    List<@NotBlank @Size(max = 80) String> workflowStates) {
 
     public ProjectRequest toProjectRequest() {

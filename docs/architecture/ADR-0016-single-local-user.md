@@ -1,6 +1,6 @@
 # ADR-0016: One local user until Spring Security
 
-- **Status:** accepted
+- **Status:** superseded by [ADR-0024](ADR-0024-spring-security-authentication.md)
 - **Date:** 2026-12-03
 - **Deciders:** project author
 
@@ -90,4 +90,15 @@ authenticated account or deleted. Owner-scoped queries and cross-owner 404 behav
 new projects and reports new tickets. Request DTOs still never carry `owner_id` or `reporter_id`. The
 bootstrap, the `'!'` password marker, and the "no `User` entity" clause change only in that a read-only
 `model.User` now maps the table; there is still no login.
+
+## Implementation note (2026-12-18)
+
+Superseded by [ADR-0024](ADR-0024-spring-security-authentication.md). `LocalCurrentUserProvider`,
+`LocalUserProperties`, and `LocalUserBootstrap` are removed; `SecurityCurrentUserProvider` supplies the
+authenticated account id, and `InitialAdminBootstrap` ([ADR-0025](ADR-0025-initial-admin-bootstrap.md))
+provisions the first admin from `KANBAN_ADMIN_*` environment variables only when no admin exists. `V8`
+disables legacy rows carrying the `'!'` marker; the first-admin bootstrap adopts legacy local-account projects
+through `ProjectRepository.reassignOwner`. There is still no production seed migration. Current-user tests
+now seed accounts through `AccountFixture` and use Authenticated principals rather than a configured local
+user id.
 

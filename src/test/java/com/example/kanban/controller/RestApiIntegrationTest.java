@@ -1,6 +1,8 @@
 package com.example.kanban.controller;
 
-import com.example.kanban.support.LocalUserFixture;
+import com.example.kanban.config.KanbanUserDetails;
+import com.example.kanban.model.UserRole;
+import com.example.kanban.support.AccountFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,8 +10,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
@@ -18,6 +22,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
+import static com.example.kanban.support.TestCsrf.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,14 +33,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * One full-path test: real controllers, services, repositories, Flyway schema, and Jackson over the test
- * database. The slice tests cover the HTTP contract in detail; this proves the pieces are wired together.
+ * One full-path test: real controllers, services, repositories, Flyway schema, Spring Security, and Jackson
+ * over the test database. Requests authenticate as a concrete {@link KanbanUserDetails} principal and send a
+ * valid CSRF token, matching the production filter chain.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
 class RestApiIntegrationTest {
+
+    private static final UUID OTHER_USER_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static final String OTHER_USERNAME = "other";
+    private static final String OTHER_EMAIL = "other@example.test";
 
     @Autowired
     private MockMvc mockMvc;
@@ -43,13 +54,15 @@ class RestApiIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
-    void seedLocalUser() {
-        LocalUserFixture.insert(jdbcTemplate);
+    void seedAccounts() {
+        AccountFixture.insert(jdbcTemplate);
+        AccountFixture.insert(jdbcTemplate, OTHER_USER_ID, OTHER_USERNAME, OTHER_EMAIL, "USER", true);
     }
 
     @Test
     void projectAndTaskLifecycleRunsThroughTheRealServiceLayer() throws Exception {
         String projectId = idFrom(mockMvc.perform(post("/api/v1/projects")
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Integration", "description": "Full path", "projectPrefix": "INT"}
@@ -58,12 +71,13 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.id").exists())
                 .andReturn().getResponse().getHeader("Location"));
 
-        mockMvc.perform(get("/api/v1/projects"))
+        mockMvc.perform(get("/api/v1/projects").with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id", hasItem(projectId)))
                 .andExpect(jsonPath("$[?(@.id == '" + projectId + "')].name", hasItem("Integration")));
 
         String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Write the API", "priority": "HIGH"}
@@ -71,7 +85,7 @@ class RestApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Location"));
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId).with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.projectPrefix").value("INT"))
                 .andExpect(jsonPath("$.projectName").value("Integration"))
@@ -82,12 +96,13 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.columns[0].tasks[0].stateName").value("Backlog"))
                 .andExpect(jsonPath("$.columns[0].tasks[0].type").value("TASK"))
                 .andExpect(jsonPath("$.columns[0].tasks[0].reporterId")
-                        .value(LocalUserFixture.LOCAL_USER_ID.toString()))
+                        .value(AccountFixture.DEFAULT_USER_ID.toString()))
                 .andExpect(jsonPath("$.columns[0].tasks[0].priority").value("HIGH"))
                 .andExpect(jsonPath("$.columns[6].stateName").value("Done"));
 
         String doneStateId = stateId(projectId, "Done");
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"stateId": "%s"}
@@ -97,27 +112,83 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.stateName").value("Done"))
                 .andExpect(jsonPath("$.position").value(0));
 
-        mockMvc.perform(delete("/api/v1/projects/{projectId}", projectId))
+        mockMvc.perform(delete("/api/v1/projects/{projectId}", projectId).with(owner()).with(csrf()))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(owner()))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
+
+    @Test
+    void unauthenticatedApiRequestsGetA401ProblemDetail() throws Exception {
+        mockMvc.perform(get("/api/v1/projects"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/unauthorized"))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.instance").value("/api/v1/projects"));
+    }
+
+    @Test
+    void apiMutationsRequireACsrfToken() throws Exception {
+        mockMvc.perform(post("/api/v1/projects")
+                        .with(owner())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "No CSRF", "projectPrefix": "NOCSRF"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/forbidden"))
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void projectsAndTasksAreIsolatedBetweenOwners() throws Exception {
+        String ownerProjectId = createProject("Owner board");
+        String ownerTaskId = createTask(ownerProjectId, "Owner task");
+
+        mockMvc.perform(get("/api/v1/projects").with(other()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", org.hamcrest.Matchers.not(hasItem(ownerProjectId))));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}", ownerProjectId).with(other()))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", ownerProjectId).with(other()))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", ownerProjectId, ownerTaskId)
+                        .with(other()))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", ownerProjectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Hijacked"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}", ownerProjectId).with(other()).with(csrf()))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}", ownerProjectId).with(owner()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Owner board"));
     }
 
     @Test
     void taskFromAnotherProjectIsReportedAsMissing() throws Exception {
         String firstProjectId = createProject("First");
         String secondProjectId = createProject("Second");
-        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", firstProjectId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"title": "Scoped task"}
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getHeader("Location"));
+        String taskId = createTask(firstProjectId, "Scoped task");
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", secondProjectId, taskId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", secondProjectId, taskId)
+                        .with(owner()))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
@@ -125,17 +196,21 @@ class RestApiIntegrationTest {
 
     @Test
     void userDirectoryExposesSeededAccountsWithoutCredentials() throws Exception {
-        mockMvc.perform(get("/api/v1/users"))
+        mockMvc.perform(get("/api/v1/users").with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$[?(@.id == '" + LocalUserFixture.LOCAL_USER_ID + "')].username",
-                        hasItem(LocalUserFixture.LOCAL_USERNAME)))
-                .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+                .andExpect(jsonPath("$[?(@.id == '" + AccountFixture.DEFAULT_USER_ID + "')].username",
+                        hasItem(AccountFixture.DEFAULT_USERNAME)))
+                .andExpect(jsonPath("$[?(@.id == '" + OTHER_USER_ID + "')].username",
+                        hasItem(OTHER_USERNAME)))
+                .andExpect(jsonPath("$[0].passwordHash").doesNotExist())
+                .andExpect(jsonPath("$[0].email").doesNotExist());
     }
 
     @Test
     void projectWorkflowStatesCanBeConfiguredEditedAndProtectedWhileInUse() throws Exception {
         String projectId = idFrom(mockMvc.perform(post("/api/v1/projects")
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Custom", "projectPrefix": "CST",
@@ -144,7 +219,7 @@ class RestApiIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Location"));
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.workflowStates", hasSize(3)))
                 .andExpect(jsonPath("$.workflowStates[0].id").exists())
@@ -160,20 +235,16 @@ class RestApiIntegrationTest {
         String triageId = stateId(projectId, "Triage");
         String doneId = stateId(projectId, "Done");
 
-        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"title": "Triage me"}
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getHeader("Location"));
+        String taskId = createTask(projectId, "Triage me");
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.stateId").value(triageId))
                 .andExpect(jsonPath("$.stateName").value("Triage"));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Custom", "description": "Reordered",
@@ -196,7 +267,7 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.workflowStates[2].name").value("Blocked"))
                 .andExpect(jsonPath("$.workflowStates[2].position").value(2));
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId).with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.columns", hasSize(3)))
                 .andExpect(jsonPath("$.columns[0].stateName").value("Completed"))
@@ -206,6 +277,7 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.columns[2].stateName").value("Blocked"));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Changed",
@@ -219,13 +291,14 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/conflict"))
                 .andExpect(jsonPath("$.status").value(409));
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Custom"))
                 .andExpect(jsonPath("$.workflowStates", hasSize(3)))
                 .andExpect(jsonPath("$.workflowStates[1].name").value("Intake"));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Custom",
@@ -237,6 +310,7 @@ class RestApiIntegrationTest {
 
         String blockedId = stateId(projectId, "Blocked");
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", projectId, taskId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"stateId": "%s"}
@@ -248,33 +322,30 @@ class RestApiIntegrationTest {
 
     @Test
     void ticketMetadataAndUserReferencesRoundTripAcrossCreateAndUpdate() throws Exception {
-        String projectId = idFrom(mockMvc.perform(post("/api/v1/projects")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name": "Metadata", "projectPrefix": "META"}
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn().getResponse().getHeader("Location"));
-        String localUserId = LocalUserFixture.LOCAL_USER_ID.toString();
+        String projectId = createProject("Metadata");
+        String ownerId = AccountFixture.DEFAULT_USER_ID.toString();
 
         String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Fix login", "type": "BUG", "storyPoints": 5,
                                  "assigneeId": "%s", "testerId": "%s"}
-                                """.formatted(localUserId, localUserId)))
+                                """.formatted(ownerId, ownerId)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Location"));
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("BUG"))
                 .andExpect(jsonPath("$.storyPoints").value(5))
-                .andExpect(jsonPath("$.assigneeId").value(localUserId))
-                .andExpect(jsonPath("$.reporterId").value(localUserId))
-                .andExpect(jsonPath("$.testerId").value(localUserId));
+                .andExpect(jsonPath("$.assigneeId").value(ownerId))
+                .andExpect(jsonPath("$.reporterId").value(ownerId))
+                .andExpect(jsonPath("$.testerId").value(ownerId));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Fix login", "priority": "HIGH", "type": "STORY",
@@ -284,10 +355,11 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.type").value("STORY"))
                 .andExpect(jsonPath("$.storyPoints").value(8))
                 .andExpect(jsonPath("$.assigneeId").value(nullValue()))
-                .andExpect(jsonPath("$.reporterId").value(localUserId))
+                .andExpect(jsonPath("$.reporterId").value(ownerId))
                 .andExpect(jsonPath("$.testerId").value(nullValue()));
 
         mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"title": "Missing assignee", "assigneeId": "%s"}
@@ -302,6 +374,7 @@ class RestApiIntegrationTest {
         createProject("KAN");
 
         mockMvc.perform(post("/api/v1/projects")
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name": "Second", "projectPrefix": "KAN"}
@@ -318,7 +391,7 @@ class RestApiIntegrationTest {
         String second = createTask(projectId, "Second");
         String third = createTask(projectId, "Third");
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", projectId).with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(3)))
                 .andExpect(jsonPath("$[0].id").value(first))
@@ -329,6 +402,7 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$[2].position").value(2));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", projectId, third)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"position": 0}
@@ -337,7 +411,7 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.id").value(third))
                 .andExpect(jsonPath("$.position").value(0));
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", projectId).with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(third))
                 .andExpect(jsonPath("$[0].position").value(0))
@@ -346,7 +420,7 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$[2].id").value(second))
                 .andExpect(jsonPath("$[2].position").value(2));
 
-        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId).with(owner()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.columns[0].tasks[0].id").value(third))
                 .andExpect(jsonPath("$.columns[0].tasks[0].position").value(0))
@@ -354,6 +428,7 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.columns[0].tasks[2].id").value(second));
 
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", projectId, first)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"position": 9}
@@ -364,6 +439,7 @@ class RestApiIntegrationTest {
 
         String otherProjectId = createProject("ReorderOther");
         mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", otherProjectId, first)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"position": 0}
@@ -373,8 +449,22 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
     }
 
+    private RequestPostProcessor owner() {
+        return user(details(AccountFixture.DEFAULT_USER_ID, AccountFixture.DEFAULT_USERNAME,
+                AccountFixture.DEFAULT_EMAIL, UserRole.USER));
+    }
+
+    private RequestPostProcessor other() {
+        return user(details(OTHER_USER_ID, OTHER_USERNAME, OTHER_EMAIL, UserRole.USER));
+    }
+
+    private static KanbanUserDetails details(UUID id, String username, String email, UserRole role) {
+        return new KanbanUserDetails(id, username, email, AccountFixture.defaultPasswordHash(), role, true);
+    }
+
     private String createTask(String projectId, String title) throws Exception {
         return idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"title\": \"" + title + "\"}"))
                 .andExpect(status().isCreated())
@@ -389,6 +479,7 @@ class RestApiIntegrationTest {
 
     private String createProject(String name) throws Exception {
         return idFrom(mockMvc.perform(post("/api/v1/projects")
+                        .with(owner()).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"" + name + "\", \"projectPrefix\": \""
                                 + prefixFor(name) + "\"}"))
@@ -397,7 +488,8 @@ class RestApiIntegrationTest {
     }
 
     private static String prefixFor(String name) {
-        return name.substring(0, Math.min(10, name.length())).toUpperCase();
+        String prefix = name.replaceAll("[^A-Za-z0-9]", "").toUpperCase();
+        return prefix.substring(0, Math.min(10, prefix.length()));
     }
 
     private static String idFrom(String location) {

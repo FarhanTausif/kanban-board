@@ -41,6 +41,18 @@ final class TextValidation {
     }
 
     /**
+     * Returns the optional value unchanged, or throws when it is longer than {@code maxLength}. Null is
+     * allowed for optional descriptions.
+     */
+    static String requireOptionalMaxLength(String value, String field, int maxLength) {
+        if (value != null && value.length() > maxLength) {
+            throw new InvalidRequestException(field,
+                    field + " must be at most " + maxLength + " characters");
+        }
+        return value;
+    }
+
+    /**
      * Normalizes a project prefix to uppercase and checks the ticket-key format (ADR-0020).
      */
     static String requireProjectPrefix(String value) {

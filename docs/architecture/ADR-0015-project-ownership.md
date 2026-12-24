@@ -81,3 +81,13 @@ We will model a one-to-many ownership relationship from users to projects:
 relationships, not a second ownership path: `projects.owner_id` remains the only ownership column, tasks still
 inherit ownership through their project, and owner-scoped queries stay security-phase work.
 
+## Implementation note (2026-12-18)
+
+The ownership deferral is implemented by [ADR-0026](ADR-0026-strict-owner-isolation.md): every project,
+board, task, and workflow-state operation is owner-scoped through `CurrentUserProvider`, and cross-owner ids
+behave as missing (404) on pages and API. `ADMIN` is reserved for account management (#10) and does not
+bypass board isolation.
+[ADR-0024](ADR-0024-spring-security-authentication.md) supplies the authenticated principal (superseding
+[ADR-0016](ADR-0016-single-local-user.md)), and [ADR-0025](ADR-0025-initial-admin-bootstrap.md) transfers
+legacy local-account projects to the first admin once during initial provisioning.
+

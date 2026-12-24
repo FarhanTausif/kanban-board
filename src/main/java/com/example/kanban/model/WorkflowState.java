@@ -22,6 +22,7 @@ import java.util.UUID;
 public class WorkflowState {
 
     public static final int MAX_NAME_LENGTH = 80;
+    public static final int MAX_STATES_PER_PROJECT = 20;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

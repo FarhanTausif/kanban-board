@@ -84,6 +84,26 @@ class WorkflowStateReconcilerTest {
     }
 
     @Test
+    void rejectsMoreThanTheMaximumNumberOfWorkflowStates() {
+        List<WorkflowStateRequest> tooMany = java.util.stream.IntStream
+                .rangeClosed(1, WorkflowState.MAX_STATES_PER_PROJECT + 1)
+                .mapToObj(index -> new WorkflowStateRequest(null, "State " + index))
+                .toList();
+
+        assertThatThrownBy(() -> reconciler.namesForCreate(tooMany))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + WorkflowState.MAX_STATES_PER_PROJECT)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("workflowStates");
+        assertThatThrownBy(() -> reconciler.planUpdate(PROJECT_ID, tooMany))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + WorkflowState.MAX_STATES_PER_PROJECT)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("workflowStates");
+        verifyNoInteractions(workflowStateRepository, taskRepository);
+    }
+
+    @Test
     void planUpdateValidatesTheWholeListBeforeAnyMutation() {
         WorkflowState backlog = state(BACKLOG_STATE_ID, "Backlog", 0);
         WorkflowState review = state(REVIEW_STATE_ID, "Review", 1);

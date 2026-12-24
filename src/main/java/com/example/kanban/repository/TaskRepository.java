@@ -44,9 +44,10 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
     @Query("""
            SELECT t.projectId AS projectId, COUNT(t) AS total
            FROM Task t
+           WHERE t.projectId IN (SELECT p.id FROM Project p WHERE p.ownerId = :ownerId)
            GROUP BY t.projectId
            """)
-    List<ProjectTaskCount> countByProject();
+    List<ProjectTaskCount> countByProjectForOwner(@Param("ownerId") UUID ownerId);
 
     @Modifying
     @Transactional

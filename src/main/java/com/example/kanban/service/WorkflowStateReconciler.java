@@ -49,7 +49,7 @@ final class WorkflowStateReconciler {
         if (requestedStates == null) {
             return WorkflowStateDefaults.NAMES;
         }
-        requireAtLeastOneState(requestedStates);
+        requireValidStateCount(requestedStates);
         List<String> names = new ArrayList<>();
         Set<String> seenNames = new HashSet<>();
         for (WorkflowStateRequest requested : requestedStates) {
@@ -71,7 +71,7 @@ final class WorkflowStateReconciler {
      * through a project-scoped map, so a state id from another project behaves like a missing state.
      */
     Plan planUpdate(UUID projectId, List<WorkflowStateRequest> requestedStates) {
-        requireAtLeastOneState(requestedStates);
+        requireValidStateCount(requestedStates);
         Map<UUID, WorkflowState> existingById = new HashMap<>();
         for (WorkflowState state : workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId)) {
             existingById.put(state.getId(), state);
@@ -161,10 +161,15 @@ final class WorkflowStateReconciler {
                 .toList();
     }
 
-    private static void requireAtLeastOneState(List<WorkflowStateRequest> states) {
+    private static void requireValidStateCount(List<WorkflowStateRequest> states) {
         if (states.isEmpty()) {
             throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
                     "a project must have at least one workflow state");
+        }
+        if (states.size() > WorkflowState.MAX_STATES_PER_PROJECT) {
+            throw new InvalidRequestException(WORKFLOW_STATES_FIELD,
+                    "a project must have at most " + WorkflowState.MAX_STATES_PER_PROJECT
+                            + " workflow states");
         }
     }
 

@@ -14,7 +14,9 @@ import java.util.UUID;
  * state and position move through {@link MoveTaskForm} and the service's append-to-end rule, while the reporter
  * is resolved from the current user (ADR-0021).
  */
-public record TaskForm(@NotBlank @Size(max = 150) String title, String description,
+public record TaskForm(@NotBlank @Size(max = 150) String title,
+                       @Size(max = 2000, message = "Description must be at most 2000 characters.")
+                       String description,
                        @NotNull Priority priority, TaskType type,
                        @Min(value = 0, message = "Story points must be zero or more.")
                        Integer storyPoints,

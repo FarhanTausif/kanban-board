@@ -101,3 +101,10 @@ position sub-resource for within-column reordering:
 - REST tests cover `PUT .../position` success, validation `400`, out-of-range `400`, and cross-project `404`.
 - Page tests cover the position form, board edit modal, validation re-render, and drag/move fallback markup.
 - `./scripts/verify-architecture.sh` and `./gradlew check` are the gate.
+
+## Implementation note (2026-12-18)
+
+[ADR-0024](ADR-0024-spring-security-authentication.md) protects the board pages and API behind session
+authentication and CSRF; [ADR-0026](ADR-0026-strict-owner-isolation.md) scopes every board/task operation to
+the signed-in owner. Drag-and-drop, reorder semantics, edit-workflow modal, and accessible fallbacks are
+unchanged apart from requiring a logged-in owner and the CSRF token/cookie on form and API mutations.

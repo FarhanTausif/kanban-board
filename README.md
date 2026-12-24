@@ -1,30 +1,32 @@
 # Kanban Board
 
-A multi-project Kanban board built as a layered Spring Boot application. Every project owns exactly one
-implicit board with its own ordered workflow columns (seven defaults: **Backlog**, **To Do**, **In Progress**,
-**Review**, **Verification**, **Blocked**, **Done**) and tasks that move between columns through an explicit
-state change.
+A multi-project Kanban board built as a layered Spring Boot application with a Spring Security session
+authentication foundation. Every project owns exactly one implicit board with its own ordered workflow columns
+(seven defaults: **Backlog**, **To Do**, **In Progress**, **Review**, **Verification**, **Blocked**, **Done**)
+and tasks that move between columns through an explicit state change. Account self-service and admin
+account-management pages are planned for the follow-up sub-issue.
 
-Tickets carry human-readable keys (`PREFIX-N`), type, priority, optional story points, and read-only user
-references for assignee, reporter, and tester.
+Tickets carry human-readable keys (`PREFIX-N`), type, priority, optional story points, and user references for
+assignee, reporter, and tester.
 
 - **JSON REST API** at `/api/v1` (projects, tasks, boards, and the read-only user directory) with RFC 9457
-  errors.
-- **Server-rendered UI** with Thymeleaf: project pages, a workflow state builder, dynamic boards, ticket
-  metadata modals, and Bootstrap 5.3.9 vendored with no CDN.
-- PostgreSQL schema managed by Flyway (`V1`–`V7`); Hibernate only validates it.
-- Single-user MVP: project ownership is recorded per user and the read-only user directory backs ticket
-  references, while authentication is a later phase.
+  errors, session authentication, and CSRF protection.
+- **Server-rendered UI** with Thymeleaf: login, project pages, a workflow state builder, dynamic boards,
+  ticket metadata modals, and Bootstrap 5.3.9 vendored with no CDN.
+- PostgreSQL schema managed by Flyway (`V1`–`V8`); Hibernate only validates it.
+- Strict owner isolation: users only see and modify their own projects, boards, tasks, and workflow states;
+  another user's ids return `404`. `ADMIN` does not bypass owner isolation.
 
 ## Tech stack
 
 | Area | Choice |
 | --- | --- |
 | Language | Java 25 (Gradle toolchain) |
-| Framework | Spring Boot 4.0.10 (Spring MVC, Thymeleaf, Validation, Data JPA) |
+| Framework | Spring Boot 4.0.10 (Spring MVC, Thymeleaf, Security 7, Validation, Data JPA) |
 | Build | Gradle 9.9.2 via the wrapper; no local Gradle needed |
 | Database | PostgreSQL 18, Flyway migrations, Hibernate `ddl-auto: validate` |
-| Testing | JUnit 5, Mockito, MockMvc, Testcontainers (optional) |
+| Security | Spring Security session form login, BCrypt password hashing, CSRF (`XSRF-TOKEN`), session revocation |
+| Testing | JUnit 5, Mockito, MockMvc, Spring Security Test, Testcontainers (optional) |
 | UI assets | Bootstrap 5.3.9 vendored under `src/main/resources/static/` — no CDN |
 
 ## Requirements
@@ -36,7 +38,8 @@ references for assignee, reporter, and tester.
 
 ## Configuration
 
-The application reads its database credentials from the environment; there is no default password.
+The application reads its database credentials, initial-admin bootstrap values, and session settings from the
+environment; there is no default database password.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
@@ -44,17 +47,31 @@ The application reads its database credentials from the environment; there is no
 | `KANBAN_DB_PASSWORD` | **yes** | — | Application database password |
 | `KANBAN_DB_NAME` | no | `kanban_db` | Name used by `scripts/dev-db.sh` (the app connects to `kanban_db`) |
 | `KANBAN_TEST_DB_NAME` | no | `kanban_test` | Test database used by the `test` profile |
-| `KANBAN_LOCAL_USER_ID` | no | `00000000-0000-0000-0000-000000000001` | Owner/reporter id used until Spring Security lands |
-| `KANBAN_LOCAL_USER_USERNAME` | no | `local-user` | Username of the seeded local user |
-| `KANBAN_LOCAL_USER_ENABLED` | no | `true` | Set `false` to skip seeding the local user; tests always disable it |
+| `KANBAN_ADMIN_BOOTSTRAP_ENABLED` | no | `true` | Enable initial-admin provisioning at startup (must be `false` only in tests or intentionally adminless runs) |
+| `KANBAN_ADMIN_USERNAME` | **yes** when no `ADMIN` exists | — | Initial admin username; 3–30 chars `[A-Za-z0-9._-]` |
+| `KANBAN_ADMIN_EMAIL` | **yes** when no `ADMIN` exists | — | Initial admin email; normalized lower-case, unique |
+| `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password; ≥15 chars, ≤72 UTF-8 bytes, common passwords rejected; stored as a BCrypt hash |
+| `KANBAN_SESSION_TIMEOUT` | no | `30m` | Session timeout (Spring duration syntax) |
+| `KANBAN_SESSION_COOKIE_SECURE` | no | `true` | Mark the session cookie `Secure`; set `false` only for plain HTTP local development |
 | `PGSUPERUSER` / `PGPASSWORD` | no | — | Superuser used only by `scripts/dev-db.sh` |
+
+When no `ADMIN` account exists yet, startup provisions the first admin from the `KANBAN_ADMIN_*` values;
+missing or invalid values fail startup on purpose (ADR-0025). Once an `ADMIN` exists, the bootstrap is a no-op
+and the values are not validated. The test profile disables the bootstrap and seeds BCrypt-hashed fixtures.
 
 Copy `.env.example`, or export the variables in your shell:
 
 ```bash
 export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='choose-a-local-password'
+export KANBAN_ADMIN_USERNAME=root
+export KANBAN_ADMIN_EMAIL=root@example.test
+export KANBAN_ADMIN_PASSWORD='choose-a-local-admin-password'
+export KANBAN_SESSION_COOKIE_SECURE=false  # plain HTTP localhost only; default is true
 ```
+
+The session cookie is `Secure` by default. Set `KANBAN_SESSION_COOKIE_SECURE=false` only for plain HTTP
+localhost development, as in `.env.example`; omit it or keep it `true` behind HTTPS.
 
 Spring Boot does not read `.env` files by itself; load them first (`set -a; . ./.env; set +a`).
 
@@ -73,13 +90,14 @@ pg_isready
 # 1. Create the role and both databases (idempotent)
 export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='choose-a-local-password'
+export KANBAN_SESSION_COOKIE_SECURE=false  # plain HTTP localhost only
 ./scripts/dev-db.sh
 
 # 2. Start the application
 ./gradlew bootRun
 
-# 3. Check it is up (expect 200 and [])
-curl -i http://localhost:8080/api/v1/projects
+# 3. Open the UI, sign in with the configured admin
+#    http://localhost:8080/login
 ```
 
 `scripts/dev-db.sh` is idempotent, needs a PostgreSQL superuser, and prints the exports to use. If it cannot
@@ -97,10 +115,9 @@ sudo -u postgres createdb -O kanban_user kanban_db
 sudo -u postgres createdb -O kanban_user kanban_test
 ```
 
-Flyway applies `V1`–`V7` on startup: legacy projects/tasks (`V1`), users (`V2`), project ownership (`V3`),
-ticket prefixes/counters/numbers (`V4`), per-project workflow states (`V5`–`V6`), and ticket metadata/user
-references (`V7`). `LocalUserBootstrap` seeds the configured local user before the first project is created so
-the project owner and ticket reporter FK are satisfied.
+Flyway applies `V1`–`V8` on startup: legacy projects/tasks (`V1`), users (`V2`), project ownership (`V3`),
+ticket prefixes/counters/numbers (`V4`), per-project workflow states (`V5`–`V6`), ticket metadata/user
+references (`V7`), and account emails plus case-insensitive unique indexes on username/email (`V8`).
 
 ### IDE run button (the Play button)
 
@@ -111,9 +128,10 @@ though your terminal has it — that produces `password authentication failed fo
 Fix, once per IDE:
 
 1. Run → Edit Configurations → select the `bootRun` / Spring Boot configuration.
-2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user` and `KANBAN_DB_PASSWORD=<your local password>`.
-3. Apply, then run. Verify the value is visible to the app with
-   `curl -i http://localhost:8080/api/v1/projects` (expect 200 and `[]`).
+2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user`, `KANBAN_DB_PASSWORD=<your local password>`, and
+   `KANBAN_SESSION_COOKIE_SECURE=false` for plain HTTP localhost (the default is `true`).
+3. Apply, then run. Check unauthenticated access with
+   `curl -i http://localhost:8080/api/v1/projects` (expect `401` until you sign in at `/login`).
 4. Terminal alternative: export the variables in the same shell before running (as in the quick start), e.g.
    `set -a; . <your env file>; set +a`.
 
@@ -141,18 +159,40 @@ Tests use `kanban_test` through `src/test/resources/application-test.yaml`, so `
 excluded from `test`; they require Docker.
 
 For agents: follow the quick start above, then verify with `curl -i http://localhost:8080/api/v1/projects`
-(expecting `200` and `[]` for a clean DB). Do not hardcode credentials in source/config, do not "fix" an auth
+(expecting `401` while signed out). Do not hardcode credentials in source/config, do not "fix" an auth
 error by editing `application.yaml` defaults, and do not add a `.env` loader or helper script without
 discussion — the env vars belong in the process that launches the app.
 
 The built jar is `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 
+## Authentication
+
+Page routes (Thymeleaf, session-based):
+
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/login` | public | Sign-in page (username or email + password) |
+| `POST` | `/login` | public | Spring Security form login; redirects to `/projects` on success, `/login?error` on failure |
+| `POST` | `/logout` | authenticated | Invalidates the session, clears cookies, redirects to `/login?logout` (GET is not accepted) |
+
+Unauthenticated page requests redirect to `/login`; `/admin/**` requires `ROLE_ADMIN` and renders `error/403`
+for non-admins. Unauthenticated `/api/**` requests return `401 application/problem+json`; denied or
+CSRF-invalid `/api/**` requests return `403 application/problem+json`. All page mutations are `POST` forms
+carrying a hidden `_csrf` token. The initial `ADMIN` is provisioned at startup when no admin exists; account
+self-service and admin account-management pages belong to the follow-up sub-issue.
+
 ## REST API
 
-Base path `/api/v1`. Enums are serialized by name (`HIGH`, `URGENT`, `TASK`, `SUB_TASK`); workflow states are
-exposed by their stable `stateId` and current `stateName`. Timestamps are ISO-8601 UTC instants. Create returns
-`201` with `Location` and `{ "id": … }`, delete returns `204`, reads and updates return `200`. Errors use
-`application/problem+json`; duplicate project prefixes and in-use state removal return `409 Conflict`.
+Base path `/api/v1`. **Every endpoint requires an authenticated session.** Enums are serialized by name
+(`HIGH`, `URGENT`, `TASK`, `SUB_TASK`); workflow states are exposed by their stable `stateId` and current
+`stateName`. Timestamps are ISO-8601 UTC instants. Create returns `201` with `Location` and `{ "id": … }`,
+delete returns `204`, reads and updates return `200`. Errors use `application/problem+json`; duplicate project
+prefixes and in-use state removal return `409 Conflict`. Requests and responses use `application/json`.
+
+Mutating API calls (`POST`/`PUT`/`DELETE`) require the CSRF cookie/header pair: the `XSRF-TOKEN` cookie is
+issued on GET requests and must be echoed in the `X-XSRF-TOKEN` header. `GET` requests do not require a CSRF
+token. The `GET /api/v1/users` directory is read-only and exposes only `{ id, username }`; no REST
+account/admin endpoints exist in `v1`.
 
 | Method | Path |
 | --- | --- |
@@ -167,64 +207,72 @@ exposed by their stable `stateId` and current `stateName`. Timestamps are ISO-86
 | `GET` | `/api/v1/projects/{projectId}/tasks/{taskId}` |
 | `PUT` | `/api/v1/projects/{projectId}/tasks/{taskId}` |
 | `PUT` | `/api/v1/projects/{projectId}/tasks/{taskId}/state` |
+| `PUT` | `/api/v1/projects/{projectId}/tasks/{taskId}/position` |
 | `DELETE` | `/api/v1/projects/{projectId}/tasks/{taskId}` |
 | `GET` | `/api/v1/users` |
 
-Example:
+Example with session cookies and CSRF:
 
 ```bash
-BASE=http://localhost:8080/api/v1
+BASE=http://localhost:8080
+JAR=/tmp/kanban-cookies.txt
 
-PROJECT_ID=$(curl -s -X POST "$BASE/projects" \
+# Sign in (GET /login first issues the XSRF-TOKEN cookie; POST /login uses form fields + _csrf header)
+curl -s -c "$JAR" "$BASE/login" >/dev/null
+CSRF=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$JAR")
+curl -s -b "$JAR" -c "$JAR" -X POST "$BASE/login" \
+  -H "X-XSRF-TOKEN: $CSRF" \
+  --data-urlencode 'username=root' \
+  --data-urlencode 'password=choose-a-local-admin-password' >/dev/null
+
+# Re-read the possibly rotated token, then call the API with cookie + header on mutations
+CSRF=$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$JAR")
+PROJECT_ID=$(curl -s -b "$JAR" -c "$JAR" -X POST "$BASE/api/v1/projects" \
   -H 'Content-Type: application/json' \
+  -H "X-XSRF-TOKEN: $CSRF" \
   -d '{"projectPrefix":"DEMO","name":"Demo","description":"First board"}' \
   | sed -E 's/.*"id":"([^"]+)".*/\1/')
 
-# Move target: use a stateId from the board's columns.
-curl -s "$BASE/projects/$PROJECT_ID/board"
-
-curl -s -X POST "$BASE/projects/$PROJECT_ID/tasks" \
-  -H 'Content-Type: application/json' \
-  -d '{"title":"Write the API","priority":"HIGH","type":"STORY","storyPoints":3}'
-
-curl -s "$BASE/users"
+curl -s -b "$JAR" "$BASE/api/v1/projects/$PROJECT_ID/board"
 ```
 
 ## Project layout
 
 ```
 src/main/java/com/example/kanban
-├── config          # Clock and CurrentUserProvider wiring, local user properties/bootstrap
-├── controller      # @Controller pages, @RestController /api/v1, scoped error advices
-├── dto             # request/response records and page forms
-├── exception       # five application exceptions (missing/conflict/invalid input)
+├── config          # SecurityConfig, CurrentUserProvider wiring, session revocation, admin bootstrap, Clock
+├── controller      # @Controller pages/auth, @RestController /api/v1, scoped advices
+├── dto             # request/response records, InitialAdminRequest, and page forms
+├── exception       # application exceptions (missing/conflict/invalid input)
 ├── model           # Project, WorkflowState, Task, User + Priority, TaskType, UserRole
-├── repository      # Project/Task/WorkflowState repositories, read-only UserRepository
-└── service         # ProjectService, TaskService, UserService, CurrentUserProvider
+├── repository      # owner/project-scoped repositories, account-capable UserRepository
+└── service         # ProjectService, TaskService, UserService, AccountService, CurrentUserProvider, ...
 
 src/main/resources
 ├── application.yaml
-├── db/migration    # Flyway V1–V7
+├── db/migration    # Flyway V1–V8
 ├── static          # css, js, vendored Bootstrap
-└── templates       # Thymeleaf pages, fragments, error views
+└── templates       # login, projects, board, fragments, error views
 ```
 
 Dependencies point inward: `controller → service → repository → model`. Controllers never touch repositories or
-JPA entities (only the `Priority`/`TaskType` enums for selects), and services never import Spring MVC or Jackson.
+JPA entities (only the `Priority`/`TaskType`/`UserRole` enums for selects), and services never import Spring MVC
+or Jackson. `AccountService` uses only Spring Security's `PasswordEncoder` interface; `SecurityContextHolder`
+is read only in `config.SecurityCurrentUserProvider`.
 
 ## Database notes
 
 - Schema changes are Flyway migrations only; never edit an applied migration, add the next one.
 - `priority` and `type` are stored as enum names, not ordinals; per-project workflow state names are row data.
-- Tasks belong to exactly one project and one workflow state; task and workflow-state lookups are project-scoped,
-  so an id from another project is reported as `404`.
+- Tasks belong to exactly one project and one workflow state; task and workflow-state access is first
+  resolved through the owner-scoped project, so cross-project or cross-owner ids report `404`.
 - Deleting a project removes its tasks, then its workflow states, then the project in one transaction; the
   foreign keys are `ON DELETE RESTRICT`.
 - Task positions are per `(project, state_id)` and append to the end; priority never affects ordering.
 - Project prefixes are unique and immutable; ticket numbers are unique per project, allocated under a
   pessimistic project lock, and displayed as `PREFIX-N`.
-- `users` is read-only in the MVP: `GET /api/v1/users` exposes only `id` and `username`; no login or user CRUD
-  exists yet.
+- Passwords are stored only as BCrypt hashes; `User` has no password-hash accessor and hashes never cross the
+  HTTP boundary. Usernames and emails are unique case-insensitively (`V8`).
 
 ## Troubleshooting
 
@@ -233,11 +281,15 @@ JPA entities (only the `Priority`/`TaskType` enums for selects), and services ne
 | `password authentication failed for user "kanban_user"` | Export `KANBAN_DB_PASSWORD`; re-run `./scripts/dev-db.sh` |
 | `Connection refused` on 5432 | Start PostgreSQL (`pg_isready`) |
 | Tests fail connecting to `kanban_test` | Create it: `createdb -O kanban_user kanban_test` |
+| Startup fails with `Initial admin configuration is required` or invalid admin values | Export `KANBAN_ADMIN_USERNAME`, `KANBAN_ADMIN_EMAIL`, `KANBAN_ADMIN_PASSWORD` (or sign in with an existing admin) |
+| Login always fails | Use the configured username or email; passwords are case-sensitive and at least 15 characters (common passwords are rejected). Over plain HTTP localhost, also set `KANBAN_SESSION_COOKIE_SECURE=false` (the default is `true`) |
+| `403` on an API mutation | Send the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header and the session cookie |
+| `401` on `/api/v1/**` | Sign in first; API calls use the session cookie (`JSESSIONID`) |
 | Flyway checksum mismatch | An applied migration was edited; revert it and add a new `V…` file |
 | `415 Unsupported Media Type` | Send `Content-Type: application/json` |
 | `400` on `stateId`, `priority`, or `type` | Use a workflow state UUID from the project and enum names like `HIGH`, `URGENT`, `TASK` |
 | `409 Conflict` on project create/update | Choose another project prefix or remove tasks from a workflow state before deleting it |
-| Project insert fails on `owner_id` or task insert on `reporter_id` | The local user is missing; enable `kanban.local-user.enabled` or insert the configured user |
+| A user does not see another user's project | Expected owner isolation; cross-owner ids return `404` |
 | IDE Play / run button fails with `password authentication failed for user "kanban_user"` | The launch process lacks the env var (IDE run configs don't inherit `.bashrc`/exported vars) | Set `KANBAN_DB_USERNAME`/`KANBAN_DB_PASSWORD` in the IDE Run Configuration → Environment variables, or run from a terminal where they are exported; re-run `./scripts/dev-db.sh` if the role password differs |
 | `./gradlew test` fails with `password authentication failed` | `KANBAN_DB_PASSWORD` not exported and/or `kanban_test` missing | Export the password and create the test DB (`createdb -O kanban_user kanban_test`); Docker is only needed for `./gradlew integrationTest` |
 

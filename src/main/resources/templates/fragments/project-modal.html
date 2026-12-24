@@ -36,7 +36,10 @@
                     <div class="mb-3">
                         <label class="kb-label" for="project-create-description">Description</label>
                         <textarea class="kb-input kb-textarea" id="project-create-description" rows="3"
-                                  th:field="*{description}"></textarea>
+                                  maxlength="2000" th:field="*{description}"
+                                  th:classappend="${#fields.hasErrors('description')} ? 'is-invalid'"></textarea>
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('description')}"
+                             th:errors="*{description}">Description is too long.</div>
                     </div>
                     <fieldset class="mb-0 kb-state-builder" data-state-builder
                               data-name-field="workflowStateNames"
@@ -129,7 +132,10 @@
                     <div class="mb-3">
                         <label class="kb-label" for="project-edit-description">Description</label>
                         <textarea class="kb-input kb-textarea" id="project-edit-description" rows="3"
-                                  th:field="*{description}"></textarea>
+                                  maxlength="2000" th:field="*{description}"
+                                  th:classappend="${#fields.hasErrors('description')} ? 'is-invalid'"></textarea>
+                        <div class="invalid-feedback" th:if="${#fields.hasErrors('description')}"
+                             th:errors="*{description}">Description is too long.</div>
                     </div>
                     <fieldset class="mb-0 kb-state-builder" data-state-builder
                               data-row-field="states"
