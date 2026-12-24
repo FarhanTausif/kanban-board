@@ -19,10 +19,12 @@ import java.util.List;
  */
 public record ProjectEditForm(
         @NotBlank @Size(max = 120) String name,
+        @Size(max = 2000, message = "Description must be at most 2000 characters.")
         String description,
         String projectPrefix,
         @Valid
         @NotEmpty(message = "Add at least one workflow state.")
+        @Size(max = 20, message = "Add at most 20 workflow states.")
         List<WorkflowStateRow> states) {
 
     /**

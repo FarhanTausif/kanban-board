@@ -147,6 +147,33 @@ class ProjectControllerTest {
     }
 
     @Test
+    void createProjectRejectsTooLongDescriptionAndTooManyWorkflowStates() throws Exception {
+        String tooManyStates = String.join(",", java.util.Collections.nCopies(21, "\"State\""));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN", "workflowStates": [%s]}
+                                """.formatted(tooManyStates)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
     void createProjectReportsADuplicatePrefixAsConflict() throws Exception {
         when(projectService.createProject(any(ProjectRequest.class)))
                 .thenThrow(new ProjectPrefixAlreadyUsedException("KAN"));
@@ -262,6 +289,33 @@ class ProjectControllerTest {
                         .content("""
                                 {"name": "Renamed", "workflowStates": []}
                                 """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("workflowStates"));
+
+        verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void updateProjectRejectsTooLongDescriptionAndTooManyWorkflowStates() throws Exception {
+        String tooManyStates = String.join(",", java.util.Collections.nCopies(21, "{\"name\": \"State\"}"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Renamed", "workflowStates": [%s]}
+                                """.formatted(tooManyStates)))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))

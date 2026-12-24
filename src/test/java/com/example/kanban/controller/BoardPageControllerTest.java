@@ -196,6 +196,23 @@ class BoardPageControllerTest {
     }
 
     @Test
+    void createTaskRejectsDescriptionOverTheLimit() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(post("/projects/{projectId}/tasks", PROJECT_ID)
+                        .param("title", "Write the API")
+                        .param("description", "a".repeat(2001))
+                        .param("priority", "MEDIUM"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("createTaskForm", "description"))
+                .andExpect(model().attribute("openTaskModal", "create"))
+                .andExpect(content().string(containsString("Description must be at most 2000 characters.")));
+
+        verify(taskService, never()).createTask(any(), any());
+    }
+
+    @Test
     void invalidCreateTaskRerendersWithFieldErrorAndOpenCreateModal() throws Exception {
         when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
 
@@ -436,6 +453,27 @@ class BoardPageControllerTest {
                 .andExpect(model().attributeHasFieldErrors("editProjectForm", "name"))
                 .andExpect(model().attribute("openProjectModal", "edit"))
                 .andExpect(content().string(containsString("at most 120")));
+    }
+
+    @Test
+    void boardProjectEditMapsDescriptionValidationToTheDescriptionField() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(projectService.updateProject(eq(PROJECT_ID), any(ProjectRequest.class)))
+                .thenThrow(new InvalidRequestException("description",
+                        "description must be at most 2000 characters"));
+
+        mockMvc.perform(post("/projects/{projectId}/board/edit", PROJECT_ID)
+                        .param("name", "Renamed")
+                        .param("description", "Updated")
+                        .param("states[0].id", BACKLOG_STATE_ID.toString())
+                        .param("states[0].name", "Backlog"))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("editProjectForm", "description"))
+                .andExpect(model().attribute("openProjectModal", "edit"))
+                .andExpect(content().string(containsString("at most 2000")));
+
+        verify(projectService).updateProject(eq(PROJECT_ID), any(ProjectRequest.class));
     }
 
     @Test

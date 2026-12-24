@@ -161,6 +161,46 @@ class ProjectServiceTest {
     }
 
     @Test
+    void createProjectRejectsATooLongDescription() {
+        assertThatThrownBy(() -> projectService.createProject(new ProjectRequest(
+                "Board", "a".repeat(Project.MAX_DESCRIPTION_LENGTH + 1), "KAN")))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Project.MAX_DESCRIPTION_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("description");
+        verify(projectRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(workflowStateRepository);
+    }
+
+    @Test
+    void createProjectAcceptsADescriptionAtTheLimit() {
+        String description = "a".repeat(Project.MAX_DESCRIPTION_LENGTH);
+
+        projectService.createProject(new ProjectRequest("Board", description, "KAN"));
+
+        ArgumentCaptor<Project> saved = ArgumentCaptor.forClass(Project.class);
+        verify(projectRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getDescription()).isEqualTo(description);
+    }
+
+    @Test
+    void createProjectRejectsTooManyWorkflowStates() {
+        List<WorkflowStateRequest> states = java.util.stream.IntStream
+                .rangeClosed(1, WorkflowState.MAX_STATES_PER_PROJECT + 1)
+                .mapToObj(index -> new WorkflowStateRequest(null, "State " + index))
+                .toList();
+
+        assertThatThrownBy(() -> projectService.createProject(
+                new ProjectRequest("Board", null, "KAN", states)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + WorkflowState.MAX_STATES_PER_PROJECT)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("workflowStates");
+        verify(projectRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(workflowStateRepository);
+    }
+
+    @Test
     void createProjectRejectsAnInvalidPrefix() {
         assertThatThrownBy(() -> projectService.createProject(new ProjectRequest("Board", null, "1")))
                 .isInstanceOf(InvalidRequestException.class)
@@ -455,6 +495,20 @@ class ProjectServiceTest {
                 .hasMessageContaining("at most " + Project.MAX_NAME_LENGTH)
                 .extracting(exception -> ((InvalidRequestException) exception).getField())
                 .isEqualTo("name");
+        verify(projectRepository, never()).save(any());
+        verifyNoInteractions(workflowStateRepository);
+    }
+
+    @Test
+    void updateProjectRejectsATooLongDescription() {
+        when(projectRepository.findByOwnerIdAndId(OWNER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
+
+        assertThatThrownBy(() -> projectService.updateProject(PROJECT_ID,
+                new ProjectRequest("Board", "a".repeat(Project.MAX_DESCRIPTION_LENGTH + 1), null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Project.MAX_DESCRIPTION_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("description");
         verify(projectRepository, never()).save(any());
         verifyNoInteractions(workflowStateRepository);
     }

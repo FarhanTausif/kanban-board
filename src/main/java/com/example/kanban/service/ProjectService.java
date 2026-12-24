@@ -50,6 +50,8 @@ public class ProjectService {
     public CreatedResponse createProject(ProjectRequest request) {
         String projectPrefix = TextValidation.requireProjectPrefix(request.projectPrefix());
         String name = TextValidation.requireMaxLength(request.name(), "name", Project.MAX_NAME_LENGTH);
+        String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
+                Project.MAX_DESCRIPTION_LENGTH);
         List<String> stateNames = workflowStateReconciler.namesForCreate(request.workflowStates());
         if (projectRepository.existsByProjectPrefix(projectPrefix)) {
             throw new ProjectPrefixAlreadyUsedException(projectPrefix);
@@ -58,7 +60,7 @@ public class ProjectService {
                 currentUserProvider.currentUserId(),
                 projectPrefix,
                 name,
-                request.description());
+                description);
         Project saved;
         try {
             saved = projectRepository.saveAndFlush(project);
@@ -82,11 +84,13 @@ public class ProjectService {
     public ProjectResponse updateProject(UUID projectId, ProjectRequest request) {
         Project project = findProject(projectId);
         String name = TextValidation.requireMaxLength(request.name(), "name", Project.MAX_NAME_LENGTH);
+        String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
+                Project.MAX_DESCRIPTION_LENGTH);
         WorkflowStateReconciler.Plan statePlan = request.workflowStates() == null
                 ? null
                 : workflowStateReconciler.planUpdate(projectId, request.workflowStates());
         project.setName(name);
-        project.setDescription(request.description());
+        project.setDescription(description);
         project.touch();
         projectRepository.save(project);
         List<WorkflowStateResponse> states = statePlan == null

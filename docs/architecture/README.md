@@ -205,8 +205,9 @@ POST /api/v1/projects
 ```
 
 The prefix is required, unique, uppercase, 2–10 letters/digits starting with a letter, and immutable after
-creation. If `workflowStates` is omitted, the seven predefined states are created; if present, it must contain
-at least one non-blank name with no duplicate names case-insensitively.
+creation. Descriptions are capped at 2000 characters. If `workflowStates` is omitted, the seven predefined
+states are created; if present, it must contain at least one and at most 20 non-blank names with no duplicate
+names case-insensitively.
 
 **Update project and workflow states (owner-scoped)**
 
@@ -368,7 +369,8 @@ Service-enforced / schema-backed:
    session fixation rotates session id; session-revocation infrastructure is wired for #10 account changes;
    CSRF tokens guard every mutating request.
 4. Project name is non-null, trimmed, non-empty, and at most `Project.MAX_NAME_LENGTH` (120) characters;
-   names may repeat.
+   names may repeat. Project descriptions are optional and capped at `Project.MAX_DESCRIPTION_LENGTH` (2000)
+   characters.
 5. Project prefix is required on create, trimmed/normalized uppercase, 2–10 characters matching
    `^[A-Z][A-Z0-9]{1,9}$`, unique across projects, and immutable after creation. The duplicate-prefix
    pre-check is a fast path; a concurrent insert that still violates `uq_projects_project_prefix` is translated
@@ -376,15 +378,16 @@ Service-enforced / schema-backed:
 6. Every project has exactly one owner (`projects.owner_id`), resolved from `CurrentUserProvider`; a user may
    own zero or many projects; tasks inherit ownership and have no `owner_id`. Admin role does not bypass owner
    isolation.
-7. Every project has at least one workflow state; default states are `Backlog`, `To Do`, `In Progress`,
-   `Review`, `Verification`, `Blocked`, `Done` in that order, defined once in `WorkflowStateDefaults.NAMES`
-   and shared with the create-project page form.
+7. Every project has at least one workflow state and at most `WorkflowState.MAX_STATES_PER_PROJECT` (20);
+   default states are `Backlog`, `To Do`, `In Progress`, `Review`, `Verification`, `Blocked`, `Done` in that
+   order, defined once in `WorkflowStateDefaults.NAMES` and shared with the create-project page form.
 8. Workflow state names are trimmed, non-empty, at most `WorkflowState.MAX_NAME_LENGTH` (80) characters,
    unique per project case-insensitively; positions are normalized to `0..n-1`; a state with tasks cannot be
    removed (409).
-9. Task title is non-null, trimmed, non-empty, and at most `Task.MAX_TITLE_LENGTH` (150) characters.
-   `TextValidation.requireMaxLength` enforces these limits in the service layer using the entity constants,
-   so DTO annotations are not the only guard.
+9. Task title is non-null, trimmed, non-empty, and at most `Task.MAX_TITLE_LENGTH` (150) characters. Task
+   descriptions are optional and capped at `Task.MAX_DESCRIPTION_LENGTH` (2000) characters.
+   `TextValidation.requireMaxLength` and `TextValidation.requireOptionalMaxLength` enforce these limits in the
+   service layer using the entity constants, so DTO annotations are not the only guard.
 10. A task always has exactly one project and one state from that project; project, task, or state ids from
     another owner/project are reported as missing (404).
 11. `priority` is never null; new tasks default to `MEDIUM`; `type` is never null and new tasks default to

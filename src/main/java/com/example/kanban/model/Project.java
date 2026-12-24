@@ -21,6 +21,7 @@ import java.util.UUID;
 public class Project {
 
     public static final int MAX_NAME_LENGTH = 120;
+    public static final int MAX_DESCRIPTION_LENGTH = 2000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

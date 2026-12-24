@@ -227,6 +227,37 @@ class TaskServiceTest {
     }
 
     @Test
+    void createTaskRejectsATooLongDescription() {
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
+                new TaskRequest("Task", "a".repeat(Task.MAX_DESCRIPTION_LENGTH + 1), null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Task.MAX_DESCRIPTION_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("description");
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void createTaskAcceptsADescriptionAtTheLimit() {
+        Project project = project();
+        when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
+        String description = "a".repeat(Task.MAX_DESCRIPTION_LENGTH);
+
+        taskService.createTask(PROJECT_ID, new TaskRequest("Task", description, null));
+
+        ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
+        verify(taskRepository).save(saved.capture());
+        assertThat(saved.getValue().getDescription()).isEqualTo(description);
+    }
+
+    @Test
     void createTaskRejectsNegativeStoryPoints() {
         when(projectRepository.findByIdAndOwnerIdForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
@@ -408,6 +439,23 @@ class TaskServiceTest {
                 .extracting(exception -> ((InvalidRequestException) exception).getField())
                 .isEqualTo("title");
         assertThat(task.getTitle()).isEqualTo("Task");
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void updateTaskRejectsATooLongDescriptionWithoutMutating() {
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
+        task.setDescription("Existing");
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(projectRepository.findByOwnerIdAndId(REPORTER_ID, PROJECT_ID)).thenReturn(Optional.of(project()));
+
+        assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("Renamed", "a".repeat(Task.MAX_DESCRIPTION_LENGTH + 1), Priority.LOW)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("at most " + Task.MAX_DESCRIPTION_LENGTH)
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("description");
+        assertThat(task.getDescription()).isEqualTo("Existing");
         verify(taskRepository, never()).save(any());
     }
 

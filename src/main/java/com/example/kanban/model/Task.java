@@ -26,6 +26,7 @@ import java.util.UUID;
 public class Task {
 
     public static final int MAX_TITLE_LENGTH = 150;
+    public static final int MAX_DESCRIPTION_LENGTH = 2000;
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

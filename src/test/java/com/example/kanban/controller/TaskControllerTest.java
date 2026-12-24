@@ -156,6 +156,21 @@ class TaskControllerTest {
     }
 
     @Test
+    void createTaskRejectsATooLongDescription() throws Exception {
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Task", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
     void createTaskRejectsUnknownTypeAsMalformedRequest() throws Exception {
         mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", PROJECT_ID)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -281,6 +296,21 @@ class TaskControllerTest {
                 .andExpect(jsonPath("$.errors", hasSize(1)))
                 .andExpect(jsonPath("$.errors[0].field").value("priority"))
                 .andExpect(jsonPath("$.errors[0].message").value("must not be null"));
+
+        verifyNoInteractions(taskService);
+    }
+
+    @Test
+    void updateTaskRejectsATooLongDescription() throws Exception {
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", PROJECT_ID, TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Task", "priority": "LOW", "description": "%s"}
+                                """.formatted("a".repeat(2001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors[0].field").value("description"));
 
         verifyNoInteractions(taskService);
     }

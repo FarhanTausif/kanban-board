@@ -248,13 +248,14 @@ GET /projects                               GET  /api/v1/projects
 | `projectPrefix` | `String` | Required on create; normalized uppercase; 2–10 letters/digits matching `^[A-Z][A-Z0-9]{1,9}$`; unique across projects; immutable after creation |
 | `ticketCounter` | `long` | Last allocated project-local ticket number; starts at 0 and increments under the project row lock |
 | `name` | `String` | Trimmed, non-empty, at most 120 chars; duplicates allowed |
-| `description` | `String` | Optional |
+| `description` | `String` | Optional; at most 2000 chars (`Project.MAX_DESCRIPTION_LENGTH`) |
 | `createdAt` | `Instant` | Set on creation |
 | `updatedAt` | `Instant` | Set on creation and on update |
 
 ### WorkflowState
 
-`WorkflowState` is a per-project JPA entity, not a Java enum. Each row is one ordered board column.
+`WorkflowState` is a per-project JPA entity, not a Java enum. Each row is one ordered board column. A project
+has at most `WorkflowState.MAX_STATES_PER_PROJECT` (20) states.
 
 | Attribute | Type | Rules |
 |---|---|---|
@@ -273,7 +274,7 @@ GET /projects                               GET  /api/v1/projects
 | `projectId` | `UUID` | Immutable; the task belongs to exactly one project |
 | `ticketNumber` | `long` | Immutable; `> 0`; unique within the project; allocated from the project counter |
 | `title` | `String` | Trimmed, non-empty, at most 150 chars |
-| `description` | `String` | Optional |
+| `description` | `String` | Optional; at most 2000 chars (`Task.MAX_DESCRIPTION_LENGTH`) |
 | `type` | `TaskType` | Required, default `TASK` on create; null on update leaves it unchanged |
 | `storyPoints` | `Integer` | Optional; zero or more when present; null on update clears it |
 | `stateId` | `UUID` | Required; references a `workflow_states` row belonging to the task's project |
@@ -319,16 +320,18 @@ public enum UserRole { USER, ADMIN }
 Invariants:
 
 1. A project name is non-null, trimmed, non-empty, at most `Project.MAX_NAME_LENGTH` (120) characters; duplicate
-   project names are allowed.
+   project names are allowed. Project descriptions are optional and at most `Project.MAX_DESCRIPTION_LENGTH`
+   (2000) characters.
 2. A project prefix is required on create, normalized uppercase, matches `^[A-Z][A-Z0-9]{1,9}$`, is unique
    across projects, and cannot be changed by update.
-3. A project always has at least one workflow state. Default create states are `Backlog`, `To Do`, `In Progress`,
-   `Review`, `Verification`, `Blocked`, `Done` in order. State names are trimmed, non-empty, at most
-   `WorkflowState.MAX_NAME_LENGTH` (80) chars, and unique per project case-insensitively. Positions are
-   normalized to `0..n-1`.
+3. A project always has at least one workflow state and at most `WorkflowState.MAX_STATES_PER_PROJECT` (20).
+   Default create states are `Backlog`, `To Do`, `In Progress`, `Review`, `Verification`, `Blocked`, `Done` in
+   order. State names are trimmed, non-empty, at most `WorkflowState.MAX_NAME_LENGTH` (80) chars, and unique per
+   project case-insensitively. Positions are normalized to `0..n-1`.
 4. An existing workflow state omitted from a project update is removed only when no task references it; an
    in-use state produces a conflict (409 on the API, a field error on the page).
-5. A task title is non-null, trimmed, non-empty, at most `Task.MAX_TITLE_LENGTH` (150) chars.
+5. A task title is non-null, trimmed, non-empty, at most `Task.MAX_TITLE_LENGTH` (150) chars. Task descriptions
+   are optional and at most `Task.MAX_DESCRIPTION_LENGTH` (2000) chars.
 6. A task always has exactly one project and one state belonging to that project. A task or state id from
    another project is indistinguishable from a missing one: 404.
 7. `priority` is never null; new tasks default to `MEDIUM`. `type` is never null; new tasks default to `TASK`.
@@ -405,21 +408,23 @@ are the follow-up #10 target:
   `ProjectService` owns project transactions; its package-private `WorkflowStateReconciler` handles workflow-state
   create-name validation and update plan/apply within the caller's transaction.
 - `createProject` validates and normalizes the prefix and name (including the `MAX_NAME_LENGTH` limit),
-  rejects a duplicate prefix with `ProjectPrefixAlreadyUsedException`, resolves the owner from
-  `CurrentUserProvider`, saves the project, then creates either the requested ordered workflow states or the
-  seven defaults from `WorkflowStateDefaults.NAMES` (the same public constant seeds the create-project page
-  form, so defaults cannot drift). The pre-check is a fast path: if a concurrent create still violates
-  `uq_projects_project_prefix` on `saveAndFlush`, that violation is translated to
-  `ProjectPrefixAlreadyUsedException` (409); unrelated integrity failures stay server errors. Create requests
-  carry state names only; non-null state ids, duplicate names, blank names, null entries, or an empty list are
-  `InvalidRequestException` (400).
+  validates the optional description (`MAX_DESCRIPTION_LENGTH`), rejects a duplicate prefix with
+  `ProjectPrefixAlreadyUsedException`, resolves the owner from `CurrentUserProvider`, saves the project, then
+  creates either the requested ordered workflow states or the seven defaults from `WorkflowStateDefaults.NAMES`
+  (the same public constant seeds the create-project page form, so defaults cannot drift). The pre-check is a
+  fast path: if a concurrent create still violates `uq_projects_project_prefix` on `saveAndFlush`, that
+  violation is translated to `ProjectPrefixAlreadyUsedException` (409); unrelated integrity failures stay server
+  errors. Create requests carry state names only; non-null state ids, duplicate names, blank names, null entries,
+  an empty list, or more than `WorkflowState.MAX_STATES_PER_PROJECT` states are `InvalidRequestException` (400).
 - `getProject`, `updateProject`, `deleteProject`, and `listProjects` resolve the owner from
   `CurrentUserProvider` and use owner-scoped repository methods; another owner's project id behaves as missing
   (`ProjectNotFoundException` → 404). `updateProject` validates the name (including the `MAX_NAME_LENGTH`
-  limit), ignores any prefix (immutable), and applies `project.touch()`/save. If `workflowStates` is null,
+  limit) and description (`MAX_DESCRIPTION_LENGTH`), ignores any prefix (immutable), and applies
+  `project.touch()`/save. If `workflowStates` is null,
   existing states are untouched. Otherwise a package-private `WorkflowStateReconciler` plans the whole ordered
-  list first: entries with an id must exist in this owner's project (rename/reorder), entries without an id add
-  states, omitted existing states are removed only when task-free. Removing an in-use state throws
+  list first: it must contain at least one and at most `WorkflowState.MAX_STATES_PER_PROJECT` states; entries
+  with an id must exist in this owner's project (rename/reorder), entries without an id add states, omitted
+  existing states are removed only when task-free. Removing an in-use state throws
   `WorkflowStateInUseException` (409). Positions are normalized to `0..n-1`; renames use temporary names before
   flushing so swaps/reuse cannot trip the case-insensitive unique index mid-flush. `ProjectService` stays the
   orchestrator and transaction owner; the reconciler holds the state validation/plan/apply logic and is
@@ -684,18 +689,21 @@ public record AccountStatusForm(@NotNull Boolean enabled) {}
 
 public record AccountRoleForm(@NotNull UserRole role) {}
 
-public record ProjectForm(@NotBlank @Size(max = 120) String name, String description,
+public record ProjectForm(@NotBlank @Size(max = 120) String name,
+                          @Size(max = 2000) String description,
                           @NotBlank @Size(min = 2, max = 10)
                           @Pattern(regexp = "[A-Za-z][A-Za-z0-9]{1,9}") String projectPrefix,
-                          @NotEmpty List<@NotBlank @Size(max = 80) String> workflowStateNames) {}
+                          @NotEmpty @Size(max = 20) List<@NotBlank @Size(max = 80) String> workflowStateNames) {}
 
-public record ProjectEditForm(@NotBlank @Size(max = 120) String name, String description,
+public record ProjectEditForm(@NotBlank @Size(max = 120) String name,
+                              @Size(max = 2000) String description,
                               String projectPrefix,
-                              @Valid @NotEmpty List<WorkflowStateRow> states) {
+                              @Valid @NotEmpty @Size(max = 20) List<WorkflowStateRow> states) {
     public record WorkflowStateRow(String id, @NotBlank @Size(max = 80) String name) {}
 }
 
-public record TaskForm(@NotBlank @Size(max = 150) String title, String description,
+public record TaskForm(@NotBlank @Size(max = 150) String title,
+                       @Size(max = 2000) String description,
                        @NotNull Priority priority, TaskType type,
                        @Min(0) Integer storyPoints, UUID assigneeId, UUID testerId) {}
 
@@ -706,8 +714,9 @@ public record ReorderTaskForm(@NotNull @Min(0) Integer position) {}
 
 - `@Valid @ModelAttribute` plus `BindingResult`; on failure re-render the page with the modal open and the
   entered values preserved (`th:field`).
-- `description` is optional. `storyPoints` is optional and non-negative; assignee/tester are optional selects
-  populated from `users`.
+- `description` is optional and at most 2000 characters. `storyPoints` is optional and non-negative;
+  assignee/tester are optional selects populated from `users`. Project and task forms render description
+  validation errors and use a `maxlength="2000"` hint; page forms reject more than 20 workflow states.
 - **Follow-up #10:** registration validates confirmation equality in the controller and maps duplicate accounts
   to field/global errors; account email/password forms verify current password and map forbidden/duplicate
   errors. Admin status/role forms map self/last-admin guardrail failures to admin errors and invalid values are
@@ -849,21 +858,26 @@ Conventions:
 ### Request DTOs (`dto`)
 
 ```java
-public record CreateProjectRequest(@NotBlank @Size(max = 120) String name, String description,
+public record CreateProjectRequest(@NotBlank @Size(max = 120) String name,
+                                   @Size(max = 2000) String description,
                                    @NotBlank @Size(min = 2, max = 10)
                                    @Pattern(regexp = "[A-Za-z][A-Za-z0-9]{1,9}") String projectPrefix,
-                                   @Size(min = 1) List<@NotBlank @Size(max = 80) String> workflowStates) {}
+                                   @Size(min = 1, max = 20)
+                                   List<@NotBlank @Size(max = 80) String> workflowStates) {}
 
-public record UpdateProjectRequest(@NotBlank @Size(max = 120) String name, String description,
-                                   @Valid @Size(min = 1) List<WorkflowStateInput> workflowStates) {}
+public record UpdateProjectRequest(@NotBlank @Size(max = 120) String name,
+                                   @Size(max = 2000) String description,
+                                   @Valid @Size(min = 1, max = 20) List<WorkflowStateInput> workflowStates) {}
 
 public record WorkflowStateInput(UUID id, @NotBlank @Size(max = 80) String name) {}
 
-public record CreateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
+public record CreateTaskRequest(@NotBlank @Size(max = 150) String title,
+                                @Size(max = 2000) String description,
                                 Priority priority, TaskType type, @Min(0) Integer storyPoints,
                                 UUID assigneeId, UUID testerId) {}        // null priority -> MEDIUM, null type -> TASK
 
-public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
+public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title,
+                                @Size(max = 2000) String description,
                                 @NotNull Priority priority, TaskType type, @Min(0) Integer storyPoints,
                                 UUID assigneeId, UUID testerId) {}        // null type keeps current; null optional fields clear
 
@@ -873,8 +887,9 @@ public record ReorderTaskRequest(@NotNull @Min(0) Integer position) {}
 ```
 
 `CreateProjectRequest.workflowStates` is optional (omitted uses the seven defaults); when present it must be
-non-empty. On update, omitted `workflowStates` leaves states unchanged; entries with an id rename/reorder an
-existing state, entries without an id add a state, and omitted existing states are removed when task-free.
+non-empty and contain at most 20 states. Descriptions are capped at 2000 characters. On update, omitted
+`workflowStates` leaves states unchanged; entries with an id rename/reorder an existing state, entries without
+an id add a state, and omitted existing states are removed when task-free; at most 20 states are allowed.
 `UpdateProjectRequest` has no prefix field because prefixes are immutable. On task update, `priority` is
 required; `type` is optional (null keeps current); null `storyPoints`/`assigneeId`/`testerId` clear those
 optional fields. `reporterId` never appears in a request DTO. `ReorderTaskRequest.position` is the zero-based

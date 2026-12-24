@@ -14,7 +14,8 @@ import java.util.UUID;
  * state and position never come from this body. A null type keeps the current type; null assignee, tester, or
  * story points clear those optional fields. The reporter is never accepted here (ADR-0021).
  */
-public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title, String description,
+public record UpdateTaskRequest(@NotBlank @Size(max = 150) String title,
+                                @Size(max = 2000) String description,
                                 @NotNull Priority priority, TaskType type,
                                 @Min(0) Integer storyPoints,
                                 UUID assigneeId, UUID testerId) {

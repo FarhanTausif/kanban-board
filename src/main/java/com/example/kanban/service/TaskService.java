@@ -63,6 +63,8 @@ public class TaskService {
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Project " + projectId + " has no workflow states"));
         String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);
+        String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
+                Task.MAX_DESCRIPTION_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
         requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
         requireExistingUser(request.testerId(), "testerId", "Tester");
@@ -74,7 +76,7 @@ public class TaskService {
                 .projectId(projectId)
                 .ticketNumber(ticketNumber)
                 .title(title)
-                .description(request.description())
+                .description(description)
                 .type(type)
                 .storyPoints(storyPoints)
                 .stateId(initialState.getId())
@@ -109,11 +111,13 @@ public class TaskService {
         Project project = findProject(projectId);
         Task task = findTask(projectId, taskId);
         String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);
+        String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
+                Task.MAX_DESCRIPTION_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
         requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
         requireExistingUser(request.testerId(), "testerId", "Tester");
         task.setTitle(title);
-        task.setDescription(request.description());
+        task.setDescription(description);
         if (request.priority() != null) {
             task.setPriority(request.priority());
         }

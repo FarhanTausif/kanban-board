@@ -116,15 +116,16 @@ admin-set passwords, self/last-admin guardrails, session revocation on changes) 
 | `project_prefix` | `VARCHAR(10)` | NO | `UNIQUE`, `CHECK (project_prefix ~ '^[A-Z][A-Z0-9]{1,9}$')` | Immutable after creation; normalized uppercase; part of every ticket key; unique globally across projects (ADR-0020) |
 | `ticket_counter` | `BIGINT` | NO | `DEFAULT 0` | Last allocated project-local ticket number; incremented under a pessimistic lock on the owner's project row |
 | `name` | `VARCHAR(120)` | NO | `CHECK (btrim(name) <> '')` | Trimmed, non-empty; duplicates allowed |
-| `description` | `TEXT` | YES | — | Optional |
+| `description` | `TEXT` | YES | — | Optional; service limits it to `Project.MAX_DESCRIPTION_LENGTH` (2000) characters |
 | `created_at` | `TIMESTAMPTZ` | NO | — | Set on creation |
 | `updated_at` | `TIMESTAMPTZ` | NO | — | Set on creation and update |
 
 ### `workflow_states`
 
-Per-project ordered board columns (ADR-0019). Each project has at least one state; new projects receive the
-seven predefined states (`Backlog`, `To Do`, `In Progress`, `Review`, `Verification`, `Blocked`, `Done`) unless
-the create request supplies its own ordered list. State names are unique per project case-insensitively and at
+Per-project ordered board columns (ADR-0019). Each project has at least one and at most 20
+(`WorkflowState.MAX_STATES_PER_PROJECT`) states; new projects receive the seven predefined states (`Backlog`,
+`To Do`, `In Progress`, `Review`, `Verification`, `Blocked`, `Done`) unless the create request supplies its own
+ordered list. State names are unique per project case-insensitively and at
 most 80 characters. Positions are normalized to `0..n-1` by the service after every create/update. State access
 is always through the owner-scoped project and project-scoped state lookups.
 
@@ -145,7 +146,7 @@ is always through the owner-scoped project and project-scoped state lookups.
 | `project_id` | `UUID` | NO | FK → `projects(id)` ON DELETE RESTRICT | Immutable; project-scoped; no JPA association; ownership inherited from the project |
 | `ticket_number` | `BIGINT` | NO | `CHECK (ticket_number > 0)`, `UNIQUE (project_id, ticket_number)` | Project-local, starts at 1, immutable; allocated under the project row lock |
 | `title` | `VARCHAR(150)` | NO | `CHECK (btrim(title) <> '')` | Trimmed, non-empty |
-| `description` | `TEXT` | YES | — | Optional |
+| `description` | `TEXT` | YES | — | Optional; service limits it to `Task.MAX_DESCRIPTION_LENGTH` (2000) characters |
 | `type` | `VARCHAR(20)` | NO | `CHECK (type IN ('EPIC','STORY','TASK','BUG','ENHANCEMENT','SUB_TASK')) DEFAULT 'TASK'` | `TaskType` enum stored by name; create default `TASK` |
 | `story_points` | `INTEGER` | YES | `CHECK (story_points IS NULL OR story_points >= 0)` | Optional; clearing on update stores `NULL` |
 | `state_id` | `UUID` | NO | FK → `workflow_states(id)` ON DELETE RESTRICT | References a state belonging to the task's project; enforced by project-scoped service lookups |

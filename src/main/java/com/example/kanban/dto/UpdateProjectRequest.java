@@ -12,8 +12,9 @@ import java.util.List;
  * contain at least one entry: entries with an id rename/reorder existing states, entries without an id add
  * states, and omitted states are removed unless tasks still reference them (ADR-0019).
  */
-public record UpdateProjectRequest(@NotBlank @Size(max = 120) String name, String description,
-                                   @Valid @Size(min = 1) List<WorkflowStateInput> workflowStates) {
+public record UpdateProjectRequest(@NotBlank @Size(max = 120) String name,
+                                   @Size(max = 2000) String description,
+                                   @Valid @Size(min = 1, max = 20) List<WorkflowStateInput> workflowStates) {
 
     public ProjectRequest toProjectRequest() {
         List<WorkflowStateRequest> states = workflowStates == null ? null : workflowStates.stream()

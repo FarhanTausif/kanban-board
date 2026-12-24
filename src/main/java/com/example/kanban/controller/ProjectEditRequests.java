@@ -66,13 +66,13 @@ final class ProjectEditRequests {
     }
 
     /**
-     * Maps a service validation failure to the form field it belongs to. Name and prefix messages attach to
-     * their own field; workflow-state messages attach to the form's state-list field, which differs between
-     * project create ({@code workflowStateNames}) and project edit ({@code states}).
+     * Maps a service validation failure to the form field it belongs to. Name, description, and prefix
+     * messages attach to their own field; workflow-state messages attach to the form's state-list field,
+     * which differs between project create ({@code workflowStateNames}) and project edit ({@code states}).
      */
     static String formField(InvalidRequestException exception, String stateListField) {
         String field = exception.getField();
-        if ("name".equals(field) || "projectPrefix".equals(field)) {
+        if ("name".equals(field) || "description".equals(field) || "projectPrefix".equals(field)) {
             return field;
         }
         return stateListField;

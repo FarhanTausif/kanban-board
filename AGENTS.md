@@ -236,10 +236,12 @@ Rules:
   business-rule validation failures with `InvalidRequestException`; a bare `IllegalArgumentException` is
   never mapped and surfaces as a server error.
 - **Validation:** `@Valid` form and request DTOs, backed by service-level validation in `TextValidation` as the
-  last boundary: project name (`Project.MAX_NAME_LENGTH`), task title (`Task.MAX_TITLE_LENGTH`), and workflow
-  state name (`WorkflowState.MAX_NAME_LENGTH`) share the entity constants, so a service call cannot exceed the
-  column limits. The service maps request DTOs to entities and entities to response DTOs; controllers map HTTP
-  input to DTOs and DTOs to page models.
+  last boundary: project name (`Project.MAX_NAME_LENGTH`), project/task descriptions
+  (`Project.MAX_DESCRIPTION_LENGTH` / `Task.MAX_DESCRIPTION_LENGTH`, 2000), task title
+  (`Task.MAX_TITLE_LENGTH`), workflow state name (`WorkflowState.MAX_NAME_LENGTH`), and workflow state count
+  (`WorkflowState.MAX_STATES_PER_PROJECT`, 20) share the entity constants, so a service call cannot exceed the
+  limits. The service maps request DTOs to entities and entities to response DTOs; controllers map HTTP input to
+  DTOs and DTOs to page models.
 
 ## Learning goals (Spring internals)
 
