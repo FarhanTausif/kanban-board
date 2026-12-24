@@ -4,7 +4,7 @@ The schema has four tables: `users`, `projects`, `workflow_states`, and `tasks`.
 projects (`projects.owner_id`, added by `V3`), and a project defines its own ordered workflow columns
 (`workflow_states`, added by `V5`). Tasks belong to exactly one project and one workflow state; they inherit
 project ownership and have no `owner_id` of their own. Tickets also reference users as optional assignee and
-tester and as an immutable reporter (added by `V7`). `users` stores bootstrap-provisioned and test-fixture
+tester and as an immutable reporter (added by `V7`). `users` stores registered and bootstrap-provisioned
 accounts with case-insensitively unique usernames and emails, BCrypt password hashes, roles, and enabled status
 (`V2`, `V8`; see [ADR-0014](ADR-0014-users-table-ahead-of-spring-security.md),
 [ADR-0024](ADR-0024-spring-security-authentication.md), and [ADR-0025](ADR-0025-initial-admin-bootstrap.md)).
@@ -83,11 +83,11 @@ erDiagram
 
 ### `users`
 
-Accounts for authentication and future account management (`V2`, extended by `V8`). `model.User` maps the
-table and is currently written by the initial-admin bootstrap; self-registration, self-service profile changes,
-and admin status/role management arrive in follow-up sub-issue #10. Password hashes are BCrypt-encoded before
-persistence, have no getter, and are read only through the repository's `UserCredentials` projection for
-authentication (ADR-0024, ADR-0025).
+Accounts for authentication and management (`V2`, extended by `V8`). `model.User` maps the table and is written
+through `AccountService` for registration, self-service profile changes, admin status/role management, and the
+initial-admin bootstrap. Password hashes are BCrypt-encoded before persistence, have no getter, and are read
+only through the repository's `UserCredentials` projection for authentication and password verification
+(ADR-0024, ADR-0025).
 
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
@@ -95,18 +95,17 @@ authentication (ADR-0024, ADR-0025).
 | `username` | `VARCHAR(120)` | NO | `UNIQUE`, `CHECK (btrim(username) <> '')`, unique index on `lower(username)` | Trimmed 3–30 chars matching `[A-Za-z0-9._-]+`; login identifier and directory display name; unique case-insensitively |
 | `email` | `VARCHAR(254)` | NO | `CHECK (btrim(email) <> '')`, unique index on `lower(email)` | Trimmed, lowercased valid email; unique case-insensitively; added by `V8` (legacy rows get `user-<uuid>@legacy.invalid`) |
 | `password_hash` | `VARCHAR(255)` | NO | `CHECK (btrim(password_hash) <> '')` | BCrypt hash only; mapped for schema validation with no accessor and never leaves persistence/DTO boundaries; legacy `'!'` rows are disabled by `V8` |
-| `role` | `VARCHAR(30)` | NO | `CHECK (role IN ('USER', 'ADMIN')) DEFAULT 'USER'` | Account role (`UserRole`), not a ticket role; the first `ADMIN` is provisioned from startup configuration; `USER` accounts arrive with #10 registration/fixtures |
-| `enabled` | `BOOLEAN` | NO | `DEFAULT TRUE` | Disabled accounts cannot log in; #10 admin status changes revoke their sessions |
+| `role` | `VARCHAR(30)` | NO | `CHECK (role IN ('USER', 'ADMIN')) DEFAULT 'USER'` | Account role (`UserRole`), not a ticket role; established users register as `USER`; the first `ADMIN` is provisioned from startup configuration |
+| `enabled` | `BOOLEAN` | NO | `DEFAULT TRUE` | Disabled accounts cannot log in; disabling revokes their sessions |
 | `created_at` | `TIMESTAMPTZ` | NO | — | Set on creation |
 | `updated_at` | `TIMESTAMPTZ` | NO | — | Set on update |
 
 Account validation rules: usernames are 3–30 characters of `[A-Za-z0-9._-]`; emails are trimmed/lowercased and
 at most 254 characters; passwords are at least 15 characters, at most 72 UTF-8 bytes, and must not match
-entries in `src/main/resources/common-passwords.txt`. The initial-admin
-bootstrap validates these before creating an enabled `ADMIN` (ADR-0025). Self-registration, self-service email
-changes with current-password verification, and page-only admin status/role management (no hard delete, no
-admin-set passwords, self/last-admin guardrails, session revocation on changes) are pending follow-up #10
-(ADR-0024).
+entries in `src/main/resources/common-passwords.txt`. The initial-admin bootstrap validates these before
+creating an enabled `ADMIN` (ADR-0025). Self-registration creates enabled `USER` accounts; self-service email
+changes require current-password verification, and page-only admin status/role management enforces no hard
+delete, no admin-set passwords, and self/last-admin guardrails, with session revocation on changes (ADR-0024).
 
 ### `projects`
 
@@ -193,7 +192,7 @@ positions inside one transaction and a unique constraint would reject intermedia
 
 - **users → projects (1:N)** — A user owns zero or many projects; every project has exactly one owner whose
   `owner_id` is `NOT NULL`. Project reads, lists, counts, locks, updates, and deletes are owner-scoped; an
-  `ADMIN` role is reserved for account management (#10) and does not bypass board isolation. Cross-owner project ids behave as
+  `ADMIN` role manages accounts only and does not bypass board isolation. Cross-owner project ids behave as
   missing (404). Only the first-admin bootstrap's one-time legacy adoption (`reassignOwner`) moves projects.
 - **projects → workflow_states (1:N)** — Every project defines at least one ordered workflow state. Removing a
   state that still contains tasks is blocked by the service (409) and by the `ON DELETE RESTRICT` foreign key.
@@ -219,7 +218,7 @@ positions inside one transaction and a unique constraint would reject intermedia
 
 `priority` and `type` are stored as Java enum **names** (`EnumType.STRING`), never ordinals. `users.role` is
 stored as an enum name checked by the database and drives Spring Security authorities (`ROLE_USER`,
-`ROLE_ADMIN`); `ADMIN` is reserved for account management (#10), not other users' boards. The DB `CHECK` constraint and Java enum
+`ROLE_ADMIN`); `ADMIN` manages accounts only, not other users' boards. The DB `CHECK` constraint and Java enum
 must change together. Workflow state names are row data, not an enum.
 
 | Java type | DB check values | Notes |
@@ -252,12 +251,12 @@ BCrypt-hashed test accounts.
 | Layer | Package | Responsibility |
 |---|---|---|
 | Model | `com.example.kanban.model` | JPA entities `Project`, `Task`, `User`, `WorkflowState` + enums `Priority`, `TaskType`, `UserRole`; no Spring MVC/Thymeleaf annotations; `User` has no credential accessor |
-| Repository | `com.example.kanban.repository` | Spring Data JPA repositories + JPQL: owner-scoped `ProjectRepository`, project-scoped `TaskRepository`/`WorkflowStateRepository`, `UserRepository` with narrow credential projection and bootstrap account write |
-| Service | `com.example.kanban.service` | Business operations: owner-scoped `ProjectService`/`TaskService`, read-only `UserService`, `AccountService` (initial-admin provisioning), `CurrentUserProvider`, `SessionRevocation`; entity ↔ DTO mapping |
-| DTO | `com.example.kanban.dto` | Request/response records and page form records; `InitialAdminRequest`; only `UserSummaryResponse(id, username)` crosses public HTTP for users |
-| Controller | `com.example.kanban.controller` | `@Controller` Thymeleaf pages (projects, board, login) + `@RestController` `/api/v1` JSON + scoped exception advices |
-| Config | `com.example.kanban.config` | Security filter chain, `PasswordEncoder`, session registry/revocation support, API security handlers, CSRF cookie filter, `CurrentUserProvider`, initial-admin bootstrap, `Clock` |
-| Exception | `com.example.kanban.exception` | `ProjectNotFoundException`, `TaskNotFoundException`, `ProjectPrefixAlreadyUsedException`, `WorkflowStateNotFoundException`, `WorkflowStateInUseException`, `InvalidRequestException` |
+| Repository | `com.example.kanban.repository` | Spring Data JPA repositories + JPQL: owner-scoped `ProjectRepository`, project-scoped `TaskRepository`/`WorkflowStateRepository`, `UserRepository` with narrow credential projection and account writes |
+| Service | `com.example.kanban.service` | Business operations: owner-scoped `ProjectService`/`TaskService`, read-only `UserService`, `AccountService`, `CurrentUserProvider`, `SessionRevocation`; entity ↔ DTO mapping |
+| DTO | `com.example.kanban.dto` | Request/response records and page form records; `AccountResponse` for page models; only `UserSummaryResponse(id, username)` crosses public HTTP for users |
+| Controller | `com.example.kanban.controller` | `@Controller` Thymeleaf pages (projects, board, auth, account, admin) + `@RestController` `/api/v1` JSON + scoped exception advices + `CurrentUserAdvice` |
+| Config | `com.example.kanban.config` | Security filter chain, `PasswordEncoder`, session registry/revocation, API security handlers, CSRF cookie filter, `CurrentUserProvider`, initial-admin bootstrap, `Clock` |
+| Exception | `com.example.kanban.exception` | `ProjectNotFoundException`, `TaskNotFoundException`, `ProjectPrefixAlreadyUsedException`, `WorkflowStateNotFoundException`, `WorkflowStateInUseException`, `AccountNotFoundException`, `DuplicateAccountException`, `ForbiddenOperationException` |
 
 ## Source
 

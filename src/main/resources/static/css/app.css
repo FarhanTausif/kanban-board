@@ -487,7 +487,30 @@ a {
 }
 
 
-/* --- Auth --------------------------------------------------------------- */
+/* --- Auth, account, and admin ------------------------------------------- */
+
+.kb-nav-user {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.35rem;
+}
+
+.kb-nav-username {
+    color: var(--kb-ink);
+    font-size: 0.86rem;
+    font-weight: 700;
+}
+
+.kb-logout-form {
+    margin: 0;
+}
+
+.kb-nav-button {
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+}
 
 .kb-btn-block {
     width: 100%;
@@ -526,6 +549,13 @@ a {
     letter-spacing: -0.03em;
 }
 
+.kb-auth-switch {
+    margin-top: 1.35rem;
+    color: var(--kb-ink-muted);
+    font-size: 0.88rem;
+    text-align: center;
+}
+
 .kb-alert {
     padding: 0.75rem 0.9rem;
     margin-bottom: 1.1rem;
@@ -545,6 +575,86 @@ a {
     background: var(--kb-danger-soft);
     border-color: #e6bbb4;
     color: var(--kb-danger-strong);
+}
+
+.kb-section-title {
+    margin: 0 0 1rem;
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: -0.015em;
+}
+
+.kb-account-details {
+    display: grid;
+    gap: 0.85rem;
+}
+
+.kb-account-details dt {
+    color: var(--kb-ink-muted);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.kb-account-details dd {
+    margin: 0.15rem 0 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.kb-table {
+    --bs-table-bg: transparent;
+    font-size: 0.88rem;
+}
+
+.kb-table thead th {
+    border-color: var(--kb-border);
+    color: var(--kb-ink-muted);
+    font-size: 0.74rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.kb-table td,
+.kb-table th {
+    border-color: var(--kb-border);
+    padding: 0.75rem 0.65rem;
+}
+
+.kb-table-username {
+    font-weight: 800;
+}
+
+.kb-admin-inline-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+}
+
+.kb-admin-inline-form .kb-select {
+    min-width: 6.5rem;
+}
+
+.kb-status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 800;
+}
+
+.kb-status-active {
+    background: #dcebe5;
+    color: #235844;
+}
+
+.kb-status-disabled {
+    background: var(--kb-surface-muted);
+    color: var(--kb-ink-muted);
 }
 
 /* --- Workflow state builder --------------------------------------------- */

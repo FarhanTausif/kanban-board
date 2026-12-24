@@ -12,13 +12,35 @@
 
 <nav th:fragment="navbar" class="kb-navbar">
     <div class="container-fluid kb-navbar-inner">
-        <a class="kb-brand" th:href="@{/projects}">
+        <a class="kb-brand" th:href="${currentUser != null} ? @{/projects} : @{/login}">
             <span class="kb-brand-mark" aria-hidden="true">K</span>
             <span>Kanban Board</span>
         </a>
-        <ul class="kb-nav-links">
+        <ul class="kb-nav-links" th:if="${currentUser != null}">
             <li>
                 <a class="kb-nav-link" th:href="@{/projects}">All projects</a>
+            </li>
+            <li th:if="${currentUser.role().name() == 'ADMIN'}">
+                <a class="kb-nav-link" th:href="@{/admin/users}">Users</a>
+            </li>
+            <li>
+                <a class="kb-nav-link" th:href="@{/account}">Account</a>
+            </li>
+            <li class="kb-nav-user">
+                <span class="kb-nav-username" th:text="${currentUser.username()}">user</span>
+            </li>
+            <li>
+                <form method="post" th:action="@{/logout}" class="kb-logout-form">
+                    <button type="submit" class="kb-nav-link kb-nav-button">Log out</button>
+                </form>
+            </li>
+        </ul>
+        <ul class="kb-nav-links" th:if="${currentUser == null}">
+            <li>
+                <a class="kb-nav-link" th:href="@{/login}">Sign in</a>
+            </li>
+            <li>
+                <a class="kb-btn kb-btn-primary kb-btn-sm" th:href="@{/register}">Create account</a>
             </li>
         </ul>
     </div>
