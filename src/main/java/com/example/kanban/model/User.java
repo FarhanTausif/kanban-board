@@ -21,6 +21,12 @@ import java.util.UUID;
 @Table(name = "users")
 public class User {
 
+    public static final int MIN_USERNAME_LENGTH = 3;
+    public static final int MAX_USERNAME_LENGTH = 30;
+    public static final int MAX_EMAIL_LENGTH = 254;
+    public static final int MIN_PASSWORD_LENGTH = 12;
+    public static final int MAX_PASSWORD_BYTES = 72;
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "id", nullable = false, updatable = false, columnDefinition = "uuid")
@@ -29,7 +35,7 @@ public class User {
     @Column(name = "username", nullable = false, length = 120)
     private String username;
 
-    @Column(name = "email", nullable = false, length = 254)
+    @Column(name = "email", nullable = false, length = MAX_EMAIL_LENGTH)
     private String email;
 
     @Column(name = "password_hash", nullable = false, length = 255)

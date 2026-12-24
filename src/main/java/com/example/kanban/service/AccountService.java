@@ -25,12 +25,6 @@ import java.util.regex.Pattern;
 @Service
 public class AccountService {
 
-    static final int USERNAME_MIN_LENGTH = 3;
-    static final int USERNAME_MAX_LENGTH = 30;
-    static final int EMAIL_MAX_LENGTH = 254;
-    static final int PASSWORD_MIN_LENGTH = 12;
-    static final int PASSWORD_MAX_BYTES = 72;
-
     private static final Pattern USERNAME = Pattern.compile("^[A-Za-z0-9._-]+$");
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
@@ -84,10 +78,11 @@ public class AccountService {
             throw new InvalidRequestException("username", "username must not be blank");
         }
         String username = value.trim();
-        if (username.length() < USERNAME_MIN_LENGTH || username.length() > USERNAME_MAX_LENGTH
+        if (username.length() < User.MIN_USERNAME_LENGTH || username.length() > User.MAX_USERNAME_LENGTH
                 || !USERNAME.matcher(username).matches()) {
             throw new InvalidRequestException("username",
-                    "username must be 3-30 letters, digits, '.', '_' or '-'");
+                    "username must be " + User.MIN_USERNAME_LENGTH + "-" + User.MAX_USERNAME_LENGTH
+                            + " letters, digits, '.', '_' or '-'");
         }
         return username;
     }
@@ -97,20 +92,20 @@ public class AccountService {
             throw new InvalidRequestException("email", "email must not be blank");
         }
         String email = value.trim().toLowerCase(Locale.ROOT);
-        if (email.length() > EMAIL_MAX_LENGTH || !EMAIL.matcher(email).matches()) {
+        if (email.length() > User.MAX_EMAIL_LENGTH || !EMAIL.matcher(email).matches()) {
             throw new InvalidRequestException("email", "email must be a valid email address");
         }
         return email;
     }
 
     static String validatePassword(String value) {
-        if (value == null || value.length() < PASSWORD_MIN_LENGTH) {
+        if (value == null || value.length() < User.MIN_PASSWORD_LENGTH) {
             throw new InvalidRequestException("password",
-                    "password must be at least " + PASSWORD_MIN_LENGTH + " characters");
+                    "password must be at least " + User.MIN_PASSWORD_LENGTH + " characters");
         }
-        if (value.getBytes(StandardCharsets.UTF_8).length > PASSWORD_MAX_BYTES) {
+        if (value.getBytes(StandardCharsets.UTF_8).length > User.MAX_PASSWORD_BYTES) {
             throw new InvalidRequestException("password",
-                    "password must be at most " + PASSWORD_MAX_BYTES + " UTF-8 bytes");
+                    "password must be at most " + User.MAX_PASSWORD_BYTES + " UTF-8 bytes");
         }
         return value;
     }
