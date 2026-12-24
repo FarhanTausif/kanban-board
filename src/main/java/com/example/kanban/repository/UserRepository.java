@@ -17,10 +17,6 @@ import java.util.UUID;
  */
 public interface UserRepository extends JpaRepository<User, UUID> {
 
-    Optional<User> findById(UUID id);
-
-    boolean existsById(UUID id);
-
     @Query("SELECT u FROM User u ORDER BY LOWER(u.username), u.username")
     List<User> findAllOrderedByUsername();
 
