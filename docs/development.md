@@ -22,7 +22,7 @@
 | `KANBAN_ADMIN_EMAIL` | **yes** when no `ADMIN` exists | — | Initial admin email (valid address, unique case-insensitively) |
 | `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password (≥12 chars, ≤72 UTF-8 bytes; BCrypt-hashed) |
 | `KANBAN_SESSION_TIMEOUT` | no | `30m` | Session timeout (Spring duration syntax) |
-| `KANBAN_SESSION_COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS to mark the session cookie `Secure` |
+| `KANBAN_SESSION_COOKIE_SECURE` | no | `true` | Mark the session cookie `Secure`; set `false` only for plain HTTP local development |
 | `PGSUPERUSER` / `PGPASSWORD` | only for `dev-db.sh` | — | Admin credentials used to create role/databases (`PGSUPERPASSWORD` also accepted) |
 
 ```bash
@@ -31,7 +31,11 @@ export KANBAN_DB_PASSWORD='change-me-locally'
 export KANBAN_ADMIN_USERNAME=root
 export KANBAN_ADMIN_EMAIL=root@example.test
 export KANBAN_ADMIN_PASSWORD='change-this-admin-password'
+export KANBAN_SESSION_COOKIE_SECURE=false  # plain HTTP localhost only; default is true
 ```
+
+The session cookie is `Secure` by default. Set `KANBAN_SESSION_COOKIE_SECURE=false` only for plain HTTP
+localhost development, as in `.env.example`; omit it or keep it `true` behind HTTPS.
 
 The `change-me-locally` value is only an example placeholder; replace it with a local password you choose (and
 the same one you pass to `./scripts/dev-db.sh`). Never commit `.env` or real credentials. `.env` is ignored by git.
@@ -89,6 +93,7 @@ pg_isready
 
 export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='choose-a-locally-chosen-password'
+export KANBAN_SESSION_COOKIE_SECURE=false  # plain HTTP localhost only
 ./scripts/dev-db.sh
 
 ./gradlew bootRun
@@ -118,7 +123,8 @@ the same `KANBAN_DB_PASSWORD` also repairs a mismatched app credential.
 ### IDE run button (the Play button)
 
 1. Run → Edit Configurations → select the Spring Boot / `bootRun` configuration.
-2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user` and `KANBAN_DB_PASSWORD=<your local password>`.
+2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user`, `KANBAN_DB_PASSWORD=<your local password>`, and
+   `KANBAN_SESSION_COOKIE_SECURE=false` for plain HTTP localhost (the default is `true`).
 3. Apply, then run. Open `/login` and sign in, or check `curl -i http://localhost:8080/api/v1/projects` for `401`
    while signed out.
 4. If it still fails, confirm the app actually received the value (e.g. temporarily check the datasource log)
@@ -377,7 +383,7 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | Flyway history exists but schema is wrong (local only) | Manual changes | Drop and recreate `kanban_db` locally, then restart |
 | Startup fails with missing/invalid `KANBAN_ADMIN_*` | No `ADMIN` exists yet and bootstrap values are absent/invalid | Export valid `KANBAN_ADMIN_USERNAME`, `KANBAN_ADMIN_EMAIL`, `KANBAN_ADMIN_PASSWORD` (or sign in with an existing admin) |
 | A newly provisioned admin does not own legacy projects | Legacy local-user projects are transferred to the first admin only when legacy `'!'` password rows exist | Check `users.password_hash = '!'` legacy rows and startup logs |
-| Login fails with valid-looking credentials | Wrong username/email, disabled account, or wrong password | Check the account status and credentials; passwords are case-sensitive |
+| Login fails with valid-looking credentials | Wrong username/email, disabled account, wrong password, or `Secure` session cookie over plain HTTP | Check the account status and credentials (passwords are case-sensitive); over plain HTTP localhost, set `KANBAN_SESSION_COOKIE_SECURE=false` |
 | `403` on a page form POST | Missing/invalid `_csrf` hidden input or session cookie | Ensure the form is rendered by Thymeleaf with CSRF support and the session is valid |
 | `403` on an API mutation | CSRF cookie/header missing or mismatched | Send the `XSRF-TOKEN` cookie value in `X-XSRF-TOKEN` along with the session cookie |
 | `401` on `/api/v1/**` | Not signed in | Sign in first and reuse the `JSESSIONID` cookie |

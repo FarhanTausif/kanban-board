@@ -78,7 +78,8 @@ custom form login, BCrypt hashing, cookie-based CSRF for the API, and self-servi
 - **Sessions.** `IF_REQUIRED`, `changeSessionId` session-fixation protection, `SessionRegistry` and
   `HttpSessionEventPublisher`, `maximumSessions(-1)` with expired sessions redirected to `/login?expired`.
   Session timeout is `${KANBAN_SESSION_TIMEOUT:30m}`; session cookie is HTTP-only, `SameSite=Lax`, and
-  `Secure` is `${KANBAN_SESSION_COOKIE_SECURE:false}` for local HTTP.
+  `Secure` by default (`${KANBAN_SESSION_COOKIE_SECURE:true}`; set `false` only for plain HTTP local
+  development).
 - **CSRF.** `csrf.spa()` uses `CookieCsrfTokenRepository.withHttpOnlyFalse()`: the response writes
   `XSRF-TOKEN` (readable by the browser) and mutating requests must send it back in `X-XSRF-TOKEN` for the
   API or hidden `_csrf` on HTML forms. `CsrfCookieFilter` materializes the deferred token so the cookie is

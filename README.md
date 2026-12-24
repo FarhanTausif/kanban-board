@@ -52,7 +52,7 @@ environment; there is no default database password.
 | `KANBAN_ADMIN_EMAIL` | **yes** when no `ADMIN` exists | — | Initial admin email; normalized lower-case, unique |
 | `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password; ≥12 chars and ≤72 UTF-8 bytes; stored as a BCrypt hash |
 | `KANBAN_SESSION_TIMEOUT` | no | `30m` | Session timeout (Spring duration syntax) |
-| `KANBAN_SESSION_COOKIE_SECURE` | no | `false` | Set `true` behind HTTPS so the session cookie is `Secure` |
+| `KANBAN_SESSION_COOKIE_SECURE` | no | `true` | Mark the session cookie `Secure`; set `false` only for plain HTTP local development |
 | `PGSUPERUSER` / `PGPASSWORD` | no | — | Superuser used only by `scripts/dev-db.sh` |
 
 When no `ADMIN` account exists yet, startup provisions the first admin from the `KANBAN_ADMIN_*` values;
@@ -67,7 +67,11 @@ export KANBAN_DB_PASSWORD='choose-a-local-password'
 export KANBAN_ADMIN_USERNAME=root
 export KANBAN_ADMIN_EMAIL=root@example.test
 export KANBAN_ADMIN_PASSWORD='choose-a-local-admin-password'
+export KANBAN_SESSION_COOKIE_SECURE=false  # plain HTTP localhost only; default is true
 ```
+
+The session cookie is `Secure` by default. Set `KANBAN_SESSION_COOKIE_SECURE=false` only for plain HTTP
+localhost development, as in `.env.example`; omit it or keep it `true` behind HTTPS.
 
 Spring Boot does not read `.env` files by itself; load them first (`set -a; . ./.env; set +a`).
 
@@ -86,6 +90,7 @@ pg_isready
 # 1. Create the role and both databases (idempotent)
 export KANBAN_DB_USERNAME=kanban_user
 export KANBAN_DB_PASSWORD='choose-a-local-password'
+export KANBAN_SESSION_COOKIE_SECURE=false  # plain HTTP localhost only
 ./scripts/dev-db.sh
 
 # 2. Start the application
@@ -123,7 +128,8 @@ though your terminal has it — that produces `password authentication failed fo
 Fix, once per IDE:
 
 1. Run → Edit Configurations → select the `bootRun` / Spring Boot configuration.
-2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user` and `KANBAN_DB_PASSWORD=<your local password>`.
+2. Environment variables → add `KANBAN_DB_USERNAME=kanban_user`, `KANBAN_DB_PASSWORD=<your local password>`, and
+   `KANBAN_SESSION_COOKIE_SECURE=false` for plain HTTP localhost (the default is `true`).
 3. Apply, then run. Check unauthenticated access with
    `curl -i http://localhost:8080/api/v1/projects` (expect `401` until you sign in at `/login`).
 4. Terminal alternative: export the variables in the same shell before running (as in the quick start), e.g.
@@ -276,7 +282,7 @@ is read only in `config.SecurityCurrentUserProvider`.
 | `Connection refused` on 5432 | Start PostgreSQL (`pg_isready`) |
 | Tests fail connecting to `kanban_test` | Create it: `createdb -O kanban_user kanban_test` |
 | Startup fails with `Initial admin configuration is required` or invalid admin values | Export `KANBAN_ADMIN_USERNAME`, `KANBAN_ADMIN_EMAIL`, `KANBAN_ADMIN_PASSWORD` (or sign in with an existing admin) |
-| Login always fails | Use the configured username or email; passwords are case-sensitive and at least 12 characters |
+| Login always fails | Use the configured username or email; passwords are case-sensitive and at least 12 characters. Over plain HTTP localhost, also set `KANBAN_SESSION_COOKIE_SECURE=false` (the default is `true`) |
 | `403` on an API mutation | Send the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header and the session cookie |
 | `401` on `/api/v1/**` | Sign in first; API calls use the session cookie (`JSESSIONID`) |
 | Flyway checksum mismatch | An applied migration was edited; revert it and add a new `V…` file |

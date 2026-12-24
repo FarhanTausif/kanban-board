@@ -478,7 +478,7 @@ REST-enforced:
 37. CSRF: mutating API calls (`POST`/`PUT`/`DELETE`) must echo the `XSRF-TOKEN` cookie in the `X-XSRF-TOKEN`
     header; HTML forms carry hidden `_csrf`. Missing/invalid tokens are rejected (403). `GET` requests do not
     require a CSRF token.
-38. JSON only; authentication uses the session cookie (`JSESSIONID`, HttpOnly, SameSite=Lax, optional Secure);
+38. JSON only; authentication uses the session cookie (`JSESSIONID`, HttpOnly, SameSite=Lax, Secure by default);
     no CORS in the MVP. Before the first release, breaking changes evolve `/api/v1` in place (ADR-0022); from
     the first release onward, additive changes stay in `v1` and breaking changes add `/api/v2` (ADR-0018).
 39. Enums are serialized by name (`MEDIUM`, `URGENT`, `TASK`, `SUB_TASK`); workflow states are exposed by

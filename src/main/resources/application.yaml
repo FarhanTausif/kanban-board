@@ -41,7 +41,8 @@ server:
       cookie:
         http-only: true
         same-site: lax
-        secure: ${KANBAN_SESSION_COOKIE_SECURE:false}
+        # Secure by default; set KANBAN_SESSION_COOKIE_SECURE=false only for plain HTTP local development.
+        secure: ${KANBAN_SESSION_COOKIE_SECURE:true}
 
 kanban:
   admin:

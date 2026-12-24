@@ -146,8 +146,9 @@ Rules:
   `UserRepository.findCredentialsByLogin` + `BCryptPasswordEncoder`. Unauthenticated page requests redirect to
   `/login`; `/admin/**` requires `ROLE_ADMIN`; unauthenticated `/api/**` returns `401` ProblemDetail; denied or
   CSRF-invalid `/api/**` returns `403` ProblemDetail. `changeSessionId` fixes sessions on login; session
-  timeout is `${KANBAN_SESSION_TIMEOUT:30m}`; cookie is HttpOnly/SameSite=Lax and Secure when
-  `${KANBAN_SESSION_COOKIE_SECURE:false}` (set `true` behind HTTPS). `POST /logout` (never GET) invalidates the session and deletes
+  timeout is `${KANBAN_SESSION_TIMEOUT:30m}`; cookie is HttpOnly/SameSite=Lax and Secure by default
+  (`${KANBAN_SESSION_COOKIE_SECURE:true}`, set `false` only for plain HTTP local development). `POST /logout`
+  (never GET) invalidates the session and deletes
   `JSESSIONID`/`XSRF-TOKEN`.
 - **CSRF:** CSRF protection is always on. HTML forms include Spring Security's hidden `_csrf` token; API
   clients echo the `XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header (`csrf.spa()` + `CsrfCookieFilter`).
