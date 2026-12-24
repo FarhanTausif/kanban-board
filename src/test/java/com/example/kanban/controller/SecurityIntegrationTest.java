@@ -149,24 +149,36 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    void loginRejectsWrongPasswordsDisabledAccountsUnknownUsersAndMissingCsrf() throws Exception {
-        AccountFixture.insert(jdbcTemplate, DISABLED_ID, "disabled", "disabled@example.test", "USER", false);
-
+    void loginRejectsWrongPassword() throws Exception {
         mockMvc.perform(post("/login").with(csrf())
                         .param("username", AccountFixture.DEFAULT_USERNAME)
                         .param("password", "wrong-password-here"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    void loginRejectsDisabledAccount() throws Exception {
+        AccountFixture.insert(jdbcTemplate, DISABLED_ID, "disabled", "disabled@example.test", "USER", false);
+
         mockMvc.perform(post("/login").with(csrf())
                         .param("username", "disabled")
                         .param("password", PASSWORD))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    void loginRejectsUnknownUser() throws Exception {
         mockMvc.perform(post("/login").with(csrf())
                         .param("username", "nobody")
                         .param("password", PASSWORD))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/login?error"));
+    }
+
+    @Test
+    void loginRejectsMissingCsrfToken() throws Exception {
         mockMvc.perform(post("/login")
                         .param("username", AccountFixture.DEFAULT_USERNAME)
                         .param("password", PASSWORD))

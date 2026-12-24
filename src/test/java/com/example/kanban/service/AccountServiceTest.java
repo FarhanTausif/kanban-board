@@ -105,32 +105,69 @@ class AccountServiceTest {
     }
 
     @Test
-    void provisionInitialAdminRejectsMissingInvalidOrTakenConfiguration() {
+    void provisionInitialAdminRejectsMissingConfiguration() {
         when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
 
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(null))
                 .isInstanceOf(InvalidRequestException.class).hasMessageContaining("required");
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(projectRepository);
+    }
+
+    @Test
+    void provisionInitialAdminRejectsInvalidUsername() {
+        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
+
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("", "root@example.test", PASSWORD)))
                 .isInstanceOf(InvalidRequestException.class).hasMessageContaining("username");
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(projectRepository);
+    }
+
+    @Test
+    void provisionInitialAdminRejectsInvalidEmail() {
+        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
+
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("root", "not-an-email", PASSWORD)))
                 .isInstanceOf(InvalidRequestException.class).hasMessageContaining("email");
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(projectRepository);
+    }
+
+    @Test
+    void provisionInitialAdminRejectsShortPassword() {
+        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
+
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("root", "root@example.test", "short")))
                 .isInstanceOf(InvalidRequestException.class).hasMessageContaining("password");
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(projectRepository);
+    }
 
+    @Test
+    void provisionInitialAdminRejectsTakenUsername() {
+        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
         when(userRepository.existsByUsernameIgnoreCase("root")).thenReturn(true);
+
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("root", "root@example.test", PASSWORD)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("username");
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(projectRepository);
+    }
 
+    @Test
+    void provisionInitialAdminRejectsTakenEmail() {
+        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
         when(userRepository.existsByUsernameIgnoreCase("root")).thenReturn(false);
         when(userRepository.existsByEmailIgnoreCase("root@example.test")).thenReturn(true);
+
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("root", "root@example.test", PASSWORD)))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("email");
-
         verify(userRepository, never()).saveAndFlush(any());
         verifyNoInteractions(projectRepository);
     }
