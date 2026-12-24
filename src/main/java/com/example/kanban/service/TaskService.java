@@ -68,7 +68,6 @@ public class TaskService {
         requireExistingUser(request.testerId(), "testerId", "Tester");
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         TaskType type = request.type() == null ? TaskType.TASK : request.type();
-        UUID reporterId = currentUserId;
         int position = taskRepository.nextPosition(projectId, initialState.getId());
         long ticketNumber = project.nextTicketNumber();
         Task task = Task.builder()
@@ -82,7 +81,7 @@ public class TaskService {
                 .priority(priority)
                 .position(position)
                 .assigneeId(request.assigneeId())
-                .reporterId(reporterId)
+                .reporterId(currentUserId)
                 .testerId(request.testerId())
                 .build();
         Task saved = taskRepository.save(task);
