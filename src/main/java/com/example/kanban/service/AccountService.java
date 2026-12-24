@@ -6,15 +6,21 @@ import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.UserRepository;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Initial-admin provisioning for the security foundation.
@@ -27,6 +33,19 @@ public class AccountService {
 
     private static final Pattern USERNAME = Pattern.compile("^[A-Za-z0-9._-]+$");
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final Set<String> COMMON_PASSWORDS = loadCommonPasswords();
+
+    private static Set<String> loadCommonPasswords() {
+        try (InputStream in = new ClassPathResource("common-passwords.txt").getInputStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .lines()
+                    .map(String::strip)
+                    .filter(line -> !line.isEmpty())
+                    .collect(Collectors.toUnmodifiableSet());
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
 
     private final UserRepository userRepository;
     private final ProjectRepository projectRepository;
@@ -106,6 +125,10 @@ public class AccountService {
         if (value.getBytes(StandardCharsets.UTF_8).length > User.MAX_PASSWORD_BYTES) {
             throw new InvalidRequestException("password",
                     "password must be at most " + User.MAX_PASSWORD_BYTES + " UTF-8 bytes");
+        }
+        if (COMMON_PASSWORDS.contains(value.toLowerCase(Locale.ROOT))) {
+            throw new InvalidRequestException("password",
+                    "password is too common; choose a less predictable password");
         }
         return value;
     }

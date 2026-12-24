@@ -130,8 +130,9 @@ are tracked there and are not part of this change set.
       `password_hash` never appears in DTOs, page models, templates, JSON, or errors.
       Verify: `UserTest`, repository tests, architecture guard, template/DTO review, `SecurityIntegrationTest`.
 - [ ] Registration (`GET/POST /register`) validates username (3–30 `[A-Za-z0-9._-]+`), email (trimmed
-      lower-case, valid, ≤254, case-insensitively unique), password (≥12 chars, ≤72 UTF-8 bytes) and
-      confirmation; duplicate username/email is rejected; new accounts are enabled `USER` users. **#10**
+      lower-case, valid, ≤254, case-insensitively unique), password (≥15 chars, ≤72 UTF-8 bytes, not a
+      common password) and confirmation; duplicate username/email is rejected; new accounts are enabled `USER`
+      users. **#10**
       Verify: `AccountServiceTest`, `AuthPageControllerTest`, validation and duplicate tests.
 - [ ] Self-service `/account` supports own email update (normalized lower-case, case-insensitively unique) and
       password change (current password verified, new password validated and BCrypt-encoded, all sessions

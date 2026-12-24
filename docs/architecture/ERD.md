@@ -101,7 +101,8 @@ authentication (ADR-0024, ADR-0025).
 | `updated_at` | `TIMESTAMPTZ` | NO | — | Set on update |
 
 Account validation rules: usernames are 3–30 characters of `[A-Za-z0-9._-]`; emails are trimmed/lowercased and
-at most 254 characters; passwords are at least 12 characters and at most 72 UTF-8 bytes. The initial-admin
+at most 254 characters; passwords are at least 15 characters, at most 72 UTF-8 bytes, and must not match
+entries in `src/main/resources/common-passwords.txt`. The initial-admin
 bootstrap validates these before creating an enabled `ADMIN` (ADR-0025). Self-registration, self-service email
 changes with current-password verification, and page-only admin status/role management (no hard delete, no
 admin-set passwords, self/last-admin guardrails, session revocation on changes) are pending follow-up #10

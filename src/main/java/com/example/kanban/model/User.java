@@ -24,7 +24,7 @@ public class User {
     public static final int MIN_USERNAME_LENGTH = 3;
     public static final int MAX_USERNAME_LENGTH = 30;
     public static final int MAX_EMAIL_LENGTH = 254;
-    public static final int MIN_PASSWORD_LENGTH = 12;
+    public static final int MIN_PASSWORD_LENGTH = 15;
     public static final int MAX_PASSWORD_BYTES = 72;
 
     @Id

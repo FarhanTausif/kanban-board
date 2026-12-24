@@ -50,7 +50,7 @@ environment; there is no default database password.
 | `KANBAN_ADMIN_BOOTSTRAP_ENABLED` | no | `true` | Enable initial-admin provisioning at startup (must be `false` only in tests or intentionally adminless runs) |
 | `KANBAN_ADMIN_USERNAME` | **yes** when no `ADMIN` exists | — | Initial admin username; 3–30 chars `[A-Za-z0-9._-]` |
 | `KANBAN_ADMIN_EMAIL` | **yes** when no `ADMIN` exists | — | Initial admin email; normalized lower-case, unique |
-| `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password; ≥12 chars and ≤72 UTF-8 bytes; stored as a BCrypt hash |
+| `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password; ≥15 chars, ≤72 UTF-8 bytes, common passwords rejected; stored as a BCrypt hash |
 | `KANBAN_SESSION_TIMEOUT` | no | `30m` | Session timeout (Spring duration syntax) |
 | `KANBAN_SESSION_COOKIE_SECURE` | no | `true` | Mark the session cookie `Secure`; set `false` only for plain HTTP local development |
 | `PGSUPERUSER` / `PGPASSWORD` | no | — | Superuser used only by `scripts/dev-db.sh` |
@@ -282,7 +282,7 @@ is read only in `config.SecurityCurrentUserProvider`.
 | `Connection refused` on 5432 | Start PostgreSQL (`pg_isready`) |
 | Tests fail connecting to `kanban_test` | Create it: `createdb -O kanban_user kanban_test` |
 | Startup fails with `Initial admin configuration is required` or invalid admin values | Export `KANBAN_ADMIN_USERNAME`, `KANBAN_ADMIN_EMAIL`, `KANBAN_ADMIN_PASSWORD` (or sign in with an existing admin) |
-| Login always fails | Use the configured username or email; passwords are case-sensitive and at least 12 characters. Over plain HTTP localhost, also set `KANBAN_SESSION_COOKIE_SECURE=false` (the default is `true`) |
+| Login always fails | Use the configured username or email; passwords are case-sensitive and at least 15 characters (common passwords are rejected). Over plain HTTP localhost, also set `KANBAN_SESSION_COOKIE_SECURE=false` (the default is `true`) |
 | `403` on an API mutation | Send the `XSRF-TOKEN` cookie value in the `X-XSRF-TOKEN` header and the session cookie |
 | `401` on `/api/v1/**` | Sign in first; API calls use the session cookie (`JSESSIONID`) |
 | Flyway checksum mismatch | An applied migration was edited; revert it and add a new `V…` file |

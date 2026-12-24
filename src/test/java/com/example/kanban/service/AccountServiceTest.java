@@ -137,14 +137,38 @@ class AccountServiceTest {
     }
 
     @Test
-    void provisionInitialAdminRejectsShortPassword() {
+    void provisionInitialAdminRejectsPasswordShorterThanFifteenCharacters() {
         when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
 
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
-                new InitialAdminRequest("root", "root@example.test", "short")))
-                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("password");
+                new InitialAdminRequest("root", "root@example.test", "short-password")))
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("at least 15");
         verify(userRepository, never()).saveAndFlush(any());
         verifyNoInteractions(projectRepository);
+    }
+
+    @Test
+    void provisionInitialAdminRejectsCommonPasswordCaseInsensitively() {
+        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
+
+        assertThatThrownBy(() -> accountService.provisionInitialAdmin(
+                new InitialAdminRequest("root", "root@example.test", "PasswordPassword")))
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("common");
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(projectRepository);
+    }
+
+    @Test
+    void provisionInitialAdminAcceptsMinimumLengthNonCommonPassword() {
+        when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
+        when(userRepository.existsByUsernameIgnoreCase("root")).thenReturn(false);
+        when(userRepository.existsByEmailIgnoreCase("root@example.test")).thenReturn(false);
+        when(userRepository.findLegacyLocalAccountIds()).thenReturn(List.of());
+
+        assertThat(accountService.provisionInitialAdmin(
+                new InitialAdminRequest("root", "root@example.test", "violet-lanterns"))).isTrue();
+
+        verify(userRepository).saveAndFlush(any(User.class));
     }
 
     @Test

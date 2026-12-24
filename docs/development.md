@@ -20,7 +20,7 @@
 | `KANBAN_ADMIN_BOOTSTRAP_ENABLED` | no | `true` | Enables initial-admin provisioning at startup |
 | `KANBAN_ADMIN_USERNAME` | **yes** when no `ADMIN` exists | — | Initial admin username (3–30 chars `[A-Za-z0-9._-]`) |
 | `KANBAN_ADMIN_EMAIL` | **yes** when no `ADMIN` exists | — | Initial admin email (valid address, unique case-insensitively) |
-| `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password (≥12 chars, ≤72 UTF-8 bytes; BCrypt-hashed) |
+| `KANBAN_ADMIN_PASSWORD` | **yes** when no `ADMIN` exists | — | Initial admin password (≥15 chars, ≤72 UTF-8 bytes, common passwords rejected; BCrypt-hashed) |
 | `KANBAN_SESSION_TIMEOUT` | no | `30m` | Session timeout (Spring duration syntax) |
 | `KANBAN_SESSION_COOKIE_SECURE` | no | `true` | Mark the session cookie `Secure`; set `false` only for plain HTTP local development |
 | `PGSUPERUSER` / `PGPASSWORD` | only for `dev-db.sh` | — | Admin credentials used to create role/databases (`PGSUPERPASSWORD` also accepted) |

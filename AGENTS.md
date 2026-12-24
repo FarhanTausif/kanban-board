@@ -141,7 +141,8 @@ Rules:
 - **Account bootstrap:** Only the first `ADMIN` is provisioned at startup from `KANBAN_ADMIN_*` configuration;
   self-registration, self-service account pages, and admin account management are scheduled for follow-up
   sub-issue #10. Usernames are 3–30 chars `[A-Za-z0-9._-]+` unique case-insensitively; emails are trimmed
-  lower-case ≤254 unique case-insensitively; passwords are ≥12 chars and ≤72 UTF-8 bytes.
+  lower-case ≤254 unique case-insensitively; passwords are ≥15 chars, ≤72 UTF-8 bytes, and must not match
+  `src/main/resources/common-passwords.txt`.
 - **Authentication and sessions:** Form login accepts username or email case-insensitively via
   `UserRepository.findCredentialsByLogin` + `BCryptPasswordEncoder`. Unauthenticated page requests redirect to
   `/login`; `/admin/**` requires `ROLE_ADMIN`; unauthenticated `/api/**` returns `401` ProblemDetail; denied or

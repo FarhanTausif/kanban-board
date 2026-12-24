@@ -351,8 +351,9 @@ Invariants:
 13. A project has exactly one owner; a user may own zero or many projects. Tasks inherit ownership through
     their project and have no `owner_id`.
 14. Accounts have a unique case-insensitive username (3–30 chars `[A-Za-z0-9._-]+`) and email (trimmed
-    lower-case, ≤254); passwords are at least 12 characters and at most 72 UTF-8 bytes and are stored only as
-    BCrypt hashes. In #9 the initial-admin bootstrap creates an enabled `ADMIN`; #10 adds self-registration
+    lower-case, ≤254); passwords are at least 15 characters, at most 72 UTF-8 bytes, and rejected when they
+    match `src/main/resources/common-passwords.txt`; they are stored only as BCrypt hashes. In #9 the
+    initial-admin bootstrap creates an enabled `ADMIN`; #10 adds self-registration
     creating enabled `USER` accounts. Disabled accounts cannot sign in.
 15. **(Follow-up #10.)** Session status, role, and password changes revoke all sessions for the target
     account. Self-service email and password changes require an authenticated session; password changes verify
@@ -676,13 +677,13 @@ access renders `error/403`. Routes marked **(#10)** are pending follow-up sub-is
 public record RegisterForm(@NotBlank @Size(min = 3, max = 30)
                            @Pattern(regexp = "[A-Za-z0-9._-]+") String username,
                            @NotBlank @Email @Size(max = 254) String email,
-                           @NotBlank @Size(min = 12, max = 72) String password,
+                           @NotBlank @Size(min = 15, max = 72) String password,
                            @NotBlank String confirmPassword) {}
 
 public record EmailForm(@NotBlank @Email @Size(max = 254) String email) {}
 
 public record ChangePasswordForm(@NotBlank String currentPassword,
-                                 @NotBlank @Size(min = 12, max = 72) String newPassword,
+                                 @NotBlank @Size(min = 15, max = 72) String newPassword,
                                  @NotBlank String confirmPassword) {}
 
 public record AccountStatusForm(@NotNull Boolean enabled) {}

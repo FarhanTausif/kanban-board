@@ -360,8 +360,9 @@ Startup (InitialAdminBootstrap ApplicationRunner)
 Service-enforced / schema-backed:
 
 1. Every account has a unique case-insensitive username (3–30 chars, `[A-Za-z0-9._-]`), a unique
-   case-insensitive email (trimmed, lowercased, ≤254), BCrypt-encoded `password_hash`, role `USER`/`ADMIN`, and
-   `enabled` status. Plaintext passwords are never stored or logged.
+   case-insensitive email (trimmed, lowercased, ≤254), a password of at least 15 characters and at most 72
+   UTF-8 bytes that is not listed in `src/main/resources/common-passwords.txt`, a BCrypt-encoded
+   `password_hash`, role `USER`/`ADMIN`, and `enabled` status. Plaintext passwords are never stored or logged.
 2. Account creation is limited to the initial-admin bootstrap. Self-registration, self-service email/password
    changes, and admin status/role management are planned follow-up #10 rules (no hard delete; admins never set
    passwords).

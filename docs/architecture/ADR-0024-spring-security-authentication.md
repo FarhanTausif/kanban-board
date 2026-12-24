@@ -49,7 +49,8 @@ custom form login, BCrypt hashing, cookie-based CSRF for the API, and self-servi
   #10).
 - **Account rules.** Usernames are trimmed, 3–30 characters of `[A-Za-z0-9._-]` (no `@`), and unique
   case-insensitively; emails are trimmed, lowercased, bounded at 254 characters, and unique
-  case-insensitively; passwords are at least 12 characters and at most 72 UTF-8 bytes. In #9 these rules are
+  case-insensitively; passwords are at least 15 characters, at most 72 UTF-8 bytes, and rejected when they
+  match the common-password denylist (`src/main/resources/common-passwords.txt`). In #9 these rules are
   enforced for the initial-admin bootstrap; new registrations (`GET/POST /register`, creating enabled `USER`
   accounts and redirecting to `/login?registered`) arrive with #10.
 - **Self-service profile (sub-issue #10).** `GET /account` shows the current `AccountResponse`;
@@ -161,9 +162,10 @@ custom form login, BCrypt hashing, cookie-based CSRF for the API, and self-servi
   entry points, and public asset rules; `SecurityIntegrationTest` exercises real login by username and email
   (case-insensitive), bad/disabled/unknown login, missing/invalid CSRF, logout invalidation, API 401/403,
   admin route guard, and owner-isolation 404s.
-- `AccountServiceTest` and `InitialAdminBootstrapTest` cover initial-admin validation, BCrypt hashing
-  (`BCryptPasswordEncoder.matches` and hash ≠ raw password), bootstrap edge cases, and legacy project
-  reassignment. Registration, profile changes, and admin account-management tests land with #10.
+- `AccountServiceTest` and `InitialAdminBootstrapTest` cover initial-admin validation (minimum length and
+  common-password rejection), BCrypt hashing (`BCryptPasswordEncoder.matches` and hash ≠ raw password),
+  bootstrap edge cases, and legacy project reassignment. Registration, profile changes, and admin
+  account-management tests land with #10.
 - `scripts/verify-architecture.sh` keeps credentials out of controllers/DTOs; review checks that
   `password_hash`/`UserCredentials` stays in repository/config/AccountService and never appears in templates or
   JSON.
