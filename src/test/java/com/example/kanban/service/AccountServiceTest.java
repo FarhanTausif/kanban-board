@@ -1,6 +1,7 @@
 package com.example.kanban.service;
 
 import com.example.kanban.dto.InitialAdminRequest;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectRepository;
@@ -108,16 +109,16 @@ class AccountServiceTest {
         when(userRepository.existsByRole(UserRole.ADMIN)).thenReturn(false);
 
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(null))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("required");
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("required");
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("", "root@example.test", PASSWORD)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("username");
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("username");
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("root", "not-an-email", PASSWORD)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("email");
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("email");
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(
                 new InitialAdminRequest("root", "root@example.test", "short")))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("password");
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("password");
 
         when(userRepository.existsByUsernameIgnoreCase("root")).thenReturn(true);
         assertThatThrownBy(() -> accountService.provisionInitialAdmin(

@@ -1,6 +1,7 @@
 package com.example.kanban.config;
 
 import com.example.kanban.dto.InitialAdminRequest;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.service.AccountService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,11 +50,11 @@ class InitialAdminBootstrapTest {
     void failsStartupWhenConfigurationIsMissingOrInvalidAndNoAdminExists() {
         InitialAdminBootstrap bootstrap = new InitialAdminBootstrap(accountService,
                 new AdminBootstrapProperties(true, "", "", ""));
-        doThrow(new IllegalArgumentException("username must not be blank"))
+        doThrow(new InvalidRequestException("username", "username must not be blank"))
                 .when(accountService).provisionInitialAdmin(any());
 
         assertThatThrownBy(() -> bootstrap.run(null))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("username");
     }
 }

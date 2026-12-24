@@ -1,6 +1,7 @@
 package com.example.kanban.service;
 
 import com.example.kanban.dto.InitialAdminRequest;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectRepository;
@@ -55,7 +56,7 @@ public class AccountService {
             return false;
         }
         if (request == null) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException(
                     "Initial admin configuration is required when no ADMIN account exists");
         }
         String username = normalizeUsername(request.username());
@@ -80,12 +81,12 @@ public class AccountService {
 
     static String normalizeUsername(String value) {
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("username must not be blank");
+            throw new InvalidRequestException("username", "username must not be blank");
         }
         String username = value.trim();
         if (username.length() < USERNAME_MIN_LENGTH || username.length() > USERNAME_MAX_LENGTH
                 || !USERNAME.matcher(username).matches()) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException("username",
                     "username must be 3-30 letters, digits, '.', '_' or '-'");
         }
         return username;
@@ -93,21 +94,22 @@ public class AccountService {
 
     static String normalizeEmail(String value) {
         if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("email must not be blank");
+            throw new InvalidRequestException("email", "email must not be blank");
         }
         String email = value.trim().toLowerCase(Locale.ROOT);
         if (email.length() > EMAIL_MAX_LENGTH || !EMAIL.matcher(email).matches()) {
-            throw new IllegalArgumentException("email must be a valid email address");
+            throw new InvalidRequestException("email", "email must be a valid email address");
         }
         return email;
     }
 
     static String validatePassword(String value) {
         if (value == null || value.length() < PASSWORD_MIN_LENGTH) {
-            throw new IllegalArgumentException("password must be at least " + PASSWORD_MIN_LENGTH + " characters");
+            throw new InvalidRequestException("password",
+                    "password must be at least " + PASSWORD_MIN_LENGTH + " characters");
         }
         if (value.getBytes(StandardCharsets.UTF_8).length > PASSWORD_MAX_BYTES) {
-            throw new IllegalArgumentException(
+            throw new InvalidRequestException("password",
                     "password must be at most " + PASSWORD_MAX_BYTES + " UTF-8 bytes");
         }
         return value;
