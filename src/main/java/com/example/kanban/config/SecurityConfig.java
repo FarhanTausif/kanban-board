@@ -22,6 +22,7 @@ import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Session-based Spring Security wiring: form login with username or email, BCrypt password hashing, CSRF
@@ -70,7 +71,8 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry)
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, SessionRegistry sessionRegistry,
+                                                    JsonMapper jsonMapper)
             throws Exception {
         PathPatternRequestMatcher api = PathPatternRequestMatcher.pathPattern("/api/**");
         http
@@ -100,10 +102,10 @@ public class SecurityConfig {
                         .expiredUrl("/login?expired")
                         .sessionRegistry(sessionRegistry))
                 .exceptionHandling(exceptions -> exceptions
-                        .defaultAuthenticationEntryPointFor(new ApiAuthenticationEntryPoint(), api)
+                        .defaultAuthenticationEntryPointFor(new ApiAuthenticationEntryPoint(jsonMapper), api)
                         .defaultAuthenticationEntryPointFor(
                                 new LoginUrlAuthenticationEntryPoint("/login"), AnyRequestMatcher.INSTANCE)
-                        .defaultAccessDeniedHandlerFor(new ApiAccessDeniedHandler(), api)
+                        .defaultAccessDeniedHandlerFor(new ApiAccessDeniedHandler(jsonMapper), api)
                         .defaultAccessDeniedHandlerFor(new AccessDeniedHandlerImpl(), AnyRequestMatcher.INSTANCE))
                 .addFilterAfter(new CsrfCookieFilter(), CsrfFilter.class);
         return http.build();

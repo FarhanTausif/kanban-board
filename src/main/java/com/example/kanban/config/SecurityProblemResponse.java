@@ -2,52 +2,45 @@ package com.example.kanban.config;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.util.UriUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 
 /**
- * Writes the small, fixed set of security {@code ProblemDetail} JSON bodies without pulling a JSON mapper
- * into the security filter chain. Values are escaped defensively.
+ * Writes the small, fixed set of security {@code ProblemDetail} JSON bodies with the application's
+ * configured mapper, keeping serialization consistent with the REST advice.
  */
 final class SecurityProblemResponse {
+
+    private static final String ERROR_TYPE_BASE = "https://kanban.example/errors/";
 
     private SecurityProblemResponse() {
     }
 
-    static void write(HttpServletRequest request, HttpServletResponse response, int status, String type,
-                      String title, String detail) throws IOException {
-        String instance = request.getRequestURI();
-        String body = """
-                {"type":"https://kanban.example/errors/%s","title":"%s","status":%d,"detail":"%s","instance":"%s"}"""
-                .formatted(json(type), json(title), status, json(detail), json(instance));
+    static void write(HttpServletRequest request, HttpServletResponse response, JsonMapper jsonMapper,
+                      int status, String type, String title, String detail) throws IOException {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status), detail);
+        problem.setType(URI.create(ERROR_TYPE_BASE + type));
+        problem.setTitle(title);
+        problem.setInstance(instanceUri(request.getRequestURI()));
+
         response.setStatus(status);
         response.setContentType("application/problem+json");
         response.setCharacterEncoding("UTF-8");
         response.setHeader("Cache-Control", "no-store");
-        response.getWriter().write(body);
+        response.getWriter().write(jsonMapper.writeValueAsString(problem));
     }
 
-    private static String json(String value) {
-        StringBuilder escaped = new StringBuilder(value.length());
-        for (int index = 0; index < value.length(); index++) {
-            char character = value.charAt(index);
-            switch (character) {
-                case '"' -> escaped.append("\\\"");
-                case '\\' -> escaped.append("\\\\");
-                case '\b' -> escaped.append("\\b");
-                case '\f' -> escaped.append("\\f");
-                case '\n' -> escaped.append("\\n");
-                case '\r' -> escaped.append("\\r");
-                case '\t' -> escaped.append("\\t");
-                default -> {
-                    if (character < 0x20) {
-                        escaped.append("\\u%04x".formatted((int) character));
-                    } else {
-                        escaped.append(character);
-                    }
-                }
-            }
+    private static URI instanceUri(String requestUri) {
+        try {
+            return URI.create(requestUri);
+        } catch (IllegalArgumentException exception) {
+            return URI.create(UriUtils.encodePath(requestUri, StandardCharsets.UTF_8));
         }
-        return escaped.toString();
     }
 }
