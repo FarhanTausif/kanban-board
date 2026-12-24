@@ -99,7 +99,6 @@ class ProjectRepositoryTest {
         assertThat(projectRepository.findByOwnerIdAndId(AccountFixture.DEFAULT_USER_ID, saved.getId()))
                 .contains(saved);
         assertThat(projectRepository.findByOwnerIdAndId(OTHER_OWNER_ID, saved.getId())).isEmpty();
-        assertThat(projectRepository.existsByOwnerIdAndId(OTHER_OWNER_ID, saved.getId())).isFalse();
     }
 
     @Test

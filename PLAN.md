@@ -966,7 +966,6 @@ credential lookups.
 List<Project> findOrderedByOwner(@Param("ownerId") UUID ownerId);
 
 Optional<Project> findByOwnerIdAndId(UUID ownerId, UUID id);
-boolean existsByOwnerIdAndId(UUID ownerId, UUID id);
 boolean existsByProjectPrefix(String projectPrefix);
 
 @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -29,8 +29,6 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
 
     Optional<Project> findByOwnerIdAndId(UUID ownerId, UUID id);
 
-    boolean existsByOwnerIdAndId(UUID ownerId, UUID id);
-
     boolean existsByProjectPrefix(String projectPrefix);
 
     /**

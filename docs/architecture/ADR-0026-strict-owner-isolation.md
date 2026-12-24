@@ -24,10 +24,9 @@ We will enforce strict owner isolation for every project, board, and task operat
 
 - `ProjectService` resolves the current account id from `CurrentUserProvider.currentUserId()` and only uses
   owner-scoped repository methods:
-  `ProjectRepository.findOrderedByOwner(ownerId)`, `findByOwnerIdAndId(ownerId, projectId)`,
-  `existsByOwnerIdAndId(ownerId, projectId)`, and `findByIdAndOwnerIdForUpdate(projectId, ownerId)` for
-  ticket-number allocation. A project owned by another account behaves exactly like a missing project
-  (`ProjectNotFoundException` → 404).
+  `ProjectRepository.findOrderedByOwner(ownerId)`, `findByOwnerIdAndId(ownerId, projectId)`, and
+  `findByIdAndOwnerIdForUpdate(projectId, ownerId)` for ticket-number allocation. A project owned by another
+  account behaves exactly like a missing project (`ProjectNotFoundException` → 404).
 - `TaskService` first resolves the project through the same owner-scoped lookup, then uses project-scoped
   task/state methods (`findByProjectIdAndId`, `findAllForProject`, `findAllForProjectState`,
   `nextPosition`, etc.). A task, state, or board belonging to another owner's project is indistinguishable
