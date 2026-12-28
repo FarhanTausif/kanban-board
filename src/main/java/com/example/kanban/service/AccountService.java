@@ -14,6 +14,7 @@ import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.UserRepository;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,8 +82,19 @@ public class AccountService {
         if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new DuplicateAccountException("email", "That email is already registered.");
         }
-        User saved = userRepository.save(new User(username, email, passwordEncoder.encode(password),
-                UserRole.USER, true));
+        User saved;
+        try {
+            saved = userRepository.saveAndFlush(new User(username, email, passwordEncoder.encode(password),
+                    UserRole.USER, true));
+        } catch (DataIntegrityViolationException exception) {
+            if (isUsernameConstraintViolation(exception)) {
+                throw new DuplicateAccountException("username", "That username is already taken.");
+            }
+            if (isEmailConstraintViolation(exception)) {
+                throw new DuplicateAccountException("email", "That email is already registered.");
+            }
+            throw exception;
+        }
         return toResponse(saved);
     }
 
@@ -99,7 +111,14 @@ public class AccountService {
             throw new DuplicateAccountException("email", "That email is already registered.");
         }
         user.changeEmail(email);
-        userRepository.save(user);
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException exception) {
+            if (isEmailConstraintViolation(exception)) {
+                throw new DuplicateAccountException("email", "That email is already registered.");
+            }
+            throw exception;
+        }
         return toResponse(user);
     }
 
@@ -261,6 +280,45 @@ public class AccountService {
                     "password is too common; choose a less predictable password");
         }
         return value;
+    }
+
+    /**
+     * Constraint names for the case-insensitive unique columns on {@code users}. A concurrent registration or
+     * email change can pass the pre-check and still hit one of these indexes; the violation is translated
+     * back into a duplicate-account conflict so the controller can re-render the form instead of surfacing a
+     * 500 error.
+     */
+    private static final String USERNAME_CONSTRAINT = "uq_users_username";
+    private static final String USERNAME_LOWER_CONSTRAINT = "uq_users_username_lower";
+    private static final String EMAIL_CONSTRAINT = "uq_users_email_lower";
+
+    private static boolean isUsernameConstraintViolation(DataIntegrityViolationException exception) {
+        return constraintMessageContains(exception, USERNAME_CONSTRAINT, USERNAME_LOWER_CONSTRAINT);
+    }
+
+    private static boolean isEmailConstraintViolation(DataIntegrityViolationException exception) {
+        return constraintMessageContains(exception, EMAIL_CONSTRAINT);
+    }
+
+    private static boolean constraintMessageContains(DataIntegrityViolationException exception,
+                                                     String... constraintNames) {
+        Throwable cause = exception;
+        while (cause != null) {
+            String message = cause.getMessage();
+            if (message != null) {
+                for (String name : constraintNames) {
+                    if (message.contains(name)) {
+                        return true;
+                    }
+                }
+            }
+            Throwable next = cause.getCause();
+            if (next == cause) {
+                return false;
+            }
+            cause = next;
+        }
+        return false;
     }
 
     private static AccountResponse toResponse(User user) {

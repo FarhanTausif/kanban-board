@@ -92,7 +92,7 @@ class AccountServiceTest {
                 new RegisterRequest("  NewUser  ", "  New.User@Example.TEST ", PASSWORD));
 
         ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
-        verify(userRepository).save(saved.capture());
+        verify(userRepository).saveAndFlush(saved.capture());
         User user = saved.getValue();
         assertThat(user.getUsername()).isEqualTo("NewUser");
         assertThat(user.getEmail()).isEqualTo("new.user@example.test");
@@ -187,7 +187,7 @@ class AccountServiceTest {
 
         assertThat(user.getEmail()).isEqualTo("new@example.test");
         assertThat(response.email()).isEqualTo("new@example.test");
-        verify(userRepository).save(user);
+        verify(userRepository).saveAndFlush(user);
     }
 
     @Test
