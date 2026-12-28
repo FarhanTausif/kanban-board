@@ -90,10 +90,10 @@
                         <div class="mb-3">
                             <label class="kb-label" for="account-new-password">New password</label>
                             <input type="password" class="kb-input" id="account-new-password"
-                                   autocomplete="new-password" minlength="12" maxlength="72"
+                                   autocomplete="new-password" minlength="15" maxlength="72"
                                    th:field="*{newPassword}"
                                    th:classappend="${#fields.hasErrors('newPassword')} ? 'is-invalid'">
-                            <div class="kb-form-hint">At least 12 characters and at most 72 bytes.</div>
+                            <div class="kb-form-hint">At least 15 characters and at most 72 bytes.</div>
                             <div class="invalid-feedback" th:if="${#fields.hasErrors('newPassword')}"
                                  th:errors="*{newPassword}">Enter a new password.</div>
                         </div>

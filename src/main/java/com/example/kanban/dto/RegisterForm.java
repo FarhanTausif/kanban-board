@@ -20,7 +20,7 @@ public record RegisterForm(
         @Size(max = 254, message = "Email must be at most 254 characters.")
         String email,
         @NotBlank(message = "Password is required.")
-        @Size(min = 12, max = 72, message = "Password must be 12-72 characters.")
+        @Size(min = 15, max = 72, message = "Password must be 15-72 characters.")
         String password,
         @NotBlank(message = "Confirm your password.")
         String confirmPassword) {
