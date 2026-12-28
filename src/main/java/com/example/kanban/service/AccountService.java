@@ -157,8 +157,9 @@ public class AccountService {
         if (!enabled && target.getId().equals(actor.getId())) {
             throw new ForbiddenOperationException("You cannot disable your own account.");
         }
+        List<User> activeAdmins = userRepository.findActiveByRoleForUpdate(UserRole.ADMIN);
         if (!enabled && target.getRole() == UserRole.ADMIN && target.isEnabled()
-                && userRepository.countByRoleAndEnabledTrue(UserRole.ADMIN) <= 1) {
+                && activeAdmins.size() <= 1) {
             throw new ForbiddenOperationException("The last active administrator cannot be disabled.");
         }
         if (target.isEnabled() != enabled) {
@@ -181,8 +182,9 @@ public class AccountService {
         if (role == null) {
             throw new InvalidRequestException("role", "role is required");
         }
+        List<User> activeAdmins = userRepository.findActiveByRoleForUpdate(UserRole.ADMIN);
         if (target.getRole() == UserRole.ADMIN && target.isEnabled() && role == UserRole.USER
-                && userRepository.countByRoleAndEnabledTrue(UserRole.ADMIN) <= 1) {
+                && activeAdmins.size() <= 1) {
             throw new ForbiddenOperationException("The last active administrator cannot be demoted.");
         }
         if (target.getRole() != role) {

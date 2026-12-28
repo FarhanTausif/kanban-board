@@ -302,7 +302,8 @@ class AccountServiceTest {
 
         User otherAdmin = user(TARGET_ID, "other-admin", "other@example.test", PASSWORD, UserRole.ADMIN, true);
         when(userRepository.findById(TARGET_ID)).thenReturn(Optional.of(otherAdmin));
-        when(userRepository.countByRoleAndEnabledTrue(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.findActiveByRoleForUpdate(UserRole.ADMIN))
+                .thenReturn(List.of(otherAdmin));
 
         assertThatThrownBy(() -> accountService.changeEnabled(TARGET_ID, false))
                 .isInstanceOf(ForbiddenOperationException.class).hasMessageContaining("last active");
@@ -363,12 +364,45 @@ class AccountServiceTest {
 
         User otherAdmin = user(TARGET_ID, "other-admin", "other@example.test", PASSWORD, UserRole.ADMIN, true);
         when(userRepository.findById(TARGET_ID)).thenReturn(Optional.of(otherAdmin));
-        when(userRepository.countByRoleAndEnabledTrue(UserRole.ADMIN)).thenReturn(1L);
+        when(userRepository.findActiveByRoleForUpdate(UserRole.ADMIN))
+                .thenReturn(List.of(otherAdmin));
 
         assertThatThrownBy(() -> accountService.changeRole(TARGET_ID, UserRole.USER))
                 .isInstanceOf(ForbiddenOperationException.class).hasMessageContaining("last active");
         verify(userRepository, never()).save(any());
         verifyNoInteractions(sessionRevocation);
+    }
+
+    @Test
+    void changeEnabledAllowsDisablingAnAdminWhenAnotherActiveAdminExists() {
+        User actor = user(ACTOR_ID, "root", "root@example.test", PASSWORD, UserRole.ADMIN, true);
+        User target = user(TARGET_ID, "alice", "alice@example.test", PASSWORD, UserRole.ADMIN, true);
+        when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(actor));
+        when(userRepository.findById(TARGET_ID)).thenReturn(Optional.of(target));
+        when(userRepository.findActiveByRoleForUpdate(UserRole.ADMIN))
+                .thenReturn(List.of(actor, target));
+
+        AccountResponse response = accountService.changeEnabled(TARGET_ID, false);
+
+        assertThat(response.enabled()).isFalse();
+        verify(userRepository).save(target);
+        verify(sessionRevocation).revokeAll(TARGET_ID);
+    }
+
+    @Test
+    void changeRoleAllowsDemotingAnAdminWhenAnotherActiveAdminExists() {
+        User actor = user(ACTOR_ID, "root", "root@example.test", PASSWORD, UserRole.ADMIN, true);
+        User target = user(TARGET_ID, "alice", "alice@example.test", PASSWORD, UserRole.ADMIN, true);
+        when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(actor));
+        when(userRepository.findById(TARGET_ID)).thenReturn(Optional.of(target));
+        when(userRepository.findActiveByRoleForUpdate(UserRole.ADMIN))
+                .thenReturn(List.of(actor, target));
+
+        AccountResponse response = accountService.changeRole(TARGET_ID, UserRole.USER);
+
+        assertThat(response.role()).isEqualTo(UserRole.USER);
+        verify(userRepository).save(target);
+        verify(sessionRevocation).revokeAll(TARGET_ID);
     }
 
     @Test

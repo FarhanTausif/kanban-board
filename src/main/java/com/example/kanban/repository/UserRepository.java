@@ -2,7 +2,9 @@ package com.example.kanban.repository;
 
 import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -29,6 +31,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByRole(UserRole role);
 
     long countByRoleAndEnabledTrue(UserRole role);
+
+    /**
+     * Locks every active user with the given role so concurrent status/role changes serialize on the same
+     * rows. Used before the last-active-administrator guard so two admins cannot both pass the count check at
+     * once and leave zero active administrators.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT u FROM User u WHERE u.role = :role AND u.enabled = true")
+    List<User> findActiveByRoleForUpdate(@Param("role") UserRole role);
 
     @Query("""
            SELECT u.id AS id, u.username AS username, u.email AS email,
