@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -17,9 +18,15 @@ import java.util.UUID;
  * A user account. Accounts are created by self-registration, admin account management (status/role only), or
  * the initial-admin bootstrap; the schema stores only an encoded BCrypt hash, which is deliberately not
  * exposed through this entity (ADR-0024, ADR-0025).
+ *
+ * <p>{@code @DynamicUpdate} keeps each save from writing every column: an email change rewrites only
+ * {@code email} and {@code updated_at}, a role change only {@code role} and {@code updated_at}, and so on.
+ * This prevents a concurrent profile update from resurrecting a disabled flag that another transaction just
+ * wrote (M2).
  */
 @Entity
 @Table(name = "users")
+@DynamicUpdate
 public class User {
 
     public static final int MIN_USERNAME_LENGTH = 3;
