@@ -4,6 +4,7 @@ import com.example.kanban.dto.AccountResponse;
 import com.example.kanban.dto.ChangePasswordRequest;
 import com.example.kanban.dto.UpdateEmailRequest;
 import com.example.kanban.exception.DuplicateAccountException;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.service.AccountService;
 import org.junit.jupiter.api.Test;
@@ -140,7 +141,7 @@ class AccountPageControllerTest {
                 .andExpect(model().attributeHasFieldErrors("changePasswordForm", "confirmPassword"))
                 .andExpect(content().string(containsString("Passwords do not match.")));
 
-        doThrow(new IllegalArgumentException("Current password is incorrect."))
+        doThrow(new InvalidRequestException("currentPassword", "Current password is incorrect."))
                 .when(accountService).changePassword(any(ChangePasswordRequest.class));
 
         mockMvc.perform(post("/account/password")
@@ -152,8 +153,8 @@ class AccountPageControllerTest {
                 .andExpect(model().attributeHasFieldErrors("changePasswordForm", "currentPassword"))
                 .andExpect(content().string(containsString("Current password is incorrect.")));
 
-        doThrow(new IllegalArgumentException(
-                "New password must be different from the current password."))
+        doThrow(new InvalidRequestException(
+                "newPassword", "New password must be different from the current password."))
                 .when(accountService).changePassword(any(ChangePasswordRequest.class));
 
         mockMvc.perform(post("/account/password")

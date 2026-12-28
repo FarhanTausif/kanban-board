@@ -2,6 +2,7 @@ package com.example.kanban.controller;
 
 import com.example.kanban.dto.RegisterForm;
 import com.example.kanban.exception.DuplicateAccountException;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.service.AccountService;
 import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
@@ -63,6 +64,10 @@ public class AuthPageController {
             return "register";
         } catch (IllegalArgumentException exception) {
             binding.reject("invalid", exception.getMessage());
+            return "register";
+        } catch (InvalidRequestException exception) {
+            binding.rejectValue(exception.getField() == null ? "password" : exception.getField(),
+                    "invalid", exception.getMessage());
             return "register";
         }
         return "redirect:/login?registered";

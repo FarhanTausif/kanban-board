@@ -6,6 +6,7 @@ import com.example.kanban.dto.ChangePasswordRequest;
 import com.example.kanban.dto.EmailForm;
 import com.example.kanban.dto.UpdateEmailRequest;
 import com.example.kanban.exception.DuplicateAccountException;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.service.AccountService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -75,6 +76,10 @@ public class AccountPageController {
                     && exception.getMessage().startsWith("Current password")
                     ? "currentPassword"
                     : "newPassword";
+            binding.rejectValue(field, "invalid", exception.getMessage());
+            return renderAccount(model);
+        } catch (InvalidRequestException exception) {
+            String field = "password".equals(exception.getField()) ? "newPassword" : exception.getField();
             binding.rejectValue(field, "invalid", exception.getMessage());
             return renderAccount(model);
         }

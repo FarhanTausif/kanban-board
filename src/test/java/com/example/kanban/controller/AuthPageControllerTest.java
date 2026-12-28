@@ -3,6 +3,7 @@ package com.example.kanban.controller;
 import com.example.kanban.dto.AccountResponse;
 import com.example.kanban.dto.RegisterRequest;
 import com.example.kanban.exception.DuplicateAccountException;
+import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.service.AccountService;
 import org.junit.jupiter.api.Test;
@@ -159,7 +160,7 @@ class AuthPageControllerTest {
     @Test
     void postRegisterMapsServiceValidationErrorsToAGlobalError() throws Exception {
         when(accountService.register(any(RegisterRequest.class)))
-                .thenThrow(new IllegalArgumentException("email must be a valid email address"));
+                .thenThrow(new InvalidRequestException("email", "email must be a valid email address"));
 
         mockMvc.perform(post("/register")
                         .param("username", "new-user")
