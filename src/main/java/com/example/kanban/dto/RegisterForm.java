@@ -7,7 +7,7 @@ import jakarta.validation.constraints.Size;
 
 /**
  * HTML form for self-registration. Confirmation is checked by the controller; the service validates the same
- * rules again because it is the final boundary.
+ * rules again because it is the final boundary. {@link #toString()} never includes the passwords.
  */
 public record RegisterForm(
         @NotBlank(message = "Username is required.")
@@ -24,6 +24,12 @@ public record RegisterForm(
         String password,
         @NotBlank(message = "Confirm your password.")
         String confirmPassword) {
+
+    @Override
+    public String toString() {
+        return "RegisterForm[username=" + username + ", email=" + email
+                + ", password=<redacted>, confirmPassword=<redacted>]";
+    }
 
     public RegisterRequest toRequest() {
         return new RegisterRequest(username, email, password);
