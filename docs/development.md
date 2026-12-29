@@ -159,10 +159,19 @@ Key behavior to know when trying the app:
   global `ADMIN`; inaccessible project/board/task/member ids return `404`. An accessible project on which the
   caller may not act returns `403`. `ADMIN` and `PROJECT_MANAGER` may modify any ticket in an accessible
   project; a `USER` may modify (update/delete/move/reorder) only tickets they reported (otherwise `403`).
+- Assignment targets (`assigneeId`, `testerId`) must be existing active accounts. Regular members can choose
+  only accounts that already have project access (owner, explicit members, global `ADMIN`); targeting an
+  outsider is a `400` field validation error. `ADMIN` and `PROJECT_MANAGER` accounts may choose any active
+  account; assigning or testing with an outsider automatically adds one explicit project membership row unless
+  the account already has access. Unassigning (`null`) clears ticket references only and never removes
+  membership. The task modal picker is filtered accordingly and shows the auto-membership hint only to
+  `ADMIN`/`PROJECT_MANAGER`.
 - Project members are managed from the board's **Members** modal (or `/api/v1/projects/{p}/members`): the
   owner, `ADMIN`, and accessible `PROJECT_MANAGER` accounts can add existing active accounts or remove members;
-  regular members can view the list but not change it. Member JSON exposes only `id`, `projectId`, `userId`,
-  `username`, and `createdAt`.
+  regular members can view the list but not change it. Member removal remains allowed even when project tickets
+  reference the account as reporter, assignee, or tester; those references remain intact and the Members modal
+  warns with the referenced-ticket count. Member JSON exposes only `id`, `projectId`, `userId`, `username`, and
+  `createdAt`.
 - Self-service `/account` updates email and password. Changing the password verifies the current password,
   revokes all sessions for the account, and redirects to `/login?passwordChanged`.
 - Admin `/admin/users` can enable/disable accounts and change roles, but cannot disable/change their own
@@ -193,8 +202,10 @@ Key behavior to know when trying the app:
   (ADR-0023).
 - Task types are `EPIC`, `STORY`, `TASK`, `BUG`, `ENHANCEMENT`, `SUB_TASK` (default `TASK`); priorities are
   `LOW`, `MEDIUM`, `HIGH`, `URGENT` (default `MEDIUM`). Story points are optional and non-negative.
-- Assignee and tester are optional user ids from the read-only user directory. The reporter is resolved from
-  the signed-in user on creation and cannot be changed through request bodies.
+- Assignee and tester are optional active user ids from the read-only user directory; regular members see
+  only project-accessible accounts, while `ADMIN`/`PROJECT_MANAGER` see all active accounts and auto-add an
+  outside assignee/tester as a member. The reporter is resolved from the signed-in user on creation and cannot
+  be changed through request bodies.
 
 ## Manual smoke test
 
@@ -441,7 +452,9 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | Cross-project task URL returns 404 | Expected scoping behavior | Do not "fix"; the task is invisible outside its project |
 | Project/board/task/member URL returns 404 | Caller is not the owner, a member, or `ADMIN` | Expected access isolation; add the account as a project member if they should collaborate |
 | Accessible project or someone else's ticket returns 403 | Caller has access but not the role/ownership required | `USER` cannot update/delete projects or modify another reporter's ticket; use an `ADMIN`/`PROJECT_MANAGER` or the ticket's reporter |
-| `400` on adding a project member | Missing `userId`, owner, unknown user, or duplicate membership | Send an existing non-owner account id that is not already a member |
+| `400` on adding a project member | Missing `userId`, owner, unknown/disabled user, or duplicate membership | Send an existing active non-owner account id that is not already a member |
+| `400` on `assigneeId`/`testerId` | Missing/disabled account, or a regular member chose an account outside the project | Use an active project-accessible account; `ADMIN`/`PROJECT_MANAGER` may assign an outsider to auto-add membership |
+| Member removal warning in Members modal | Project tickets still reference the member as reporter, assignee, or tester | Expected; removal stays allowed and keeps ticket references intact — unassign or reassign tickets separately |
 | `404` on removing a project member | No membership row for that project/user | List members first; remove by `userId` |
 | `integrationTest` cannot find Docker | Docker/Podman absent | Keep using the local profile; run integration tests in CI |
 | IntelliJ uses wrong JDK | IDE JDK not set | Set project SDK/toolchain to 25 |

@@ -28,6 +28,16 @@ optional, deferred, or "will do later".
       member, duplicate/unknown/owner adds are `400`, and missing removals are `404`. Member JSON exposes only
       `id`, `projectId`, `userId`, `username`, `createdAt`.
       Verify: `ProjectMemberServiceTest`, repository tests for `V9`, REST/page/integration tests.
+- [ ] Assignment targets (`assigneeId`, `testerId`) must be existing active accounts. Regular members may choose
+      only accounts with existing project access; targeting an outsider is a `400` field validation error.
+      `ADMIN` and `PROJECT_MANAGER` may target an active outsider, which auto-adds one explicit membership row
+      unless the account already has access (owner, global `ADMIN`, or existing member). Unassignment clears
+      ticket references only and never removes membership.
+      Verify: `TaskServiceTest` assignment cases, `ProjectMemberServiceTest`, REST/security integration tests.
+- [ ] Member removal remains allowed even when project tickets reference the account as reporter, assignee, or
+      tester; ticket references remain intact. The Members modal warns with the referenced-ticket count while
+      still offering Remove to member managers.
+      Verify: `ProjectMemberServiceTest` count cases, `BoardPageControllerTest` modal assertions, integration tests.
 - [ ] Users can create tickets in accessible projects and update/delete/move/reorder their own tickets; a
       `USER` cannot update, delete, move, or reorder tickets reported by others (`403`), while `ADMIN` and
       `PROJECT_MANAGER` may modify any accessible ticket. Reporter remains resolved from `CurrentUserProvider`
@@ -35,9 +45,11 @@ optional, deferred, or "will do later".
       Verify: `TaskServiceTest` + REST/page/full-context tests for reporter ownership and module roles.
 - [ ] UI role gating: project create/edit/delete controls and board **Edit workflow** render only for
       `ADMIN`/`PROJECT_MANAGER`; non-modifiable task cards render read-only (no drag/move/reorder/edit/delete);
-      the Members modal appears on accessible boards with add/remove controls only for member managers.
-      Service-layer enforcement remains authoritative.
-      Verify: page MockMvc tests for manager/member/owner views and read-only ticket rendering.
+      the Members modal appears on accessible boards with add/remove controls only for member managers and warns
+      when a member is referenced by project tickets. Task modals source assignee/tester options from
+      `listAssignableUsers` (regular members: project-accessible active accounts; `ADMIN`/`PROJECT_MANAGER`: all
+      active accounts plus the auto-membership hint). Service-layer enforcement remains authoritative.
+      Verify: page MockMvc tests for manager/member/owner views, pickers, read-only tickets, and member warnings.
 - [ ] Project creation resolves its owner from `CurrentUserProvider`, never from a request body.
       Verify: service tests with mocked provider; request DTOs have no owner field.
 - [ ] `GET /projects` renders the signed-in user's projects with prefix, name, description, task count, and
@@ -116,9 +128,11 @@ optional, deferred, or "will do later".
       required priority (`LOW`/`MEDIUM`/`HIGH`/`URGENT`, default `MEDIUM`), editable and visible on both
       surfaces.
       Verify: model/constraint tests, create/update JSON and page tests, badge markup.
-- [ ] Optional non-negative `storyPoints`, optional existing `assigneeId`/`testerId`, and immutable
-      `reporterId` resolved from `CurrentUserProvider` are supported end-to-end. Missing user ids are rejected
-      with `400`; null optional fields clear on update; `reporterId` never appears in request DTOs.
+- [ ] Optional non-negative `storyPoints`, optional existing active `assigneeId`/`testerId` subject to the
+      assignment access policy, and immutable `reporterId` resolved from `CurrentUserProvider` are supported
+      end-to-end. Missing/disabled user ids and regular-member outsider assignments are rejected with `400`;
+      null optional fields clear on update without removing membership; `reporterId` never appears in request
+      DTOs.
       Verify: service validation tests, page/API tests, V7 constraint/FK tests, request DTO review.
 - [ ] Positions are per `(project, stateId)` and never negative.
       Verify: `nextPosition` tests; check-constraint rejection.
@@ -243,8 +257,8 @@ optional, deferred, or "will do later".
 - [ ] Responses are `application/json`; errors are `application/problem+json`.
       Verify: MockMvc `content().contentTypeCompatibleWith(...)`.
 - [ ] Validation failures return `400` with field errors; malformed JSON, illegal service input (for example
-      negative story points, missing assignee/tester user ids, or an out-of-range reorder position), and unknown
-      enum values return `400`.
+      negative story points, missing/disabled assignee/tester user ids, a regular-member outsider assignment,
+      invalid member add, or an out-of-range reorder position), and unknown enum values return `400`.
       Verify: MockMvc invalid-body tests + reorder out-of-range test.
 - [ ] Unknown project/task/workflow state, cross-project task access, cross-project workflow state ids, and
       another owner's ids return `404 ProblemDetail`.
@@ -344,7 +358,7 @@ optional, deferred, or "will do later".
 | Session form login accepts username or email case-insensitively; BCrypt-only password storage; no OAuth2/LDAP/MFA/password reset | ADR-0024 |
 | Account management is page-only in `v1`; no REST account/admin endpoints; no hard delete; admins never set passwords | ADR-0024 |
 | Initial admin is provisioned from `KANBAN_ADMIN_*` only when no `ADMIN` exists; invalid/missing values fail startup; legacy local-user projects adopt into it | ADR-0025 |
-| Projects belong to exactly one user; project access is owner + `project_members` + global `ADMIN`; `ADMIN`/`PROJECT_MANAGER` manage projects; `USER` modifies only own tickets; inaccessible ids 404, forbidden actions 403 | ADR-0015, ADR-0026, ADR-0027 |
+| Projects belong to exactly one user; project access is owner + `project_members` + global `ADMIN`; `ADMIN`/`PROJECT_MANAGER` manage projects and may auto-add outsider assignees; regular members assign only accessible accounts; unassignment keeps membership; member removal stays allowed with a referenced-ticket warning; `USER` modifies only own tickets; inaccessible ids 404, forbidden actions 403 | ADR-0015, ADR-0026, ADR-0027 |
 | Workflow states are per-project rows; at least one state; in-use removal returns 409 | ADR-0019 |
 | Ticket prefixes are immutable and unique; numbers are project-local and allocated under a project lock | ADR-0020 |
 | Only `UserSummaryResponse(id, username)` crosses `/api/v1`; `AccountResponse` is page-model only; `password_hash` never leaves persistence/auth code | ADR-0021, ADR-0024 |

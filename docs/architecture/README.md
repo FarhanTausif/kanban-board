@@ -8,8 +8,10 @@ per-project `workflow_states` rows (seven defaults: Backlog, To Do, In Progress,
 Blocked, Done). Tickets carry human-readable keys (`PREFIX-N`), type, optional story points, and references to
 users as assignee, reporter, and tester. **Access is role-based and membership-scoped**: project access
 belongs to the owner, explicit `project_members`, and global `ADMIN`; only `ADMIN`/`PROJECT_MANAGER`
-create/update/delete projects; `USER` accounts modify only tickets they reported. Inaccessible ids behave as
-missing (404); accessible-but-forbidden actions return 403 (ADR-0027). The core rule:
+create/update/delete projects; `USER` accounts modify only tickets they reported. Assignment targets are active
+accounts with project access unless an `ADMIN`/`PROJECT_MANAGER` auto-adds an outsider as a member;
+unassignment never removes membership, and member removal stays allowed with a ticket-reference warning.
+Inaccessible ids behave as missing (404); accessible-but-forbidden actions return 403 (ADR-0027). The core rule:
 **source dependencies point inward.** Framework, database, security, and HTTP are details around a layered
 service core.
 
@@ -281,7 +283,9 @@ POST /projects/{p}/tasks  or  POST /api/v1/projects/{p}/tasks
   → TaskService.createTask (write @Transactional)
   → ProjectAccessPolicy.lockAccessibleProject(p) (PESSIMISTIC_WRITE lock on admin or accessible project; else 404)
   → WorkflowStateRepository.findByProjectIdOrderByPositionAsc(p) first state
-  → validate title, storyPoints >= 0, assignee/tester user ids exist
+  → validate title, storyPoints >= 0
+  → reconcileAssignment: assignee/tester must be existing active accounts; regular members may only target
+    accounts with project access; ADMIN/PROJECT_MANAGER outsider targets auto-add one project_members row
   → defaults: priority = MEDIUM when null, type = TASK when null
   → reporter = ownerId (CurrentUserProvider)
   → TaskRepository.nextPosition(p, initialState.id)
@@ -353,9 +357,11 @@ GET /projects/{p}/board  or  GET /api/v1/projects/{p}/board
                   columns: List<BoardColumnResponse(stateId, stateName, position, tasks)>)
 ```
 
-The board page also loads `ProjectService.getProject(p)` for the in-place edit-workflow modal and
-`UserService.listUsers()` for the assignee/tester pickers, exposing `editProjectForm`, `editProjectAction`,
-`openProjectModal`, `editingProjectId`, `users`, `userNames`, `priorities`, `types`, and task modal state in
+The board page also loads `ProjectService.getProject(p)` for the in-place edit-workflow modal,
+`UserService.listUsers()` for display names (`userNames`), and `ProjectMemberService.listAssignableUsers(p)`
+for the assignee/tester pickers (`assignableUsers`, `canAssignOutsideProjectMembers`), exposing
+`editProjectForm`, `editProjectAction`, `openProjectModal`, `editingProjectId`, `priorities`, `types`, member
+data (`members`, `memberTicketReferences`, `canManageMembers`, `addableMembers`), and task modal state in
 addition to the board and task forms. `CurrentUserAdvice` adds `currentUser` (`AccountResponse`) to page models
 so the shared navbar shows the signed-in username, Account/Admin links, and a POST logout form. Drag-and-drop on
 the page is a progressive enhancement submitting the existing move form for cross-column drops and the
@@ -388,8 +394,12 @@ DELETE /api/v1/projects/{p}/members/{userId}   or POST /projects/{p}/members/{us
   → list: any accessible caller
   → add/remove/addable-users: requireCanManageMembers(project)
       (owner, ADMIN, or accessible PROJECT_MANAGER; regular member → 403)
-  → add validates userId required/not owner/exists/not duplicate (else 400)
-  → remove missing row → ProjectMemberNotFoundException → 404
+  → listAssignableUsers: active directory accounts filtered to existing project access for regular members,
+      all active accounts for ADMIN/PROJECT_MANAGER (which also sets canAssignOutsideProjectMembers)
+  → countMemberTicketReferences: distinct project tickets referencing each explicit member as
+      reporter, assignee, or tester (Members modal warning; removal remains allowed)
+  → add validates userId required/not owner/exists/enabled/not duplicate (else 400)
+  → remove missing row → ProjectMemberNotFoundException → 404; referenced tickets keep their references
   → responses expose ProjectMemberResponse(id, projectId, userId, username, createdAt)
 ```
 
@@ -464,9 +474,14 @@ Service-enforced / schema-backed:
     accessible project row (`PESSIMISTIC_WRITE`) and increments `ticket_counter`; the derived key is
     `projectPrefix + "-" + ticketNumber`. The same lock serializes task move and reorder positions.
 14. `storyPoints` is optional, zero or more when present, and cleared when null on update. `assigneeId` and
-    `testerId` are optional, must reference existing user rows, and are cleared when null on update.
+    `testerId` are optional, must reference existing enabled user rows, and are cleared when null on update.
+    `TaskService.reconcileAssignment` validates both targets before saving: accounts with existing project
+    access (owner, global `ADMIN`, explicit member) need no new membership; regular members may target only
+    such accounts (outsider target → `InvalidRequestException` on `assigneeId`/`testerId` → 400); `ADMIN` and
+    `PROJECT_MANAGER` may target an active outsider, which auto-adds one `project_members` row. Unassignment
+    clears ticket references only and never removes membership.
 15. `reporterId` is required, resolved from `CurrentUserProvider` on create, and never accepted from a request
-    DTO or changed by update.
+    DTO or changed by update. A missing or disabled assignment target is a validation failure (400).
 16. `createdAt` and `updatedAt` are set by the entity (`Instant.now()` in constructors, `touch()` on
     mutation); services never read the wall clock. `Project.nextTicketNumber()` owns the counter increment.
 17. Services map entities to DTOs; entities never leave the service layer.
@@ -564,7 +579,9 @@ Access control and user references (schema-enforced, V2/V3/V7/V8/V9):
 - Tasks inherit project access through their project and have no `owner_id`.
 - `project_members` grants non-owner accounts project access; the owner, members, and global `ADMIN` can access
   a project. `PROJECT_MANAGER`/`ADMIN` manage accessible projects and members; `USER` accounts modify only
-  tickets they reported.
+  tickets they reported. Assignment by `ADMIN`/`PROJECT_MANAGER` to an active outsider creates a membership
+  row; unassignment never deletes it, and member removal is allowed even when project tickets reference the
+  member (the Members modal shows the reference warning and counts).
 - `users` is mapped by `model.User`; `UserRepository` supports account writes for `AccountService` and the
   initial-admin bootstrap, with a narrow `UserCredentials` projection exposing `password_hash` only to
   authentication/password-change code. `password_hash` never appears in DTOs, page models, templates, or JSON.
@@ -572,8 +589,10 @@ Access control and user references (schema-enforced, V2/V3/V7/V8/V9):
   `config.SecurityCurrentUserProvider` from the authenticated `KanbanUserDetails` principal. Request DTOs never
   carry owner, reporter, or role ids/values.
 - `assignee_id`, `reporter_id`, and `tester_id` are ticket relationships (ADR-0021), not account roles. A
-  ticket may have an assignee or tester cleared on update; the reporter stays fixed after creation. User ids
-  are global (not owner-scoped) for ticket references, while the directory endpoint lists `id`/`username` only.
+  ticket may have an assignee or tester cleared on update without changing project membership; the reporter
+  stays fixed after creation. Assignment targets must be existing enabled accounts and are reconciled against
+  project access (outsiders auto-added only by `ADMIN`/`PROJECT_MANAGER`). User ids are global (not
+  owner-scoped) for ticket references, while the directory endpoint lists `id`/`username` only.
 - `V8` requires `users.email`, back-fills legacy rows with `user-<id>@legacy.invalid`, disables legacy
   `password_hash = '!'` rows, and adds case-insensitive unique indexes on username and email.
 - `V9` widens `users.role` to `USER`/`PROJECT_MANAGER`/`ADMIN` and creates `project_members` with unique
@@ -594,7 +613,7 @@ Access control and user references (schema-enforced, V2/V3/V7/V8/V9):
 | Project/board model | Project entity; one implicit board; board is a projection; no board table | 0007 |
 | Workflow states | Per-project `workflow_states` rows ordered by `position`; tasks reference `stateId`; default seven states; at least one state; in-use removal is 409; names unique per project case-insensitively | 0019 |
 | Task scoping | Project-scoped task and state repository methods; cross-project access is 404 | 0007, 0019 |
-| Project access | Owner + explicit `project_members` + global `ADMIN`; `PROJECT_MANAGER`/`ADMIN` manage accessible projects; `USER` ticket mutations limited to the reporter; inaccessible ids 404, forbidden actions 403 | 0015, 0026, 0027 |
+| Project access | Owner + explicit `project_members` + global `ADMIN`; `PROJECT_MANAGER`/`ADMIN` manage accessible projects; `USER` ticket mutations limited to the reporter; assignment targets must be active and project-accessible unless an `ADMIN`/`PROJECT_MANAGER` auto-adds an outsider; unassignment keeps membership; member removal stays allowed with a ticket-reference warning; inaccessible ids 404, forbidden actions 403 | 0015, 0026, 0027 |
 | Authentication | Spring Security form login (username or email, case-insensitive), BCrypt, session fixation protection, session registry revocation | 0024 |
 | Account management | Self-registration and `/account` email/password; admin `/admin/users` status/role guardrails over `USER`/`PROJECT_MANAGER`/`ADMIN`; page-only in v1; no hard delete | 0024, 0027 |
 | Initial admin | `KANBAN_ADMIN_*` startup provisioning only when no ADMIN exists; invalid/missing config fails startup; test profile disables; legacy project adoption | 0025 |

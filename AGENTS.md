@@ -7,8 +7,10 @@ Verification, Blocked, Done) and can customize them. Tickets carry human-readabl
 priority, optional story points, and user references for assignee, reporter, and tester. **Access is
 role-based and membership-scoped** (ADR-0027): project access belongs to the owner, explicit
 `project_members`, and global `ADMIN`; `ADMIN`/`PROJECT_MANAGER` manage projects; `USER` accounts modify only
-tickets they reported. Inaccessible ids behave as missing (404); accessible-but-forbidden actions return 403.
-Built as a Spring Boot Layered Architecture application.
+tickets they reported. Assignment targets must be active accounts with project access unless an
+`ADMIN`/`PROJECT_MANAGER` auto-adds an outsider as a member; unassignment never removes membership, and member
+removal stays allowed with a ticket-reference warning. Inaccessible ids behave as missing (404);
+accessible-but-forbidden actions return 403. Built as a Spring Boot Layered Architecture application.
 
 **Stack:** Java 25 LTS · Spring Boot 4.0.10 · Spring Security 7 · Gradle 9.9.2 · PostgreSQL 18 · Spring Data
 JPA / Hibernate 7 · JPQL · Flyway · Spring MVC (Thymeleaf + REST/JSON) · Bootstrap 5 · RFC 9457
@@ -32,8 +34,9 @@ Issue #5 enhancements are implemented: per-project workflow states (ADR-0019), t
 
 Issue #7 RBAC/membership is implemented on `enhancement/7-role-based-access-control`: three roles
 (`USER`, `PROJECT_MANAGER`, `ADMIN`), `V9` role check and `project_members` table, service-layer
-`ProjectAccessPolicy` for project/ticket/membership authorization, member API/page routes, role-gated UI,
-and ticket reporter ownership (ADR-0027).
+`ProjectAccessPolicy` for project/ticket/membership authorization, member API/page routes, role-aware
+assignee/tester pickers, assignment auto-membership for managers/admins, member-removal ticket-reference
+warnings, role-gated UI, and ticket reporter ownership (ADR-0027).
 
 Issue #6 security is implemented on `enhancement/6-spring-security-authentication`: Spring Security session
 authentication with username-or-email login, BCrypt-only password hashing, registration, self-service profile
@@ -109,12 +112,16 @@ Rules:
    Tasks inherit project access through their project and have no `owner_id`. Inaccessible ids return the same
    404 as missing ids; accessible-but-forbidden actions return 403. Only `ADMIN` and `PROJECT_MANAGER` create,
    update, or delete projects; `USER` accounts may modify only tickets they reported. Project managers manage
-   only projects they own or belong to.
+   only projects they own or belong to. Assignment targets must be existing active accounts: regular members
+   may choose only accounts that already have project access, while `ADMIN`/`PROJECT_MANAGER` may target an
+   outsider and auto-add one explicit membership row; unassignment never removes membership.
 10. Every project has at least one ordered workflow state. Every task belongs to exactly one project and one
     workflow state from that project; task and workflow-state access are project-scoped, never global.
 11. A task or workflow state from another project, or any task/project/member in an inaccessible project, is
     reported as missing (404), never fetched or modified. Ticket mutation by an accessible `USER` on a ticket
-    reported by another account returns 403.
+    reported by another account returns 403. Assignment by an accessible `USER` to an outsider is a 400 field
+    validation error; active outsider targets for `ADMIN`/`PROJECT_MANAGER` become project members
+    automatically, and unassignment clears references only.
 12. Task positions are scoped to `(project, stateId)`; workflow-state positions are ordered `0..n-1` per
     project. Priority never participates in ordering.
 13. Page controllers and REST controllers live in the same `controller` package; they share services and DTOs
@@ -177,11 +184,16 @@ Rules:
   explicit membership lives in `project_members` (`V9`). Access = owner + explicit members + global `ADMIN`.
   `ProjectAccessPolicy` is the single authorization authority: `ADMIN`/`PROJECT_MANAGER` create/update/delete
   projects (a manager must be owner/member); owner/`ADMIN`/accessible `PROJECT_MANAGER` manage members; `USER`
-  accounts update/delete/move/reorder only their own reported tickets (`403` otherwise). `ADMIN` uses global
-  project lookups; others use owner-or-member accessible lookups. Inaccessible ids are `404`. Never take
-  `owner_id`, `reporterId`, or roles from a request DTO; resolve owner/reporter/role through
-  `CurrentUserProvider` (including `currentUserRole()`), and never read `SecurityContextHolder` outside
-  `config`. Tasks inherit access through their project and get no `owner_id`.
+  accounts update/delete/move/reorder only their own reported tickets (`403` otherwise). Assignment targets must
+  be existing active accounts; regular members may target only accounts with existing project access
+  (`InvalidRequestException` → 400 field error for outsiders), while `ADMIN`/`PROJECT_MANAGER` may target an
+  active outsider and auto-add one `project_members` row unless the account already has access (owner/global
+  `ADMIN`/member); unassignment never deletes membership. Member removal is always allowed even with project
+  ticket references; the Members modal warns with counts. `ADMIN` uses global project lookups; others use
+  owner-or-member accessible lookups. Inaccessible ids are `404`. Never take `owner_id`, `reporterId`, or roles
+  from a request DTO; resolve owner/reporter/role through `CurrentUserProvider` (including
+  `currentUserRole()`), and never read `SecurityContextHolder` outside `config`. Tasks inherit access through
+  their project and get no `owner_id`.
 - **IDs and ticket keys:** UUIDs are assigned by Hibernate through
   `@GeneratedValue(strategy = GenerationType.UUID)` on the `@Id` field. Services never generate or accept ids
   (ADR-0017). Ticket keys are a second, human-readable identifier: `project_prefix` is required on create,
@@ -201,10 +213,13 @@ Rules:
   `state_id`, so renaming a state never rewrites tasks (ADR-0019).
 - **Task metadata:** `priority` enum `LOW/MEDIUM/HIGH/URGENT` defaults to `MEDIUM`; `type` enum
   `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK` defaults to `TASK`; both persist as enum names and have matching
-  DB checks. `story_points` is optional and `>= 0`. `assignee_id` and `tester_id` are optional existing user
-  ids; null clears them on update. `reporter_id` is required, resolved from `CurrentUserProvider` on create,
-  never accepted from a request DTO, and immutable afterwards. A missing user id is a validation failure (400).
-  Null `priority`/`type` keeps the existing value on update; the update API requires a priority (ADR-0021).
+  DB checks. `story_points` is optional and `>= 0`. `assignee_id` and `tester_id` are optional existing active
+  user ids; null clears them on update without changing membership. Targets must have project access unless
+  the caller is `ADMIN`/`PROJECT_MANAGER`, who auto-adds an outsider as a member; a regular member targeting an
+  outsider gets a 400 field error. `reporter_id` is required, resolved from `CurrentUserProvider` on create,
+  never accepted from a request DTO, and immutable afterwards. A missing or disabled user id is a validation
+  failure (400). Null `priority`/`type` keeps the existing value on update; the update API requires a priority
+  (ADR-0021).
 - **Projects own boards.** One implicit board per project; there is no board table or board entity. Columns
   are ordered by workflow state `position`; cards by task `position` within each `(project, stateId)`.
 - **Scoping:** every task and workflow-state operation takes a `projectId`, resolves the accessible project
@@ -232,10 +247,14 @@ Rules:
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
   content, no business rules in templates. Role gating is presentation only (services enforce): create/edit/
   delete project controls and board **Edit workflow** render only for `ADMIN`/`PROJECT_MANAGER`; non-modifiable
-  ticket cards render read-only (no drag/move/reorder/edit/delete, `draggable="false"`, with notice); the board
-  Members modal (`fragments/project-members-modal.html`) lists members on accessible boards and shows add/remove
-  controls only for member managers (`canManageMembers`, `addableMembers`). Drag JS ignores non-modifiable
-  cards. Only `model.Priority`, `model.TaskType`, and `model.UserRole` enums may be imported by
+  ticket cards render read-only (no drag/move/reorder/edit/delete, `draggable="false"`, with notice); task
+  modals load assignee/tester options from `assignableUsers` (regular members see project-accessible active
+  accounts; `ADMIN`/`PROJECT_MANAGER` see all active accounts plus the auto-membership hint) while `userNames`
+  still resolves display names; the board Members modal (`fragments/project-members-modal.html`) lists members
+  on accessible boards, shows add/remove controls only for member managers (`canManageMembers`,
+  `addableMembers`), and warns with `memberTicketReferences` counts when a member is referenced by project
+  tickets while keeping removal available. Drag JS ignores non-modifiable cards. Only `model.Priority`,
+  `model.TaskType`, and `model.UserRole` enums may be imported by
   controllers/service DTOs; never JPA entities. Project create maps duplicate-prefix
   failures to a field error; project update binds one `states` list of `{ id, name }` rows
   (`states[i].id`/`states[i].name`), so ids stay paired with their names, and maps invalid state lists and
@@ -255,7 +274,8 @@ Rules:
   mutations require CSRF. The API is pre-release and evolves `/api/v1` in place (ADR-0022); after the first
   release, additive changes stay in `v1` and breaking changes add `/api/v2` (ADR-0018).
 - **Status codes:** `200` for reads/updates, `201` + `Location` for create, `204` for delete, `400` for
-  validation/malformed input/`InvalidRequestException` (including owner/duplicate/unknown member adds), `401`
+  validation/malformed input/`InvalidRequestException` (including owner/duplicate/unknown member adds, disabled
+  or outsider assignment targets for regular members), `401`
   for unauthenticated `/api/**`, `403` for forbidden/CSRF-invalid `/api/**` (role or ticket-reporter denial on an
   accessible project), `404` for missing, cross-project, or inaccessible resources (including missing member
   rows), `409` for duplicate project prefix or removing an in-use workflow state, `415` for an unsupported

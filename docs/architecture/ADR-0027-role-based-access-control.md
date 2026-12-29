@@ -21,6 +21,11 @@ accounts only, and `UserRole` had two values (`USER`, `ADMIN`). The new requirem
 - Authorization is enforced at the service layer regardless of what the UI renders.
 - Inaccessible projects and tickets behave as missing (`404`); accessible resources on which the caller may not
   act return `403`.
+- Assignment targets (`assigneeId`, `testerId`) must be existing active accounts. Regular members may choose
+  only accounts that already have project access; `ADMIN` and `PROJECT_MANAGER` accounts may choose an active
+  outsider, which automatically grants that account explicit project membership.
+- Unassignment clears the ticket reference only and never removes project membership. Removing a member stays
+  allowed even when tickets reference that account, with a visible warning in the Members modal.
 
 The existing schema has no way to share a project with another account besides ownership, and services resolve
 projects only through owner-scoped repository methods. Roles also need to supply a third `users.role` value,
@@ -57,6 +62,11 @@ rules in a package-private `ProjectAccessPolicy` used by every project, ticket, 
     `ForbiddenOperationException` (403). This applies to update, delete, move, and reorder.
   - `canManageMembers` / `requireCanManageMembers` — the project owner (regardless of role), any `ADMIN`, and
     any `PROJECT_MANAGER` with project access may add/remove members. Regular members may not (403).
+  - `canAssignOutsideProjectMembers` — only `ADMIN` and `PROJECT_MANAGER` accounts may assign or test with
+    accounts outside the project and therefore auto-add membership; regular members must choose accounts with
+    existing project access.
+  - `hasProjectAccess(project, user)` — the owner, global `ADMIN`, and explicit members already have access
+    without creating a membership row. A non-member `PROJECT_MANAGER` does not.
 - **Project rules.** `ProjectService.createProject` is role-gated. `getProject`, `updateProject`,
   `deleteProject` resolve through the access policy: inaccessible → 404; a `USER` with access to an existing
   project gets 403 for update/delete. `listProjects` returns every project for `ADMIN`, otherwise only
@@ -68,24 +78,43 @@ rules in a package-private `ProjectAccessPolicy` used by every project, ticket, 
   manager) may create, read, list, and view tickets. Ticket reporter stays resolved from
   `CurrentUserProvider` and immutable; `USER` ticket mutations require the current account to be the
   reporter, while `ADMIN`/`PROJECT_MANAGER` may modify any ticket in a project they can access.
+- **Assignment access and auto-membership.** Create and update validate both optional `assigneeId` and
+  `testerId` through the same reconciliation pass: the target must exist and be enabled (otherwise
+  `InvalidRequestException` on that field → 400). If the target already has project access (owner, global
+  `ADMIN`, or explicit member), no membership row is created. A `USER` caller attempting to target an outsider
+  gets a 400 field validation error. An `ADMIN` or `PROJECT_MANAGER` targeting an outsider creates one explicit
+  `project_members` row for that account after all targets validate, so both assignee and tester can be added
+  in one request without duplicate rows. Unassigning (`null`) clears ticket references only and never deletes
+  membership; membership changes remain explicit manager/admin actions. Assignment auto-membership requires no
+  invitation or notification system.
 - **Membership service and API.** `ProjectMemberService` implements list (accessible project), can-manage flag,
-  addable-user listing (active directory accounts excluding the owner and current members; manager-only),
-  add, and remove. Membership routes are nested under the accessible project:
+  assignment eligibility (`canAssignOutsideProjectMembers`, `listAssignableUsers`), referenced-ticket counts
+  (`countMemberTicketReferences`), addable-user listing (active directory accounts excluding the owner and
+  current members; manager-only), add, and remove. `listAssignableUsers` returns active accounts with project
+  access (owner, explicit members, and global `ADMIN`) for regular members, and every active account for
+  `ADMIN`/`PROJECT_MANAGER`. `countMemberTicketReferences` counts distinct project tickets referencing each
+  explicit member as reporter, assignee, or tester for the Members modal warning. Membership routes are nested
+  under the accessible project:
   - `GET /api/v1/projects/{p}/members` → `ProjectMemberResponse[]` (accessible project).
   - `POST /api/v1/projects/{p}/members` with `{ "userId": "<uuid>" }` → `201` + `Location`
     `/api/v1/projects/{p}/members/{userId}` + `{ "id": "<memberRowId>" }`. Adding the owner, a duplicate
     member, a missing user, or a non-member user is validation failure `400`.
   - `DELETE /api/v1/projects/{p}/members/{userId}` → `204`; missing membership row →
-    `ProjectMemberNotFoundException` → 404.
+    `ProjectMemberNotFoundException` → 404. Removal is allowed even when project tickets reference the member
+    as reporter, assignee, or tester; those ticket references remain intact.
   - `ProjectMemberResponse(id, projectId, userId, username, createdAt)` is the only member JSON shape; it
-    exposes only the account id and username, never credentials.
+    exposes only the account id and username, never credentials. Assignment eligibility and reference counts
+    are page-model data, not changes to the member JSON contract.
 - **Page rules.** The board shows a Members modal when the signed-in account can access the project; Add and
   Remove controls appear only for callers who can manage members. Create/edit/delete project controls and
   the board's in-place **Edit workflow** action render only for `ADMIN` and `PROJECT_MANAGER`. Task
   move/reorder/edit/delete controls and drag handles render only when the ticket is modifiable by the current
   account (`ADMIN`/`PROJECT_MANAGER`, or the ticket's reporter); non-modifiable cards render read-only with a
-  notice and `draggable="false"`. These visibility rules are presentation only; the service layer enforces the
-  same rules.
+  notice and `draggable="false"`. The board loads assignee/tester pickers from `listAssignableUsers` (keeping a
+  full username map for card display) and shows the auto-membership hint only to `ADMIN`/`PROJECT_MANAGER`.
+  The Members modal lists each member's project ticket reference count and warns that removal keeps those
+  references, while still rendering the Remove control for member managers. These visibility and warning
+  rules are presentation only; the service layer enforces the same rules.
 - **Errors.** `ForbiddenOperationException` maps to `403` `ProblemDetail`
   (`https://kanban.example/errors/forbidden`) on `/api/v1` and to `error/403` on page routes.
   `ProjectMemberNotFoundException` and inaccessible projects map to `404` (`.../not-found`); a missing or
@@ -104,6 +133,10 @@ rules in a package-private `ProjectAccessPolicy` used by every project, ticket, 
 | Let `USER` members delete tickets they did not report | Requirement says tickets are owned by their creator; only admins/project managers act on others' tickets |
 | Add an `owner_id` column to `project_members` | Duplicates ownership already in `projects.owner_id`; owner access is derived, not a membership row |
 | Soft-remove or cascade-delete membership with the user | Accounts are never hard-deleted; membership rows are deleted explicitly with the project or through remove-member |
+| Let regular members assign any account without adding membership | The outsider could be referenced on a ticket without project access; combined with automatic membership only for managers/admins, regular members stay scoped to existing project-accessible accounts |
+| Auto-remove membership when a ticket is unassigned | Access is independent of individual ticket fields and should not disappear as a side effect of editing a ticket; unassignment only clears the reference |
+| Block member removal while tickets still reference the account | Requirement keeps removal allowed while ticket references remain; a visible warning plus explicit manager/admin confirmation path avoids silent access loss without blocking administration |
+| Auto-unassign tickets on member removal | Mixed team rules and audit behavior; unassignment is a separate ticket edit and removal must preserve references |
 
 ## Consequences
 
@@ -118,6 +151,9 @@ rules in a package-private `ProjectAccessPolicy` used by every project, ticket, 
 - `ADMIN` gains global project/ticket/member access as a support role while still managing accounts through
   page-only `/admin/users`.
 - Membership is a small, project-scoped table with referential integrity and a uniqueness guarantee.
+- Assignment access is enforced with the same service-layer policy: regular members cannot expose project
+  tickets to outsiders, while managers/admins can bring an outsider into the project in one assignment step and
+  receive clear feedback when a member removal leaves ticket references behind.
 
 **Negative / costs**
 
@@ -132,15 +168,17 @@ rules in a package-private `ProjectAccessPolicy` used by every project, ticket, 
   project lifecycle scenarios.
 - Project deletion must remove `project_members` rows before the project; cross-owner/access tests need
   membership fixtures.
+- Assignment writes can now create membership rows as a side effect and must validate both targets before
+  saving any; disabled accounts are rejected as assignment targets.
 
 **Neutral / follow-up**
 
 - `docs/architecture/ADR-0026-strict-owner-isolation.md`, `AGENTS.md`, `PLAN.md`, architecture README, ERD,
   development/DoD guides, and skills describe the role/membership model.
 - No REST account/admin endpoints are added; member management is the only new `/api/v1` resource family.
-- Role/membership behavior is covered by `ProjectServiceTest`, `TaskServiceTest`, `ProjectMemberServiceTest`,
-  controller slice tests, `RestApiIntegrationTest`, `SecurityIntegrationTest`, and repository tests including
-  `V9` constraints.
+- Role/membership/assignment behavior is covered by `ProjectServiceTest`, `TaskServiceTest`,
+  `ProjectMemberServiceTest`, controller slice tests, `RestApiIntegrationTest`, `SecurityIntegrationTest`, and
+  repository tests including `V9` constraints.
 
 ## Compliance
 
@@ -150,7 +188,10 @@ rules in a package-private `ProjectAccessPolicy` used by every project, ticket, 
   `ProjectMemberRepository`, and `ProjectMemberService` implement membership; Flyway `validate` passes and
   schema tests cover unique/FK constraints.
 - Service tests cover role gates, accessible/inaccessible resolution, admin global access, owner/member
-  checks, and reporter ownership; full-context/REST tests cover 403 vs 404, member add/remove, and ticket
-  ownership; page tests cover role-gated controls, read-only cards, and the members modal.
+  checks, reporter ownership, assignment eligibility, auto-membership, unassignment preserving membership, and
+  member ticket-reference counts; full-context/REST tests cover 403 vs 404, member add/remove/reference
+  warnings, assignment auto-membership, and ticket ownership; page tests cover role-gated controls, read-only
+  cards, role-aware pickers, and the members modal warning.
 - Review rejects request DTO fields for roles/owner/reporter, controller-side authorization, unscoped
-  project/task lookups, or UI-only gating; `./scripts/verify-architecture.sh` and `./gradlew check` are green.
+  project/task lookups, UI-only gating, assignment targets outside the access policy, or membership deletion on
+  unassignment; `./scripts/verify-architecture.sh` and `./gradlew check` are green.
