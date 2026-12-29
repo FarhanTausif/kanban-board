@@ -14,8 +14,10 @@ import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
+import com.example.kanban.model.ProjectMember;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.model.WorkflowState;
 import com.example.kanban.repository.ProjectMemberRepository;
@@ -38,9 +40,11 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -133,8 +137,12 @@ class TaskServiceTest {
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
         when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
-        when(userRepository.existsById(ASSIGNEE_ID)).thenReturn(true);
-        when(userRepository.existsById(TESTER_ID)).thenReturn(true);
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "assignee", UserRole.USER, true)));
+        when(userRepository.findById(TESTER_ID)).thenReturn(Optional.of(
+                user(TESTER_ID, "tester", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(true);
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, TESTER_ID)).thenReturn(true);
 
         taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, Priority.HIGH, TaskType.BUG,
                 5, ASSIGNEE_ID, TESTER_ID));
@@ -148,6 +156,7 @@ class TaskServiceTest {
         assertThat(task.getAssigneeId()).isEqualTo(ASSIGNEE_ID);
         assertThat(task.getReporterId()).isEqualTo(REPORTER_ID);
         assertThat(task.getTesterId()).isEqualTo(TESTER_ID);
+        verify(projectMemberRepository, never()).save(any());
     }
 
     @Test
@@ -284,7 +293,7 @@ class TaskServiceTest {
         when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
                 .thenReturn(List.of(backlog()));
-        when(userRepository.existsById(ASSIGNEE_ID)).thenReturn(false);
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
                 new TaskRequest("Task", null, null, TaskType.TASK, null, ASSIGNEE_ID, null)))
@@ -293,13 +302,158 @@ class TaskServiceTest {
                 .extracting(exception -> ((InvalidRequestException) exception).getField())
                 .isEqualTo("assigneeId");
 
-        when(userRepository.existsById(TESTER_ID)).thenReturn(false);
+        when(userRepository.findById(TESTER_ID)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
                 new TaskRequest("Task", null, null, TaskType.TASK, null, null, TESTER_ID)))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining(TESTER_ID.toString())
                 .extracting(exception -> ((InvalidRequestException) exception).getField())
                 .isEqualTo("testerId");
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void regularMemberCannotAssignOrTestWithAnOutsideAccount() {
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "outsider", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
+                new TaskRequest("Task", null, null, TaskType.TASK, null, ASSIGNEE_ID, null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("must already be a member")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("assigneeId");
+
+        when(userRepository.findById(TESTER_ID)).thenReturn(Optional.of(
+                user(TESTER_ID, "outsider", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, TESTER_ID)).thenReturn(false);
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
+                new TaskRequest("Task", null, null, TaskType.TASK, null, null, TESTER_ID)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("must already be a member")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("testerId");
+
+        verify(projectMemberRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void projectManagerAutoAddsOutsiderAssigneeAndTesterAsMembers() {
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.PROJECT_MANAGER);
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "assignee", UserRole.USER, true)));
+        when(userRepository.findById(TESTER_ID)).thenReturn(Optional.of(
+                user(TESTER_ID, "tester", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(false);
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, TESTER_ID)).thenReturn(false);
+
+        taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null, TaskType.TASK, null,
+                ASSIGNEE_ID, TESTER_ID));
+
+        ArgumentCaptor<ProjectMember> memberships = ArgumentCaptor.forClass(ProjectMember.class);
+        verify(projectMemberRepository, times(2)).save(memberships.capture());
+        assertThat(memberships.getAllValues())
+                .extracting(ProjectMember::getProjectId, ProjectMember::getUserId)
+                .containsExactly(
+                        tuple(PROJECT_ID, ASSIGNEE_ID),
+                        tuple(PROJECT_ID, TESTER_ID));
+        ArgumentCaptor<Task> saved = ArgumentCaptor.forClass(Task.class);
+        verify(taskRepository).save(saved.capture());
+        assertThat(saved.getValue().getAssigneeId()).isEqualTo(ASSIGNEE_ID);
+        assertThat(saved.getValue().getTesterId()).isEqualTo(TESTER_ID);
+    }
+
+    @Test
+    void projectManagerAutoAddsTheSameOutsiderOnlyOnceWhenAssigningBothRoles() {
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.PROJECT_MANAGER);
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "assignee", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(false);
+
+        taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null, TaskType.TASK, null,
+                ASSIGNEE_ID, ASSIGNEE_ID));
+
+        verify(projectMemberRepository).save(any(ProjectMember.class));
+    }
+
+    @Test
+    void managerAssignmentDoesNotCreateMembershipForTheOwnerOrAGlobalAdmin() {
+        UUID adminId = UUID.fromString("15151515-1515-1515-1515-151515151515");
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.PROJECT_MANAGER);
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(taskRepository.nextPosition(PROJECT_ID, BACKLOG_STATE_ID)).thenReturn(0);
+        when(userRepository.findById(OWNER_ID)).thenReturn(Optional.of(
+                user(OWNER_ID, "owner", UserRole.PROJECT_MANAGER, true)));
+        when(userRepository.findById(adminId)).thenReturn(Optional.of(
+                user(adminId, "admin", UserRole.ADMIN, true)));
+
+        taskService.createTask(PROJECT_ID, new TaskRequest("Task", null, null, TaskType.TASK, null,
+                OWNER_ID, adminId));
+
+        verify(projectMemberRepository, never()).existsByProjectIdAndUserId(any(), any());
+        verify(projectMemberRepository, never()).save(any());
+    }
+
+    @Test
+    void assignmentRejectsDisabledAccountsEvenForProjectManagers() {
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.PROJECT_MANAGER);
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "disabled", UserRole.USER, false)));
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
+                new TaskRequest("Task", null, null, TaskType.TASK, null, ASSIGNEE_ID, null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("disabled")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("assigneeId");
+
+        verify(projectMemberRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    void managerAssignmentDoesNotAutoAddAMemberWhenAnotherTargetIsInvalid() {
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.PROJECT_MANAGER);
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdOrderByPositionAsc(PROJECT_ID))
+                .thenReturn(List.of(backlog()));
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "outsider", UserRole.USER, true)));
+        when(userRepository.findById(TESTER_ID)).thenReturn(Optional.empty());
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> taskService.createTask(PROJECT_ID,
+                new TaskRequest("Task", null, null, TaskType.TASK, null, ASSIGNEE_ID, TESTER_ID)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining(TESTER_ID.toString())
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("testerId");
+
+        verify(projectMemberRepository, never()).save(any());
         verify(taskRepository, never()).save(any());
     }
 
@@ -393,8 +547,12 @@ class TaskServiceTest {
         when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
-        when(userRepository.existsById(ASSIGNEE_ID)).thenReturn(true);
-        when(userRepository.existsById(TESTER_ID)).thenReturn(true);
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "assignee", UserRole.USER, true)));
+        when(userRepository.findById(TESTER_ID)).thenReturn(Optional.of(
+                user(TESTER_ID, "tester", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(true);
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, TESTER_ID)).thenReturn(true);
 
         TaskResponse response = taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("Renamed", "Description", Priority.URGENT, TaskType.ENHANCEMENT, 8,
@@ -407,6 +565,58 @@ class TaskServiceTest {
         assertThat(response.reporterId()).isEqualTo(REPORTER_ID);
         assertThat(task.getReporterId()).isEqualTo(REPORTER_ID);
         assertThat(response.testerId()).isEqualTo(TESTER_ID);
+        verify(projectMemberRepository, never()).save(any());
+    }
+
+    @Test
+    void adminUpdateAutoAddsAnOutsiderAndUnassignmentKeepsMembership() {
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.ADMIN);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
+                .thenReturn(Optional.of(review()));
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "outsider", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(false);
+
+        TaskResponse assigned = taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("Assigned", null, Priority.HIGH, TaskType.TASK, null, ASSIGNEE_ID, null));
+
+        assertThat(assigned.assigneeId()).isEqualTo(ASSIGNEE_ID);
+        ArgumentCaptor<ProjectMember> membership = ArgumentCaptor.forClass(ProjectMember.class);
+        verify(projectMemberRepository).save(membership.capture());
+        assertThat(membership.getValue().getProjectId()).isEqualTo(PROJECT_ID);
+        assertThat(membership.getValue().getUserId()).isEqualTo(ASSIGNEE_ID);
+
+        TaskResponse unassigned = taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("Unassigned", null, Priority.HIGH, TaskType.TASK, null, null, null));
+
+        assertThat(unassigned.assigneeId()).isNull();
+        assertThat(unassigned.testerId()).isNull();
+        verify(projectMemberRepository, never()).delete(any());
+        verify(projectMemberRepository).save(any(ProjectMember.class));
+    }
+
+    @Test
+    void regularMemberCannotAssignAnOutsiderWhenUpdatingTheirOwnTicket() {
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
+                user(ASSIGNEE_ID, "outsider", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(false);
+
+        assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("Hijacked assignee", null, Priority.HIGH, TaskType.TASK, null,
+                        ASSIGNEE_ID, null)))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("must already be a member")
+                .extracting(exception -> ((InvalidRequestException) exception).getField())
+                .isEqualTo("assigneeId");
+        assertThat(task.getAssigneeId()).isNull();
+        verify(projectMemberRepository, never()).save(any());
+        verify(taskRepository, never()).save(any());
     }
 
     @Test
@@ -471,7 +681,7 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
-        when(userRepository.existsById(ASSIGNEE_ID)).thenReturn(false);
+        when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("Renamed", null, Priority.LOW, TaskType.BUG, 2, ASSIGNEE_ID, null)))
@@ -871,6 +1081,10 @@ class TaskServiceTest {
 
     private Task task(UUID id, long ticketNumber, UUID stateId, int position, Instant updatedAt) {
         return taskReportedBy(REPORTER_ID, id, ticketNumber, stateId, position, updatedAt);
+    }
+
+    private User user(UUID id, String username, UserRole role, boolean enabled) {
+        return TestEntities.withId(new User(username, username + "@example.test", "hash", role, enabled), id);
     }
 
     private Task taskReportedBy(UUID reporterId, UUID id, long ticketNumber, UUID stateId, int position,

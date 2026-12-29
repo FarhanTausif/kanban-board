@@ -678,6 +678,146 @@ class RestApiIntegrationTest {
     }
 
     @Test
+    void regularMemberCanOnlyAssignOrTestProjectAccessibleAccounts() throws Exception {
+        String projectId = createProject("Assignment access");
+        addMember(owner(), projectId, OTHER_USER_ID);
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Outside assignee", "assigneeId": "%s"}
+                                """.formatted(SECOND_MANAGER_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+        mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Outside tester", "testerId": "%s"}
+                                """.formatted(SECOND_MANAGER_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+
+        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"Member ticket\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Member ticket", "priority": "MEDIUM", "assigneeId": "%s"}
+                                """.formatted(SECOND_MANAGER_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Member ticket", "priority": "MEDIUM", "testerId": "%s"}
+                                """.formatted(SECOND_MANAGER_ID)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Member ticket", "priority": "MEDIUM",
+                                 "assigneeId": "%s", "testerId": "%s"}
+                                """.formatted(OTHER_USER_ID, AccountFixture.DEFAULT_USER_ID)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assigneeId").value(OTHER_USER_ID.toString()))
+                .andExpect(jsonPath("$.testerId").value(AccountFixture.DEFAULT_USER_ID.toString()));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/members", projectId).with(owner()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].userId").value(OTHER_USER_ID.toString()));
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks", projectId).with(owner()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)));
+    }
+
+    @Test
+    void managerAndAdminAutoAddOutsidersAndUnassignmentKeepsMembership() throws Exception {
+        UUID outsiderId = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+        AccountFixture.insert(jdbcTemplate, outsiderId, "outsider", "outsider@example.test", "USER", true);
+        String projectId = createProject("Auto membership");
+
+        String taskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(owner()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Auto members", "assigneeId": "%s", "testerId": "%s"}
+                                """.formatted(SECOND_MANAGER_ID, outsiderId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/members", projectId).with(owner()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[?(@.userId == '" + SECOND_MANAGER_ID + "')]", hasSize(1)))
+                .andExpect(jsonPath("$[?(@.userId == '" + outsiderId + "')]", hasSize(1)));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(owner()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Unassigned assignee", "priority": "MEDIUM",
+                                 "assigneeId": null, "testerId": "%s"}
+                                """.formatted(outsiderId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assigneeId").value(nullValue()))
+                .andExpect(jsonPath("$.testerId").value(outsiderId.toString()));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/members", projectId).with(owner()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[?(@.userId == '" + SECOND_MANAGER_ID + "')]", hasSize(1)));
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId).with(secondManager()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/members/{userId}", projectId, outsiderId)
+                        .with(owner()).with(csrf()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId)
+                        .with(account(outsiderId, "outsider", "outsider@example.test", UserRole.USER)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(owner()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.testerId").value(outsiderId.toString()));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(admin()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Admin reassigns", "priority": "HIGH",
+                                 "assigneeId": "%s", "testerId": "%s"}
+                                """.formatted(SECOND_MANAGER_ID, outsiderId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assigneeId").value(SECOND_MANAGER_ID.toString()))
+                .andExpect(jsonPath("$.testerId").value(outsiderId.toString()));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/members", projectId).with(owner()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[?(@.userId == '" + outsiderId + "')]", hasSize(1)));
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId)
+                        .with(account(outsiderId, "outsider", "outsider@example.test", UserRole.USER)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void adminHasGlobalAccessToProjectsTicketsAndMembership() throws Exception {
         String projectId = createProject("Admin access");
         String taskId = createTask(projectId, "Owner ticket");
@@ -734,6 +874,10 @@ class RestApiIntegrationTest {
     private RequestPostProcessor secondManager() {
         return user(details(SECOND_MANAGER_ID, SECOND_MANAGER_USERNAME, SECOND_MANAGER_EMAIL,
                 UserRole.PROJECT_MANAGER));
+    }
+
+    private RequestPostProcessor account(UUID id, String username, String email, UserRole role) {
+        return user(details(id, username, email, role));
     }
 
     private void addMember(RequestPostProcessor caller, String projectId, UUID userId) throws Exception {

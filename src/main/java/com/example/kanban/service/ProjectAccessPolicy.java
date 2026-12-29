@@ -4,6 +4,7 @@ import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
+import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
@@ -117,5 +118,25 @@ final class ProjectAccessPolicy {
 
     boolean isMember(UUID projectId, UUID userId) {
         return projectMemberRepository.existsByProjectIdAndUserId(projectId, userId);
+    }
+
+    /**
+     * Only administrators and project managers may assign a ticket to an account outside the project, which
+     * also grants that account membership. Regular members must choose existing project-accessible accounts.
+     */
+    boolean canAssignOutsideProjectMembers() {
+        return isAdmin() || isProjectManager();
+    }
+
+    /**
+     * Whether the target account can already access the project without creating a membership row: the owner,
+     * global administrators, and explicit members qualify. A project manager without ownership or membership
+     * does not.
+     */
+    boolean hasProjectAccess(Project project, User user) {
+        if (user.getRole() == UserRole.ADMIN || user.getId().equals(project.getOwnerId())) {
+            return true;
+        }
+        return isMember(project.getId(), user.getId());
     }
 }

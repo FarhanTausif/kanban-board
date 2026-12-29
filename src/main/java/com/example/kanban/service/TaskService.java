@@ -12,8 +12,10 @@ import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
+import com.example.kanban.model.ProjectMember;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.model.User;
 import com.example.kanban.model.WorkflowState;
 import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
@@ -25,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -36,6 +39,7 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final WorkflowStateRepository workflowStateRepository;
     private final UserRepository userRepository;
+    private final ProjectMemberRepository projectMemberRepository;
     private final ProjectAccessPolicy accessPolicy;
 
     public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository,
@@ -46,6 +50,7 @@ public class TaskService {
         this.taskRepository = taskRepository;
         this.workflowStateRepository = workflowStateRepository;
         this.userRepository = userRepository;
+        this.projectMemberRepository = projectMemberRepository;
         this.accessPolicy = new ProjectAccessPolicy(projectRepository, projectMemberRepository,
                 currentUserProvider);
     }
@@ -68,8 +73,7 @@ public class TaskService {
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
                 Task.MAX_DESCRIPTION_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
-        requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
-        requireExistingUser(request.testerId(), "testerId", "Tester");
+        reconcileAssignment(project, request.assigneeId(), request.testerId());
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         TaskType type = request.type() == null ? TaskType.TASK : request.type();
         int position = taskRepository.nextPosition(projectId, initialState.getId());
@@ -117,8 +121,7 @@ public class TaskService {
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
                 Task.MAX_DESCRIPTION_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
-        requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
-        requireExistingUser(request.testerId(), "testerId", "Tester");
+        reconcileAssignment(project, request.assigneeId(), request.testerId());
         task.setTitle(title);
         task.setDescription(description);
         if (request.priority() != null) {
@@ -293,9 +296,41 @@ public class TaskService {
         return storyPoints;
     }
 
-    private void requireExistingUser(UUID userId, String field, String label) {
-        if (userId != null && !userRepository.existsById(userId)) {
-            throw new InvalidRequestException(field, label + " " + userId + " was not found");
+    /**
+     * Validates assignment targets and, for administrators/project managers, grants explicit membership to
+     * non-member accounts in one pass. Assignment by a regular member is limited to accounts that already have
+     * project access; unassignment never removes membership.
+     */
+    private void reconcileAssignment(Project project, UUID assigneeId, UUID testerId) {
+        Map<UUID, String> targetFields = new LinkedHashMap<>();
+        if (assigneeId != null) {
+            targetFields.putIfAbsent(assigneeId, "assigneeId");
+        }
+        if (testerId != null) {
+            targetFields.putIfAbsent(testerId, "testerId");
+        }
+        Map<UUID, User> outsideMembers = new LinkedHashMap<>();
+        for (Map.Entry<UUID, String> target : targetFields.entrySet()) {
+            UUID userId = target.getKey();
+            String field = target.getValue();
+            String label = "assigneeId".equals(field) ? "Assignee" : "Tester";
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new InvalidRequestException(field,
+                            label + " " + userId + " was not found"));
+            if (!user.isEnabled()) {
+                throw new InvalidRequestException(field, label + " " + user.getUsername() + " is disabled");
+            }
+            if (accessPolicy.hasProjectAccess(project, user)) {
+                continue;
+            }
+            if (!accessPolicy.canAssignOutsideProjectMembers()) {
+                throw new InvalidRequestException(field,
+                        label + " must already be a member of this project");
+            }
+            outsideMembers.put(userId, user);
+        }
+        for (User user : outsideMembers.values()) {
+            projectMemberRepository.save(new ProjectMember(project.getId(), user.getId()));
         }
     }
 
