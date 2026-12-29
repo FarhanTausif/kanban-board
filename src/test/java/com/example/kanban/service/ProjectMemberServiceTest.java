@@ -46,6 +46,7 @@ class ProjectMemberServiceTest {
     private static final UUID DISABLED_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
     private static final UUID PROJECT_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID MEMBERSHIP_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
+    private static final UUID ADMIN_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
 
     @Mock
     private ProjectRepository projectRepository;
@@ -154,6 +155,78 @@ class ProjectMemberServiceTest {
 
         assertThat(addable).containsExactly(new UserSummaryResponse(ADDABLE_ID, "carol"));
         verify(projectMemberRepository, never()).save(any());
+    }
+
+    @Test
+    void listAssignableUsersForRegularMembersIncludesOnlyActiveAccessibleAccounts() {
+        Project project = project(OWNER_ID, "KAN", "Board");
+        when(currentUserProvider.currentUserId()).thenReturn(MEMBER_ID);
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.USER);
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, MEMBER_ID)).thenReturn(Optional.of(project));
+        when(projectMemberRepository.findByProjectIdOrderByCreatedAtAscIdAsc(PROJECT_ID))
+                .thenReturn(List.of(member(MEMBER_ID)));
+        when(userRepository.findAllOrderedByUsername()).thenReturn(List.of(
+                user(ADDABLE_ID, "carol", UserRole.USER, true),
+                user(OWNER_ID, "owner", UserRole.USER, true),
+                user(MEMBER_ID, "bob", UserRole.USER, true),
+                user(ADMIN_ID, "admin", UserRole.ADMIN, true),
+                user(DISABLED_ID, "dave", UserRole.USER, false)));
+
+        List<UserSummaryResponse> assignable = service.listAssignableUsers(PROJECT_ID);
+
+        assertThat(assignable).containsExactly(
+                new UserSummaryResponse(OWNER_ID, "owner"),
+                new UserSummaryResponse(MEMBER_ID, "bob"),
+                new UserSummaryResponse(ADMIN_ID, "admin"));
+        verify(projectMemberRepository).findByProjectIdOrderByCreatedAtAscIdAsc(PROJECT_ID);
+        verify(projectMemberRepository, never()).save(any());
+    }
+
+    @Test
+    void listAssignableUsersForManagersAndAdminsIncludesEveryActiveAccount() {
+        Project project = project(OWNER_ID, "KAN", "Board");
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID)).thenReturn(Optional.of(project));
+        when(userRepository.findAllOrderedByUsername()).thenReturn(List.of(
+                user(ADDABLE_ID, "carol", UserRole.USER, true),
+                user(DISABLED_ID, "dave", UserRole.USER, false),
+                user(OWNER_ID, "owner", UserRole.PROJECT_MANAGER, true)));
+
+        assertThat(service.listAssignableUsers(PROJECT_ID)).containsExactly(
+                new UserSummaryResponse(ADDABLE_ID, "carol"),
+                new UserSummaryResponse(OWNER_ID, "owner"));
+        verify(projectMemberRepository, never()).findByProjectIdOrderByCreatedAtAscIdAsc(any());
+
+        when(currentUserProvider.currentUserId()).thenReturn(ADMIN_ID);
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.ADMIN);
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
+
+        assertThat(service.listAssignableUsers(PROJECT_ID)).containsExactly(
+                new UserSummaryResponse(ADDABLE_ID, "carol"),
+                new UserSummaryResponse(OWNER_ID, "owner"));
+        verify(projectRepository).findById(PROJECT_ID);
+    }
+
+    @Test
+    void assignOutsideProjectMembersAllowedOnlyForManagersAndAdminsWithProjectAccess() {
+        Project project = project(OWNER_ID, "KAN", "Board");
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID)).thenReturn(Optional.of(project));
+
+        assertThat(service.canAssignOutsideProjectMembers(PROJECT_ID)).isTrue();
+
+        when(currentUserProvider.currentUserId()).thenReturn(MEMBER_ID);
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.USER);
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, MEMBER_ID)).thenReturn(Optional.of(project));
+
+        assertThat(service.canAssignOutsideProjectMembers(PROJECT_ID)).isFalse();
+
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.ADMIN);
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project));
+
+        assertThat(service.canAssignOutsideProjectMembers(PROJECT_ID)).isTrue();
+
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.canAssignOutsideProjectMembers(PROJECT_ID))
+                .isInstanceOf(ProjectNotFoundException.class);
     }
 
     @Test
@@ -331,7 +404,10 @@ class ProjectMemberServiceTest {
     }
 
     private static User user(UUID id, String username, boolean enabled) {
-        return TestEntities.withId(new User(username, username + "@example.test", "hash", UserRole.USER,
-                enabled), id);
+        return user(id, username, UserRole.USER, enabled);
+    }
+
+    private static User user(UUID id, String username, UserRole role, boolean enabled) {
+        return TestEntities.withId(new User(username, username + "@example.test", "hash", role, enabled), id);
     }
 }

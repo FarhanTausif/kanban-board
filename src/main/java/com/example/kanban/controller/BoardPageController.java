@@ -191,13 +191,15 @@ public class BoardPageController {
         }
         model.addAttribute(EDITING_PROJECT_ID, projectId);
         model.addAttribute(EDIT_PROJECT_ACTION, "/projects/" + projectId + "/board/edit");
-        List<UserSummaryResponse> users = userService.listUsers();
+        List<UserSummaryResponse> directoryUsers = userService.listUsers();
         Map<UUID, String> userNames = new LinkedHashMap<>();
-        for (UserSummaryResponse user : users) {
+        for (UserSummaryResponse user : directoryUsers) {
             userNames.put(user.id(), user.username());
         }
-        model.addAttribute("users", users);
         model.addAttribute("userNames", userNames);
+        model.addAttribute("assignableUsers", projectMemberService.listAssignableUsers(projectId));
+        model.addAttribute("canAssignOutsideProjectMembers",
+                projectMemberService.canAssignOutsideProjectMembers(projectId));
         boolean canManageMembers = projectMemberService.canManageMembers(projectId);
         model.addAttribute("canManageMembers", canManageMembers);
         model.addAttribute("members", projectMemberService.listMembers(projectId));

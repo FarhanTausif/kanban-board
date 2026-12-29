@@ -117,6 +117,9 @@ class BoardPageControllerTest {
                 new ProjectMemberResponse(OTHER_USER_ID, PROJECT_ID, OTHER_USER_ID, "bob", UPDATED_AT)));
         lenient().when(projectMemberService.listAddableUsers(PROJECT_ID)).thenReturn(List.of(
                 new UserSummaryResponse(ASSIGNEE_ID, "alice")));
+        lenient().when(projectMemberService.listAssignableUsers(PROJECT_ID)).thenReturn(List.of(
+                new UserSummaryResponse(ASSIGNEE_ID, "alice")));
+        lenient().when(projectMemberService.canAssignOutsideProjectMembers(PROJECT_ID)).thenReturn(true);
     }
 
     @Test
@@ -172,7 +175,8 @@ class BoardPageControllerTest {
         mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
                 .andExpect(status().isOk())
                 .andExpect(model().attributeExists("types"))
-                .andExpect(model().attributeExists("users"))
+                .andExpect(model().attributeExists("assignableUsers"))
+                .andExpect(model().attributeExists("userNames"))
                 .andExpect(content().string(containsString("KAN-1")))
                 .andExpect(content().string(containsString("Bug")))
                 .andExpect(content().string(containsString("Short preview")))
@@ -180,6 +184,26 @@ class BoardPageControllerTest {
                 .andExpect(content().string(containsString("5 pts")))
                 .andExpect(content().string(containsString("data-task-type=\"BUG\"")))
                 .andExpect(content().string(containsString("data-task-story-points=\"5\"")));
+    }
+
+    @Test
+    void boardPickerUsesAssignableUsersAndShowsManagerHint() throws Exception {
+        UUID outsiderId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        when(userService.listUsers()).thenReturn(List.of(
+                new UserSummaryResponse(ASSIGNEE_ID, "alice"),
+                new UserSummaryResponse(outsiderId, "outsider")));
+        when(projectMemberService.listAssignableUsers(PROJECT_ID)).thenReturn(List.of(
+                new UserSummaryResponse(ASSIGNEE_ID, "alice")));
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString(">alice</option>")))
+                .andExpect(content().string(not(containsString(">outsider</option>"))))
+                .andExpect(content().string(containsString(
+                        "Assignees or testers from outside this project are added as project members.")));
+
+        verify(projectMemberService).listAssignableUsers(PROJECT_ID);
     }
 
     @Test
@@ -691,6 +715,7 @@ class BoardPageControllerTest {
     void regularUserCannotSeeEditWorkflowAndOnlyOwnTicketsAreModifiable() throws Exception {
         when(accountService.currentAccount()).thenReturn(new AccountResponse(
                 CURRENT_USER_ID, "member", "member@example.test", UserRole.USER, true, UPDATED_AT));
+        when(projectMemberService.canAssignOutsideProjectMembers(PROJECT_ID)).thenReturn(false);
         TaskResponse own = new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", "My ticket", "Details",
                 TaskType.TASK, null, BACKLOG_STATE_ID, "Backlog", Priority.MEDIUM, 0, null,
                 CURRENT_USER_ID, null, UPDATED_AT);
@@ -707,7 +732,9 @@ class BoardPageControllerTest {
                 .andExpect(content().string(containsString("data-task-ticket-key=\"KAN-1\"")))
                 .andExpect(content().string(containsString("data-task-ticket-key=\"KAN-2\"")))
                 .andExpect(content().string(containsString("aria-label=\"Move KAN-1 up\"")))
-                .andExpect(content().string(not(containsString("aria-label=\"Move KAN-2 up\""))));
+                .andExpect(content().string(not(containsString("aria-label=\"Move KAN-2 up\""))))
+                .andExpect(content().string(not(containsString(
+                        "Assignees or testers from outside this project are added as project members."))));
     }
 
     @Test

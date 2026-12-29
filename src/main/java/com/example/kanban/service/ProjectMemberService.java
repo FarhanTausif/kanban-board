@@ -8,6 +8,7 @@ import com.example.kanban.exception.ProjectMemberNotFoundException;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.ProjectMember;
 import com.example.kanban.model.User;
+import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.UserRepository;
@@ -56,6 +57,42 @@ public class ProjectMemberService {
     public boolean canManageMembers(UUID projectId) {
         Project project = accessPolicy.requireAccessibleProject(projectId);
         return accessPolicy.canManageMembers(project);
+    }
+
+    /**
+     * Whether the current caller may assign or test with accounts outside the project, which grants those
+     * accounts explicit membership (ADR-0027).
+     */
+    @Transactional(readOnly = true)
+    public boolean canAssignOutsideProjectMembers(UUID projectId) {
+        accessPolicy.requireAccessibleProject(projectId);
+        return accessPolicy.canAssignOutsideProjectMembers();
+    }
+
+    /**
+     * Active accounts the current caller may choose when assigning or testing a ticket. Regular members see
+     * only accounts that already have project access (owner, explicit members, and global administrators);
+     * administrators and project managers may choose any active account because assignment auto-adds an
+     * outside account as a member.
+     */
+    @Transactional(readOnly = true)
+    public List<UserSummaryResponse> listAssignableUsers(UUID projectId) {
+        Project project = accessPolicy.requireAccessibleProject(projectId);
+        List<User> activeUsers = userRepository.findAllOrderedByUsername().stream()
+                .filter(User::isEnabled)
+                .toList();
+        if (accessPolicy.canAssignOutsideProjectMembers()) {
+            return toUserSummaries(activeUsers);
+        }
+        Set<UUID> accessibleIds = new HashSet<>();
+        accessibleIds.add(project.getOwnerId());
+        for (ProjectMember member : projectMemberRepository.findByProjectIdOrderByCreatedAtAscIdAsc(projectId)) {
+            accessibleIds.add(member.getUserId());
+        }
+        return activeUsers.stream()
+                .filter(user -> user.getRole() == UserRole.ADMIN || accessibleIds.contains(user.getId()))
+                .map(user -> new UserSummaryResponse(user.getId(), user.getUsername()))
+                .toList();
     }
 
     /**
@@ -111,6 +148,12 @@ public class ProjectMemberService {
         ProjectMember member = projectMemberRepository.findByProjectIdAndUserId(projectId, userId)
                 .orElseThrow(() -> new ProjectMemberNotFoundException(projectId, userId));
         projectMemberRepository.delete(member);
+    }
+
+    private static List<UserSummaryResponse> toUserSummaries(List<User> users) {
+        return users.stream()
+                .map(user -> new UserSummaryResponse(user.getId(), user.getUsername()))
+                .toList();
     }
 
     private List<ProjectMemberResponse> toResponses(UUID projectId, List<ProjectMember> members) {
