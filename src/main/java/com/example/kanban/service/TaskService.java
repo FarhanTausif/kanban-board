@@ -8,7 +8,6 @@ import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.InvalidRequestException;
-import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
@@ -16,6 +15,7 @@ import com.example.kanban.model.Project;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.TaskType;
 import com.example.kanban.model.WorkflowState;
+import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.UserRepository;
@@ -36,16 +36,18 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final WorkflowStateRepository workflowStateRepository;
     private final UserRepository userRepository;
-    private final CurrentUserProvider currentUserProvider;
+    private final ProjectAccessPolicy accessPolicy;
 
     public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository,
                        WorkflowStateRepository workflowStateRepository, UserRepository userRepository,
+                       ProjectMemberRepository projectMemberRepository,
                        CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
         this.workflowStateRepository = workflowStateRepository;
         this.userRepository = userRepository;
-        this.currentUserProvider = currentUserProvider;
+        this.accessPolicy = new ProjectAccessPolicy(projectRepository, projectMemberRepository,
+                currentUserProvider);
     }
 
     /**
@@ -56,7 +58,7 @@ public class TaskService {
      */
     @Transactional
     public CreatedResponse createTask(UUID projectId, TaskRequest request) {
-        UUID currentUserId = currentUserProvider.currentUserId();
+        UUID currentUserId = accessPolicy.currentUserId();
         Project project = findProjectForUpdate(projectId);
         WorkflowState initialState = workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId)
                 .stream()
@@ -110,6 +112,7 @@ public class TaskService {
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
         Project project = findProject(projectId);
         Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
         String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
                 Task.MAX_DESCRIPTION_LENGTH);
@@ -135,7 +138,9 @@ public class TaskService {
     @Transactional
     public void deleteTask(UUID projectId, UUID taskId) {
         findProject(projectId);
-        taskRepository.delete(findTask(projectId, taskId));
+        Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
+        taskRepository.delete(task);
     }
 
     /**
@@ -146,6 +151,7 @@ public class TaskService {
     public TaskResponse moveTask(UUID projectId, UUID taskId, MoveTaskRequest request) {
         Project project = findProjectForUpdate(projectId);
         Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
         UUID targetStateId = request.stateId();
         if (task.getStateId().equals(targetStateId)) {
             return toResponse(task, project, findState(projectId, task.getStateId()).getName());
@@ -172,6 +178,7 @@ public class TaskService {
     public TaskResponse reorderTask(UUID projectId, UUID taskId, ReorderTaskRequest request) {
         Project project = findProjectForUpdate(projectId);
         Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
         WorkflowState state = findState(projectId, task.getStateId());
         List<Task> column = new ArrayList<>(
                 taskRepository.findAllForProjectState(projectId, task.getStateId()));
@@ -245,18 +252,16 @@ public class TaskService {
     }
 
     private Project findProject(UUID projectId) {
-        return projectRepository.findByOwnerIdAndId(currentUserProvider.currentUserId(), projectId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        return accessPolicy.requireAccessibleProject(projectId);
     }
 
     /**
-     * Locks the project row so position allocation and reindexing are serialized per project: concurrent
-     * creates, moves, and within-column reorders cannot read the same next position or overwrite each other
-     * from stale column snapshots.
+     * Locks the accessible project row so position allocation and reindexing are serialized per project:
+     * concurrent creates, moves, and within-column reorders cannot read the same next position or overwrite
+     * each other from stale column snapshots.
      */
     private Project findProjectForUpdate(UUID projectId) {
-        return projectRepository.findByIdAndOwnerIdForUpdate(projectId, currentUserProvider.currentUserId())
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        return accessPolicy.lockAccessibleProject(projectId);
     }
 
     private WorkflowState findState(UUID projectId, UUID stateId) {

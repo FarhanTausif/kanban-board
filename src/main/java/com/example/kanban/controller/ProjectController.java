@@ -1,10 +1,13 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.AddProjectMemberRequest;
 import com.example.kanban.dto.CreateProjectRequest;
 import com.example.kanban.dto.CreatedResponse;
+import com.example.kanban.dto.ProjectMemberResponse;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.UpdateProjectRequest;
+import com.example.kanban.service.ProjectMemberService;
 import com.example.kanban.service.ProjectService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -33,9 +36,11 @@ import java.util.UUID;
 public class ProjectController {
 
     private final ProjectService projectService;
+    private final ProjectMemberService projectMemberService;
 
-    public ProjectController(ProjectService projectService) {
+    public ProjectController(ProjectService projectService, ProjectMemberService projectMemberService) {
         this.projectService = projectService;
+        this.projectMemberService = projectMemberService;
     }
 
     @GetMapping
@@ -64,6 +69,28 @@ public class ProjectController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteProject(@PathVariable UUID projectId) {
         projectService.deleteProject(projectId);
+    }
+
+    @GetMapping("/{projectId}/members")
+    public List<ProjectMemberResponse> listMembers(@PathVariable UUID projectId) {
+        return projectMemberService.listMembers(projectId);
+    }
+
+    @PostMapping("/{projectId}/members")
+    public ResponseEntity<CreatedResponse> addMember(@PathVariable UUID projectId,
+                                                     @Valid @RequestBody AddProjectMemberRequest request) {
+        ProjectMemberResponse member = projectMemberService.addMember(projectId, request);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequestUri()
+                .path("/{userId}")
+                .buildAndExpand(member.userId())
+                .toUri();
+        return ResponseEntity.created(location).body(new CreatedResponse(member.id()));
+    }
+
+    @DeleteMapping("/{projectId}/members/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeMember(@PathVariable UUID projectId, @PathVariable UUID userId) {
+        projectMemberService.removeMember(projectId, userId);
     }
 
     private URI locationOf(UUID projectId) {

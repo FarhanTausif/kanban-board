@@ -44,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * End-to-end security flows over the real filter chain, controllers, services, repositories, and database:
  * form login with username/email, CSRF cookies/header/forms, session invalidation, logout, admin account
- * management, and strict owner isolation. The test transaction rolls back every seeded account.
+ * management, and role/membership-scoped access isolation. The test transaction rolls back every seeded account.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -75,7 +75,8 @@ class SecurityIntegrationTest {
 
     @BeforeEach
     void seedOwner() {
-        AccountFixture.insert(jdbcTemplate);
+        AccountFixture.insert(jdbcTemplate, AccountFixture.DEFAULT_USER_ID, AccountFixture.DEFAULT_USERNAME,
+                AccountFixture.DEFAULT_EMAIL, "PROJECT_MANAGER", true);
     }
 
     @AfterEach

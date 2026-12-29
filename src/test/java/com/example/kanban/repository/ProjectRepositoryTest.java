@@ -1,6 +1,7 @@
 package com.example.kanban.repository;
 
 import com.example.kanban.model.Project;
+import com.example.kanban.model.ProjectMember;
 import com.example.kanban.support.AccountFixture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,10 +29,13 @@ class ProjectRepositoryTest {
     private static final UUID OTHER_OWNER_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
     private final ProjectRepository projectRepository;
+    private final ProjectMemberRepository projectMemberRepository;
     private final JdbcTemplate jdbcTemplate;
 
-    ProjectRepositoryTest(ProjectRepository projectRepository, JdbcTemplate jdbcTemplate) {
+    ProjectRepositoryTest(ProjectRepository projectRepository, ProjectMemberRepository projectMemberRepository,
+                          JdbcTemplate jdbcTemplate) {
         this.projectRepository = projectRepository;
+        this.projectMemberRepository = projectMemberRepository;
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -124,6 +128,44 @@ class ProjectRepositoryTest {
                 legacy.getId())).isEqualTo(OTHER_OWNER_ID);
         assertThat(jdbcTemplate.queryForObject("SELECT owner_id FROM projects WHERE id = ?", UUID.class,
                 other.getId())).isEqualTo(OTHER_OWNER_ID);
+    }
+
+    @Test
+    void accessibleLookupsIncludeOwnedAndExplicitlySharedProjectsOnly() {
+        Project owned = project("Owned");
+        Project shared = projectRepository.saveAndFlush(
+                new Project(OTHER_OWNER_ID, "SHAR", "Shared", null));
+        projectMemberRepository.saveAndFlush(new ProjectMember(shared.getId(),
+                AccountFixture.DEFAULT_USER_ID));
+        projectRepository.saveAndFlush(new Project(OTHER_OWNER_ID, "HIDN", "Hidden", null));
+
+        List<Project> accessible =
+                projectRepository.findAccessibleOrderedByUser(AccountFixture.DEFAULT_USER_ID);
+
+        assertThat(accessible).extracting(Project::getId)
+                .containsExactly(owned.getId(), shared.getId());
+        assertThat(projectRepository.findAccessibleByUser(owned.getId(),
+                AccountFixture.DEFAULT_USER_ID)).isPresent();
+        assertThat(projectRepository.findAccessibleByUser(shared.getId(),
+                AccountFixture.DEFAULT_USER_ID)).isPresent();
+        assertThat(projectRepository.findAccessibleByUser(owned.getId(), OTHER_OWNER_ID)).isEmpty();
+        assertThat(projectRepository.findAccessibleByUser(shared.getId(), OTHER_OWNER_ID)).isPresent();
+        assertThat(projectRepository.findAccessibleByUserForUpdate(shared.getId(),
+                AccountFixture.DEFAULT_USER_ID)).isPresent();
+        assertThat(projectRepository.findAccessibleByUserForUpdate(owned.getId(),
+                OTHER_OWNER_ID)).isEmpty();
+    }
+
+    @Test
+    void administratorsListEveryProjectOrderedByNameIgnoringCase() {
+        projectRepository.saveAndFlush(new Project(AccountFixture.DEFAULT_USER_ID, "BETA", "beta", null));
+        projectRepository.saveAndFlush(new Project(OTHER_OWNER_ID, "ALPH", "Alpha", null));
+
+        assertThat(projectRepository.findAllOrderedByName())
+                .extracting(Project::getName)
+                .containsExactly("Alpha", "beta");
+        assertThat(projectRepository.findByIdForUpdate(projectRepository.findAllOrderedByName()
+                .getFirst().getId())).isPresent();
     }
 
     private Project project(String name) {

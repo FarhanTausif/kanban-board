@@ -152,6 +152,25 @@ class TaskRepositoryTest {
     }
 
     @Test
+    void countByProjectIdsAggregatesOnlyTheGivenProjects() {
+        Project first = project("First");
+        Project second = project("Second");
+        Project excluded = project("Excluded");
+        taskRepository.saveAndFlush(task(first, "one", stateIdFor(first, "Backlog"), Priority.LOW, 0));
+        taskRepository.saveAndFlush(task(first, "two", stateIdFor(first, "Done"), Priority.LOW, 0));
+        taskRepository.saveAndFlush(task(second, "three", stateIdFor(second, "Review"), Priority.LOW, 0));
+        taskRepository.saveAndFlush(task(excluded, "four", stateIdFor(excluded, "Backlog"), Priority.LOW, 0));
+
+        List<TaskRepository.ProjectTaskCount> counts =
+                taskRepository.countByProjectIds(List.of(first.getId(), second.getId()));
+
+        assertThat(counts).hasSize(2);
+        assertThat(totalFor(counts, first.getId())).isEqualTo(2);
+        assertThat(totalFor(counts, second.getId())).isEqualTo(1);
+        assertThat(counts).noneMatch(count -> count.getProjectId().equals(excluded.getId()));
+    }
+
+    @Test
     void deleteByProjectIdDeletesOnlyThatProjectsTasks() {
         Project project = project("Board");
         Project other = project("Other");

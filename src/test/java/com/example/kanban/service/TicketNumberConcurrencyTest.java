@@ -59,7 +59,8 @@ class TicketNumberConcurrencyTest {
 
     @BeforeEach
     void createProject() {
-        AccountFixture.insert(jdbcTemplate);
+        AccountFixture.insert(jdbcTemplate, AccountFixture.DEFAULT_USER_ID,
+                AccountFixture.DEFAULT_USERNAME, AccountFixture.DEFAULT_EMAIL, "PROJECT_MANAGER", true);
         authenticate();
         projectId = projectService.createProject(new ProjectRequest("Concurrent creates", null, "CONC")).id();
     }
@@ -117,7 +118,7 @@ class TicketNumberConcurrencyTest {
     private static void authenticate() {
         KanbanUserDetails details = new KanbanUserDetails(AccountFixture.DEFAULT_USER_ID,
                 AccountFixture.DEFAULT_USERNAME, AccountFixture.DEFAULT_EMAIL,
-                AccountFixture.defaultPasswordHash(), UserRole.USER, true);
+                AccountFixture.defaultPasswordHash(), UserRole.PROJECT_MANAGER, true);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(details, null, details.getAuthorities()));
     }

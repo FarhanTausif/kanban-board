@@ -46,6 +46,12 @@ class RestApiIntegrationTest {
     private static final UUID OTHER_USER_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private static final String OTHER_USERNAME = "other";
     private static final String OTHER_EMAIL = "other@example.test";
+    private static final UUID ADMIN_ID = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    private static final String ADMIN_USERNAME = "admin";
+    private static final String ADMIN_EMAIL = "admin@example.test";
+    private static final UUID SECOND_MANAGER_ID = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
+    private static final String SECOND_MANAGER_USERNAME = "manager";
+    private static final String SECOND_MANAGER_EMAIL = "manager@example.test";
 
     @Autowired
     private MockMvc mockMvc;
@@ -55,8 +61,12 @@ class RestApiIntegrationTest {
 
     @BeforeEach
     void seedAccounts() {
-        AccountFixture.insert(jdbcTemplate);
+        AccountFixture.insert(jdbcTemplate, AccountFixture.DEFAULT_USER_ID, AccountFixture.DEFAULT_USERNAME,
+                AccountFixture.DEFAULT_EMAIL, "PROJECT_MANAGER", true);
         AccountFixture.insert(jdbcTemplate, OTHER_USER_ID, OTHER_USERNAME, OTHER_EMAIL, "USER", true);
+        AccountFixture.insert(jdbcTemplate, ADMIN_ID, ADMIN_USERNAME, ADMIN_EMAIL, "ADMIN", true);
+        AccountFixture.insert(jdbcTemplate, SECOND_MANAGER_ID, SECOND_MANAGER_USERNAME,
+                SECOND_MANAGER_EMAIL, "PROJECT_MANAGER", true);
     }
 
     @Test
@@ -449,13 +459,289 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
     }
 
+    @Test
+    void regularUserCannotCreateProjectsAndCannotModifyAccessibleProjects() throws Exception {
+        mockMvc.perform(post("/api/v1/projects")
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Member project", "projectPrefix": "MEMBER"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/forbidden"));
+
+        String projectId = createProject("Owned by manager");
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Inaccessible"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        addMember(owner(), projectId, OTHER_USER_ID);
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(other()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Owned by manager"));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Forbidden rename"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/forbidden"));
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}", projectId).with(other()).with(csrf()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/forbidden"));
+    }
+
+    @Test
+    void projectManagerMustBeAMemberToManageAProject() throws Exception {
+        String projectId = createProject("Manager scoped");
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(secondManager()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(secondManager()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Denied"}
+                                """))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(secondManager()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + OTHER_USER_ID + "\"}"))
+                .andExpect(status().isNotFound());
+
+        addMember(owner(), projectId, SECOND_MANAGER_ID);
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(secondManager()))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(secondManager()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Managed"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Managed"));
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(secondManager()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + OTHER_USER_ID + "\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void projectMemberCanWorkWithTicketsButOnlyModifiesOwnTickets() throws Exception {
+        String projectId = createProject("Shared board");
+        String ownerTaskId = createTask(projectId, "Owner ticket");
+        String doneStateId = stateId(projectId, "Done");
+        addMember(owner(), projectId, OTHER_USER_ID);
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId).with(other()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.columns[0].tasks[0].id").value(ownerTaskId));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, ownerTaskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Hijacked", "priority": "HIGH"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/forbidden"));
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/state", projectId, ownerTaskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stateId\": \"" + doneStateId + "\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", projectId, ownerTaskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"position\": 0}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, ownerTaskId)
+                        .with(other()).with(csrf()))
+                .andExpect(status().isForbidden());
+
+        String memberTaskId = idFrom(mockMvc.perform(post("/api/v1/projects/{projectId}/tasks", projectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\": \"Member ticket\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location"));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, memberTaskId)
+                        .with(other()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reporterId").value(OTHER_USER_ID.toString()));
+
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, memberTaskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Member edited", "priority": "HIGH"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Member edited"));
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}/position", projectId, memberTaskId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"position\": 0}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(other()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + ADMIN_ID + "\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/members/{userId}", projectId, OTHER_USER_ID)
+                        .with(other()).with(csrf()))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, memberTaskId)
+                        .with(other()).with(csrf()))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void ownerManagesMembershipAndManagersCanModifyAnyAccessibleTicket() throws Exception {
+        String projectId = createProject("Membership");
+        String ownerTaskId = createTask(projectId, "Owner ticket");
+
+        String memberLocation = mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(owner()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + OTHER_USER_ID + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").exists())
+                .andReturn().getResponse().getHeader("Location");
+        assertThat(memberLocation).endsWith("/api/v1/projects/" + projectId + "/members/" + OTHER_USER_ID);
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/members", projectId).with(other()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].userId").value(OTHER_USER_ID.toString()))
+                .andExpect(jsonPath("$[0].username").value(OTHER_USERNAME))
+                .andExpect(jsonPath("$[0].projectId").value(projectId))
+                .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(owner()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + OTHER_USER_ID + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"));
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(owner()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + AccountFixture.DEFAULT_USER_ID + "\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(owner()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        addMember(owner(), projectId, SECOND_MANAGER_ID);
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, ownerTaskId)
+                        .with(secondManager()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Manager edit", "priority": "HIGH"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Manager edit"));
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/members/{userId}", projectId, OTHER_USER_ID)
+                        .with(owner()).with(csrf()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(other()))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/members/{userId}", projectId, OTHER_USER_ID)
+                        .with(owner()).with(csrf()))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"));
+    }
+
+    @Test
+    void adminHasGlobalAccessToProjectsTicketsAndMembership() throws Exception {
+        String projectId = createProject("Admin access");
+        String taskId = createTask(projectId, "Owner ticket");
+
+        mockMvc.perform(get("/api/v1/projects").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id", hasItem(projectId)));
+        mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.columns[0].tasks[0].id").value(taskId));
+        mockMvc.perform(put("/api/v1/projects/{projectId}", projectId)
+                        .with(admin()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Admin renamed"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Admin renamed"));
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(admin()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + OTHER_USER_ID + "\"}"))
+                .andExpect(status().isCreated());
+        mockMvc.perform(put("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(admin()).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title": "Admin edit", "priority": "LOW"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Admin edit"));
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/tasks/{taskId}", projectId, taskId)
+                        .with(admin()).with(csrf()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/v1/projects/{projectId}", projectId).with(admin()).with(csrf()))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/projects/{projectId}", projectId).with(owner()))
+                .andExpect(status().isNotFound());
+    }
+
     private RequestPostProcessor owner() {
         return user(details(AccountFixture.DEFAULT_USER_ID, AccountFixture.DEFAULT_USERNAME,
-                AccountFixture.DEFAULT_EMAIL, UserRole.USER));
+                AccountFixture.DEFAULT_EMAIL, UserRole.PROJECT_MANAGER));
     }
 
     private RequestPostProcessor other() {
         return user(details(OTHER_USER_ID, OTHER_USERNAME, OTHER_EMAIL, UserRole.USER));
+    }
+
+    private RequestPostProcessor admin() {
+        return user(details(ADMIN_ID, ADMIN_USERNAME, ADMIN_EMAIL, UserRole.ADMIN));
+    }
+
+    private RequestPostProcessor secondManager() {
+        return user(details(SECOND_MANAGER_ID, SECOND_MANAGER_USERNAME, SECOND_MANAGER_EMAIL,
+                UserRole.PROJECT_MANAGER));
+    }
+
+    private void addMember(RequestPostProcessor caller, String projectId, UUID userId) throws Exception {
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", projectId)
+                        .with(caller).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + userId + "\"}"))
+                .andExpect(status().isCreated());
     }
 
     private static KanbanUserDetails details(UUID id, String username, String email, UserRole role) {
