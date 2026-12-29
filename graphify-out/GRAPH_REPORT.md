@@ -1,61 +1,60 @@
 # Graph Report - kanban-board  (2026-12-29)
 
 ## Corpus Check
-- 183 files · ~97,227 words
+- 195 files · ~106,418 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 8 file(s) not represented in the graph (top: (none) 4, .example 1, .jar 1)
 
 ## Summary
-- 2015 nodes · 6783 edges · 108 communities (54 shown, 54 thin omitted)
-- Extraction: 80% EXTRACTED · 20% INFERRED · 0% AMBIGUOUS · INFERRED: 1389 edges (avg confidence: 0.87)
+- 2216 nodes · 7409 edges · 110 communities (55 shown, 55 thin omitted)
+- Extraction: 77% EXTRACTED · 23% INFERRED · 0% AMBIGUOUS · INFERRED: 1710 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f92a229f`
+- Built from commit: `25872bd6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - Task Data Transfer Objects
 - WorkflowState
-- ProjectPageController.java
+- ProjectController.java
 - Project
 - Vendor Bootstrap JS Bundle
 - RestExceptionHandler
 - xn
 - Board Page Controller Tests
 - Vendor Bootstrap Touch Events
-- InvalidRequestException
+- uuid
 - Project Listing Layer
-- AccountPageController.java
+- BoardPageController.java
 - notblank
 - Application Configuration
-- org.springframework.ui.Model
+- org.springframework.web.bind.annotation.PostMapping
 - BoardPageControllerTest.java
 - User
-- uuid
-- us
-- Invariants and rules
-- Vendor Bootstrap Base
-- ADR-0012-layered-architecture.md
-- Test Application Configuration
-- org.springframework.web.bind.annotation.PostMapping
-- TaskPositionLockingTest.java
-- ProjectRequest
-- SecurityConfig.java
 - ProjectRepository
-- Text Validation Service
-- ProjectService
+- us
+- Vendor Bootstrap Base
+- ADR-0009: Explicit application-level project deletion
+- Test Application Configuration
+- .createProject
+- TaskPositionLockingTest.java
+- .findAccessibleByUser
+- SecurityConfig.java
+- list
+- AuthPageControllerTest
+- UserRepository
 - W
-- SecurityIntegrationTest
+- RestApiIntegrationTest
 - App.js Board Interaction
 - Vendor Bootstrap Scrollspy
 - org.junit.jupiter.api.Test
-- UserSummaryResponse
+- ProjectMemberServiceTest
+- org.springframework.jdbc.core.JdbcTemplate
+- UserRole
 - org.springframework.transaction.annotation.Transactional
-- KanbanUserDetails
-- 3. Services
-- UserRepository
+- CurrentUserProvider
 - Kanban Board — Plan
 - Kanban Board — Entity Relationship Diagram
 - SecurityIntegrationTest
@@ -64,177 +63,172 @@
 - Architecture Guard Script
 - ADR-0017: Hibernate-generated IDs and entity-owned timestamps
 - tools.jackson.databind.json.JsonMapper
-- .updateEmail
-- Priority
-- AdminPageControllerTest
-- .currentAccount
-- AdminPageController.java
-- .getName
+- AccountServiceTest.java
+- TaskType
+- ADR-0010: JSON REST API replaces the server-rendered UI
+- com.example.kanban.model.Project
+- Zn
+- TaskPositionLockingTest
 - CurrentUserProvider
 - ProjectRepositoryTest
-- ADR-0004: Separate JPA entity and domain model
+- Kanban Board — Agent Guide
 - ADR-0016: One local user until Spring Security
-- SecurityCurrentUserProvider
+- Zn
 - .user
-- .changeRole
-- Vi
-- ProjectPrefixAlreadyUsedException
+- AccountService.java
+- org.springframework.data.jpa.repository.Query
+- TaskService
 - ADR-0005: Transaction boundary via decorators
 - LocalCurrentUserProvider
 - RestExceptionHandler
 - verify-architecture.sh
 - build.gradle
-- PageExceptionHandler
+- ot
 - UserRole
 - controller/package-info.java
 - dto/package-info.java
 - AdminBootstrapProperties
 - model/package-info.java
 - repository/package-info.java
-- Architecture Overview
+- TaskResponse
+- 5. Web UI (Thymeleaf)
 - ADR-0019: Per-project workflow states
-- .changePassword
+- Priority
 - ADR-0023: Drag-and-drop and within-column task reordering
-- Zn
+- .requireMaxLength
+- ADR-0010: JSON REST API replaces the server-rendered UI
 - .write
-- PageExceptionHandler.java
-- Gi
-- _s
+- Kanban Board — Entity Relationship Diagram
+- TicketNumberConcurrencyTest
+- TaskPositionLockingTest
 - ADR-0017: Hibernate-generated IDs and entity-owned timestamps
-- ADR-0011: Thymeleaf UI plus JSON REST API over one core
-- ADR-0022: Evolve `/api/v1` in place before the first release
+- Phase 4 — REST API (delivered before phase 3)
+- on
+- ProjectRepositoryTest
+- AppConfig
 - ADR-0012: Spring Boot Layered Architecture
-- ADR-0025: Initial administrator provisioned from startup configuration
-- TestCsrf
-- ot
-- Security and accounts
-- AuthPageControllerTest
-- ADR-0001: Clean Architecture with inward dependencies
+- org.springframework.security.core.session.SessionRegistry
+- TicketNumberConcurrencyTest
+- ADR-0012-layered-architecture.md
+- ADR-0020: Human-readable ticket keys and per-project numbering
+- ProjectNotFoundException
 
 ## God Nodes (most connected - your core abstractions)
-1. `AccountService` - 58 edges
-2. `InvalidRequestException` - 58 edges
-3. `TaskServiceTest` - 55 edges
-4. `ProjectRequest` - 54 edges
-5. `Task` - 53 edges
-6. `Project` - 52 edges
-7. `WorkflowState` - 51 edges
-8. `UserRepository` - 50 edges
-9. `Priority` - 50 edges
-10. `AccountServiceTest` - 49 edges
+1. `TaskServiceTest` - 64 edges
+2. `BoardPageControllerTest` - 59 edges
+3. `ProjectRepository` - 56 edges
+4. `AccountService` - 52 edges
+5. `ProjectServiceTest` - 51 edges
+6. `CurrentUserProvider` - 51 edges
+7. `AccountServiceTest` - 50 edges
+8. `UserRole` - 49 edges
+9. `ProjectPageControllerTest` - 45 edges
+10. `TaskService` - 42 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Status` --references--> `RestExceptionHandler`  [INFERRED]
   AGENTS.md → src/main/java/com/example/kanban/controller/RestExceptionHandler.java
-- `Compliance` --references--> `RestExceptionHandler`  [INFERRED]
-  docs/architecture/ADR-0022-pre-release-api-evolution.md → src/main/java/com/example/kanban/controller/RestExceptionHandler.java
-- `Error format (RFC 9457)` --references--> `RestExceptionHandler`  [INFERRED]
-  PLAN.md → src/main/java/com/example/kanban/controller/RestExceptionHandler.java
-- `Decision` --references--> `TaskRepository`  [INFERRED]
-  docs/architecture/ADR-0004-separate-jpa-model.md → src/main/java/com/example/kanban/repository/TaskRepository.java
-- `Compliance` --references--> `TaskRepository`  [INFERRED]
-  docs/architecture/ADR-0007-project-owns-board.md → src/main/java/com/example/kanban/repository/TaskRepository.java
+- `Phase 3 — Web UI` --references--> `MoveTaskForm`  [INFERRED]
+  PLAN.md → src/main/java/com/example/kanban/dto/MoveTaskForm.java
+- `Project` --references--> `CurrentUserProvider`  [INFERRED]
+  PLAN.md → src/main/java/com/example/kanban/service/CurrentUserProvider.java
+- `4. Database schema (V1–V9)` --references--> `UserCredentials`  [INFERRED]
+  PLAN.md → src/main/java/com/example/kanban/repository/UserRepository.java
+- `Page error handling` --references--> `PageExceptionHandler`  [INFERRED]
+  PLAN.md → src/main/java/com/example/kanban/controller/PageExceptionHandler.java
 
 ## Import Cycles
 - None detected.
 
-## Communities (108 total, 54 thin omitted)
+## Communities (110 total, 55 thin omitted)
 
 ### Community 0 - "Task Data Transfer Objects"
-Cohesion: 0.07
-Nodes (12): Tasks, 3. Services, TaskController, MoveTaskRequest, ReorderTaskRequest, TaskRequest, TaskResponse, Task (+4 more)
+Cohesion: 0.06
+Nodes (7): MoveTaskRequest, ReorderTaskRequest, Task, Builder, TaskTest, TaskRepositoryTest, TaskServiceTest
 
 ### Community 1 - "WorkflowState"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (9): WorkflowStateResponse, WorkflowState, WorkflowStateDefaults, WorkflowStateReconciler, Plan, StateEntry, WorkflowStateTest, WorkflowStateRepositoryTest (+1 more)
 
-### Community 3 - "Project"
-Cohesion: 0.09
-Nodes (6): Compliance, Project, ProjectTaskCount, ProjectTest, ProjectRepositoryTest, TaskRepositoryTest
+### Community 2 - "ProjectController.java"
+Cohesion: 0.10
+Nodes (5): BoardController, ProjectController, TaskController, UserController, UserService
 
 ### Community 4 - "Vendor Bootstrap JS Bundle"
-Cohesion: 0.07
-Nodes (49): be(), bi(), Ce(), D(), De(), _e(), ei(), F() (+41 more)
+Cohesion: 0.08
+Nodes (48): be(), bi(), Ce(), D(), De(), _e(), ei(), F() (+40 more)
 
-### Community 7 - "Board Page Controller Tests"
-Cohesion: 0.09
-Nodes (4): Phase 4 — REST API (delivered before phase 3), BoardColumnResponse, BoardResponse, BoardPageControllerTest
-
-### Community 11 - "AccountPageController.java"
-Cohesion: 0.19
-Nodes (5): ProjectEditRequests, ProjectPageController, ProjectEditForm, WorkflowStateRow, ProjectForm
-
-### Community 12 - "notblank"
-Cohesion: 0.17
-Nodes (5): Page model contract, ChangePasswordForm, EmailForm, UpdateProjectRequest, WorkflowStateInput
+### Community 11 - "BoardPageController.java"
+Cohesion: 0.15
+Nodes (8): Phase 3 — Web UI, ProjectEditRequests, ProjectPageController, ProjectEditForm, WorkflowStateRow, ProjectForm, ProjectRequest, ReorderTaskForm
 
 ### Community 13 - "Application Configuration"
 Cohesion: 0.05
 Nodes (42): email, enabled, password, username, name, cachecontrol, must-revalidate, no-cache (+34 more)
 
-### Community 15 - "BoardPageControllerTest.java"
-Cohesion: 0.17
-Nodes (3): AccountService, BoardControllerTest, UserControllerTest
-
-### Community 17 - "uuid"
-Cohesion: 0.11
-Nodes (3): ProjectResponse, WorkflowStateInUseException, WorkflowStateNotFoundException
-
-### Community 19 - "Invariants and rules"
+### Community 14 - "org.springframework.web.bind.annotation.PostMapping"
 Cohesion: 0.14
-Nodes (9): Architecture Overview, Decisions, Dependency matrix, Extended later, Invariants and rules, Layers, Package map, SecuritySessionRevocation (+1 more)
+Nodes (3): AccountPageController, BoardPageController, ProjectMemberForm
+
+### Community 15 - "BoardPageControllerTest.java"
+Cohesion: 0.12
+Nodes (4): BoardControllerTest, PrincipalConfig, PrincipalConfig, UserControllerTest
+
+### Community 17 - "ProjectRepository"
+Cohesion: 0.15
+Nodes (7): Decision, Layered package mapping, Phase 2 — Backend, ProjectMemberRepository, ProjectRepository, WorkflowStateRepository, ProjectPrefixConcurrencyTest
+
+### Community 18 - "us"
+Cohesion: 0.06
+Nodes (4): d(), _s, us, Vi
 
 ### Community 21 - "Vendor Bootstrap Base"
 Cohesion: 0.12
 Nodes (3): B, Q, U
 
-### Community 22 - "ADR-0012-layered-architecture.md"
-Cohesion: 0.11
-Nodes (13): ADR-0009: Explicit application-level project deletion, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-02), ADR-0010: JSON REST API replaces the server-rendered UI (+5 more)
+### Community 22 - "ADR-0009: Explicit application-level project deletion"
+Cohesion: 0.22
+Nodes (7): ADR-0009: Explicit application-level project deletion, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-02)
 
 ### Community 23 - "Test Application Configuration"
 Cohesion: 0.10
 Nodes (19): enabled, password, url, username, enabled, ddl-auto, jdbc, time_zone (+11 more)
 
-### Community 25 - "TaskPositionLockingTest.java"
-Cohesion: 0.09
-Nodes (5): KanbanBoardApplicationTests, ProjectPrefixConcurrencyTest, TaskPositionLockingTest, TicketNumberConcurrencyTest, AccountFixture
+### Community 30 - "UserRepository"
+Cohesion: 0.08
+Nodes (19): ADR-0021: Read-only user references for assignee, reporter, and tester, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-18), ADR-0024: Spring Security authentication, sessions, BCrypt, and account management (+11 more)
 
-### Community 26 - "ProjectRequest"
-Cohesion: 0.14
-Nodes (3): ProjectRequest, WorkflowStateRequest, ProjectServiceTest
-
-### Community 30 - "ProjectService"
-Cohesion: 0.13
-Nodes (4): ProjectController, CreateProjectRequest, ProjectNotFoundException, ProjectService
+### Community 32 - "RestApiIntegrationTest"
+Cohesion: 0.07
+Nodes (9): ADR-0027: Role-based access control and project membership, Alternatives considered, Compliance, Consequences, Context, RestApiIntegrationTest, SecurityIntegrationTest, AccountFixture (+1 more)
 
 ### Community 33 - "App.js Board Interaction"
 Cohesion: 0.29
 Nodes (12): addStateRow(), cardsIn(), cleanupDrag(), clearDropState(), dropIndexFor(), initStateBuilder(), moveStateRow(), removeIndicator() (+4 more)
 
 ### Community 35 - "org.junit.jupiter.api.Test"
-Cohesion: 0.08
-Nodes (4): CreatedResponse, ProjectControllerTest, TaskControllerTest, PriorityTest
+Cohesion: 0.07
+Nodes (5): CreatedResponse, TaskNotFoundException, ProjectControllerTest, TaskControllerTest, PriorityTest
 
-### Community 36 - "UserSummaryResponse"
-Cohesion: 0.18
-Nodes (4): Consequences, UserSummaryResponse, UserService, UserServiceTest
+### Community 36 - "ProjectMemberServiceTest"
+Cohesion: 0.09
+Nodes (7): Enhancement branch — issue #7 (complete), AddProjectMemberRequest, ProjectMemberResponse, ProjectMember, ProjectMemberRepositoryTest, ProjectMemberServiceTest, TestEntities
 
-### Community 38 - "KanbanUserDetails"
-Cohesion: 0.11
-Nodes (4): KanbanUserDetails, UserRole, ADMIN, USER
+### Community 39 - "org.springframework.transaction.annotation.Transactional"
+Cohesion: 0.12
+Nodes (7): 3. Services, Behaviors, Page routes, RegisterRequest, AccountService, SessionRevocation, AccountPageControllerTest
 
-### Community 40 - "UserRepository"
-Cohesion: 0.13
-Nodes (24): ADR-0021: Read-only user references for assignee, reporter, and tester, Alternatives considered, Compliance, Context, Decision, Implementation note (2026-12-18), ADR-0026: Strict owner isolation for projects, boards, and tasks, Alternatives considered (+16 more)
+### Community 40 - "CurrentUserProvider"
+Cohesion: 0.10
+Nodes (28): Decision, Architecture Overview, Cross-cutting concerns, Decisions, Dependency matrix, Extended later, Layers, Package map (+20 more)
 
 ### Community 41 - "Kanban Board — Plan"
-Cohesion: 0.11
-Nodes (17): 10. Testing summary, 11. Definition of done (MVP), 12. Out of scope, 13. Working agreement, 1. Product scope, 4. Database schema (V1–V8), 6. REST API, 7. JPQL query inventory (+9 more)
+Cohesion: 0.17
+Nodes (11): 10. Testing summary, 12. Out of scope, 13. Working agreement, 1. Product scope, 4. Database schema (V1–V9), 7. JPQL query inventory, 8. Roadmap and gates, 9. Decisions (+3 more)
 
 ### Community 42 - "Kanban Board — Entity Relationship Diagram"
-Cohesion: 0.14
-Nodes (13): Authentication and accounts, Commands, Configuration, Database notes, Documentation, IDE run button (the Play button), Kanban Board, Quick start (terminal or any tool) (+5 more)
+Cohesion: 0.13
+Nodes (14): Authentication and accounts, Commands, Configuration, Database notes, Documentation, IDE run button (the Play button), Kanban Board, Project layout (+6 more)
 
 ### Community 43 - "SecurityIntegrationTest"
 Cohesion: 0.09
@@ -244,13 +238,13 @@ Nodes (18): API, Authentication and account management, Build, Database, Develop
 Cohesion: 0.21
 Nodes (3): Decision, InitialAdminRequest, InitialAdminRequestTest
 
-### Community 60 - "Priority"
-Cohesion: 0.07
-Nodes (33): Enum and role storage, Indexes and unique constraints, Kanban Board — Entity Relationship Diagram, Layered package mapping, Mermaid ERD, Migration history, `projects`, Relationships (+25 more)
+### Community 60 - "TaskType"
+Cohesion: 0.15
+Nodes (13): 2. Domain model (JPA entities), Enums, Project, Task, User (account), WorkflowState, TaskType, BUG (+5 more)
 
-### Community 63 - "AdminPageController.java"
-Cohesion: 0.21
-Nodes (3): AuthPageController, CurrentUserAdvice, RegisterForm
+### Community 63 - "Zn"
+Cohesion: 0.12
+Nodes (6): AdminPageController, AuthPageController, CurrentUserAdvice, AccountRoleForm, AccountStatusForm, RegisterForm
 
 ### Community 65 - "CurrentUserProvider"
 Cohesion: 0.22
@@ -260,17 +254,25 @@ Nodes (9): ADR-0007: Project owns an implicit board, Alternatives considered, Am
 Cohesion: 0.25
 Nodes (8): ADR-0003: Enum-based workflow states, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-02), Superseded (2026-12-15)
 
-### Community 67 - "ADR-0004: Separate JPA entity and domain model"
-Cohesion: 0.25
-Nodes (7): ADR-0004: Separate JPA entity and domain model, Alternatives considered, Compliance, Consequences, Context, Decision, Superseded
+### Community 67 - "Kanban Board — Agent Guide"
+Cohesion: 0.20
+Nodes (9): Architecture law (Layered), Commands, graphify, Harness, Kanban Board — Agent Guide, Learning goals (Spring internals), Out of scope for the MVP, Status (+1 more)
 
 ### Community 68 - "ADR-0016: One local user until Spring Security"
 Cohesion: 0.22
 Nodes (9): ADR-0014: Introduce the `users` table ahead of Spring Security, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-03), Implementation note (2026-12-15) (+1 more)
 
-### Community 69 - "SecurityCurrentUserProvider"
-Cohesion: 0.09
-Nodes (20): Architecture law (Layered), Commands, graphify, Harness, Kanban Board — Agent Guide, Learning goals (Spring internals), Out of scope for the MVP, Status (+12 more)
+### Community 71 - "AccountService.java"
+Cohesion: 0.15
+Nodes (3): AccountNotFoundException, ForbiddenOperationException, AdminPageControllerTest
+
+### Community 72 - "org.springframework.data.jpa.repository.Query"
+Cohesion: 0.11
+Nodes (14): ADR-0016: One local user until Spring Security, Alternatives considered, Compliance, Consequences, Context, Implementation note (2026-12-15), Implementation note (2026-12-18), ADR-0026: Strict owner isolation for projects, boards, and tasks (+6 more)
+
+### Community 73 - "TaskService"
+Cohesion: 0.31
+Nodes (3): TaskRepository, ProjectService, TaskService
 
 ### Community 74 - "ADR-0005: Transaction boundary via decorators"
 Cohesion: 0.29
@@ -280,6 +282,10 @@ Nodes (7): ADR-0005: Transaction boundary via decorators, Alternatives considere
 Cohesion: 0.29
 Nodes (6): ADR-0002: Single Gradle module, Alternatives considered, Compliance, Consequences, Context, Decision
 
+### Community 76 - "RestExceptionHandler"
+Cohesion: 0.14
+Nodes (3): Decision, PageExceptionHandler, RestExceptionHandler
+
 ### Community 77 - "verify-architecture.sh"
 Cohesion: 0.29
 Nodes (6): ADR-0006: Integration testing without Docker, Alternatives considered, Compliance, Consequences, Context, Decision
@@ -288,13 +294,9 @@ Nodes (6): ADR-0006: Integration testing without Docker, Alternatives considered
 Cohesion: 0.29
 Nodes (7): ADR-0008: Priority enum persisted as a string, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-02)
 
-### Community 79 - "PageExceptionHandler"
-Cohesion: 0.10
-Nodes (13): 5. Web UI (Thymeleaf), Accessibility and UX, Form DTOs (`dto`), Page error handling, Pages and templates, Phase 3 — Web UI, Static assets, AdminPageController (+5 more)
-
 ### Community 80 - "UserRole"
-Cohesion: 0.17
-Nodes (12): Non-negotiables, ADR-0024: Spring Security authentication, sessions, BCrypt, and account management, Alternatives considered, Compliance, Consequences, Context, Decision, Request flows (+4 more)
+Cohesion: 0.13
+Nodes (8): Non-negotiables, Decision, ChangePasswordRequest, UserRole, ADMIN, PROJECT_MANAGER, USER, UserCredentials
 
 ### Community 81 - "controller/package-info.java"
 Cohesion: 0.29
@@ -305,8 +307,8 @@ Cohesion: 0.25
 Nodes (8): ADR-0015: Projects belong to a user, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-15), Implementation note (2026-12-18)
 
 ### Community 83 - "AdminBootstrapProperties"
-Cohesion: 0.25
-Nodes (3): AdminBootstrapProperties, InitialAdminBootstrap, InitialAdminBootstrapTest
+Cohesion: 0.14
+Nodes (10): ADR-0025: Initial administrator provisioned from startup configuration, Alternatives considered, Compliance, Consequences, Context, Invariants and rules, Security and accounts, AdminBootstrapProperties (+2 more)
 
 ### Community 84 - "model/package-info.java"
 Cohesion: 0.29
@@ -316,65 +318,69 @@ Nodes (7): ADR-0018: Version the JSON API in the URL, Alternatives considered, C
 Cohesion: 0.29
 Nodes (6): ADR-000N: <short decision title>, Alternatives considered, Compliance, Consequences, Context, Decision
 
-### Community 87 - "Architecture Overview"
-Cohesion: 0.40
-Nodes (5): ADR-0020: Human-readable ticket keys and per-project numbering, Alternatives considered, Consequences, Context, Decision
+### Community 87 - "5. Web UI (Thymeleaf)"
+Cohesion: 0.18
+Nodes (9): 5. Web UI (Thymeleaf), Accessibility and UX, Form DTOs (`dto`), Page error handling, Page model contract, Pages and templates, Static assets, ChangePasswordForm (+1 more)
 
 ### Community 88 - "ADR-0019: Per-project workflow states"
 Cohesion: 0.33
 Nodes (6): ADR-0019: Per-project workflow states, Alternatives considered, Compliance, Consequences, Context, Decision
 
+### Community 89 - "Priority"
+Cohesion: 0.19
+Nodes (8): CreateTaskRequest, TaskForm, TaskRequest, Priority, HIGH, LOW, MEDIUM, URGENT
+
 ### Community 90 - "ADR-0023: Drag-and-drop and within-column task reordering"
 Cohesion: 0.29
 Nodes (7): ADR-0023: Drag-and-drop and within-column task reordering, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-18)
 
-### Community 98 - "ADR-0017: Hibernate-generated IDs and entity-owned timestamps"
+### Community 92 - "ADR-0010: JSON REST API replaces the server-rendered UI"
+Cohesion: 0.14
+Nodes (12): ADR-0010: JSON REST API replaces the server-rendered UI, Alternatives considered, Compliance, Consequences, Context, Decision, ADR-0011: Thymeleaf UI plus JSON REST API over one core, Alternatives considered (+4 more)
+
+### Community 94 - "Kanban Board — Entity Relationship Diagram"
+Cohesion: 0.15
+Nodes (13): Enum and role storage, Indexes and unique constraints, Kanban Board — Entity Relationship Diagram, Mermaid ERD, Migration history, `project_members`, `projects`, Relationships (+5 more)
+
+### Community 99 - "ADR-0017: Hibernate-generated IDs and entity-owned timestamps"
 Cohesion: 0.25
 Nodes (8): ADR-0017: Hibernate-generated IDs and entity-owned timestamps, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-15), Implementation note (2026-12-18)
 
-### Community 99 - "ADR-0011: Thymeleaf UI plus JSON REST API over one core"
-Cohesion: 0.29
-Nodes (7): ADR-0011: Thymeleaf UI plus JSON REST API over one core, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-02)
+### Community 100 - "Phase 4 — REST API (delivered before phase 3)"
+Cohesion: 0.13
+Nodes (17): ADR-0022: Evolve `/api/v1` in place before the first release, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-18), 6. REST API (+9 more)
 
-### Community 100 - "ADR-0022: Evolve `/api/v1` in place before the first release"
-Cohesion: 0.29
-Nodes (7): ADR-0022: Evolve `/api/v1` in place before the first release, Alternatives considered, Compliance, Consequences, Context, Decision, Implementation note (2026-12-18)
-
-### Community 101 - "ADR-0012: Spring Boot Layered Architecture"
+### Community 104 - "ADR-0012: Spring Boot Layered Architecture"
 Cohesion: 0.33
 Nodes (6): ADR-0012: Spring Boot Layered Architecture, Alternatives considered, Compliance, Consequences, Context, Decision
 
-### Community 102 - "ADR-0025: Initial administrator provisioned from startup configuration"
+### Community 107 - "ADR-0012-layered-architecture.md"
+Cohesion: 0.11
+Nodes (14): ADR-0001: Clean Architecture with inward dependencies, Alternatives considered, Compliance, Consequences, Context, Decision, Superseded, ADR-0004: Separate JPA entity and domain model (+6 more)
+
+### Community 108 - "ADR-0020: Human-readable ticket keys and per-project numbering"
 Cohesion: 0.40
-Nodes (5): ADR-0025: Initial administrator provisioned from startup configuration, Alternatives considered, Compliance, Consequences, Context
-
-### Community 105 - "Security and accounts"
-Cohesion: 0.25
-Nodes (7): Definition of Done — MVP, Projects, Quality and documentation, REST contract, Security and accounts, Verification commands, Web UI
-
-### Community 107 - "ADR-0001: Clean Architecture with inward dependencies"
-Cohesion: 0.29
-Nodes (7): ADR-0001: Clean Architecture with inward dependencies, Alternatives considered, Compliance, Consequences, Context, Decision, Superseded
+Nodes (5): ADR-0020: Human-readable ticket keys and per-project numbering, Alternatives considered, Consequences, Context, Decision
 
 ## Knowledge Gaps
-- **12 isolated node(s):** `HIGH`, `LOW`, `MEDIUM`, `URGENT`, `BUG` (+7 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 403 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **54 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **13 isolated node(s):** `ADMIN`, `PROJECT_MANAGER`, `USER`, `HIGH`, `LOW` (+8 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 408 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **55 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Architecture Overview` connect `Invariants and rules` to `User`, `UserRepository`, `SecurityCurrentUserProvider`, `UserRole`?**
-  _High betweenness centrality (0.044) - this node is a cross-community bridge._
-- **What connects `HIGH`, `LOW`, `MEDIUM` to the rest of the system?**
-  _12 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `Architecture Overview` connect `CurrentUserProvider` to `User`, `UserRepository`, `AdminBootstrapProperties`?**
+  _High betweenness centrality (0.054) - this node is a cross-community bridge._
+- **Are the 3 inferred relationships involving `TaskServiceTest` (e.g. with `Consequences` and `Projects`) actually correct?**
+  _`TaskServiceTest` has 3 INFERRED edges - model-reasoned connections that need verification._
+- **What connects `ADMIN`, `PROJECT_MANAGER`, `USER` to the rest of the system?**
+  _13 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Task Data Transfer Objects` be split into smaller, more focused modules?**
-  _Cohesion score 0.06667979907416527 - nodes in this community are weakly interconnected._
-- **Why does `Priority` connect `Priority` to `Task Data Transfer Objects`, `Project`, `Board Page Controller Tests`, `BoardPageControllerTest.java`, `uuid`, `Invariants and rules`, `org.springframework.web.bind.annotation.PostMapping`, `TaskPositionLockingTest.java`, `org.junit.jupiter.api.Test`, `UserRepository`, `SecurityCurrentUserProvider`, `PageExceptionHandler`, `UserRole`, `ADR-0012: Spring Boot Layered Architecture`?**
-  _High betweenness centrality (0.040) - this node is a cross-community bridge._
+  _Cohesion score 0.05683229813664596 - nodes in this community are weakly interconnected._
+- **Why does `3. Services` connect `org.springframework.transaction.annotation.Transactional` to `Task Data Transfer Objects`, `Board Page Controller Tests`, `Project Listing Layer`, `ProjectRepository`, `.createProject`, `.findAccessibleByUser`, `UserRepository`, `org.junit.jupiter.api.Test`, `ProjectMemberServiceTest`, `CurrentUserProvider`, `Kanban Board — Plan`, `AccountServiceTest`, `com.example.kanban.model.Project`, `.user`, `TaskService`, `UserRole`, `Phase 4 — REST API (delivered before phase 3)`?**
+  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+- **Are the 7 inferred relationships involving `ProjectRepository` (e.g. with `Compliance` and `Consequences`) actually correct?**
+  _`ProjectRepository` has 7 INFERRED edges - model-reasoned connections that need verification._
 - **Should `WorkflowState` be split into smaller, more focused modules?**
-  _Cohesion score 0.09000584453535944 - nodes in this community are weakly interconnected._
-- **Why does `CurrentUserProvider` connect `UserRepository` to `Task Data Transfer Objects`, `BoardPageControllerTest.java`, `Invariants and rules`, `ProjectRequest`, `SecurityConfig.java`, `ProjectService`, `Kanban Board — Plan`, `Priority`, `.currentAccount`, `SecurityCurrentUserProvider`, `.user`, `UserRole`, `dto/package-info.java`, `Security and accounts`?**
-  _High betweenness centrality (0.035) - this node is a cross-community bridge._
-- **Should `Project` be split into smaller, more focused modules?**
-  _Cohesion score 0.09491525423728814 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.0992313067784766 - nodes in this community are weakly interconnected._
