@@ -52,7 +52,7 @@ public class AccountPageController {
         } catch (DuplicateAccountException exception) {
             binding.rejectValue("email", "duplicate", exception.getMessage());
             return renderAccount(model);
-        } catch (IllegalArgumentException exception) {
+        } catch (InvalidRequestException exception) {
             binding.rejectValue("email", "invalid", exception.getMessage());
             return renderAccount(model);
         }
@@ -71,13 +71,6 @@ public class AccountPageController {
         }
         try {
             accountService.changePassword(form.toRequest());
-        } catch (IllegalArgumentException exception) {
-            String field = exception.getMessage() != null
-                    && exception.getMessage().startsWith("Current password")
-                    ? "currentPassword"
-                    : "newPassword";
-            binding.rejectValue(field, "invalid", exception.getMessage());
-            return renderAccount(model);
         } catch (InvalidRequestException exception) {
             String field = "password".equals(exception.getField()) ? "newPassword" : exception.getField();
             binding.rejectValue(field, "invalid", exception.getMessage());

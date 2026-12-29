@@ -101,13 +101,13 @@ class AccountPageControllerTest {
                 .andExpect(content().string(containsString("That email is already registered.")));
 
         when(accountService.updateEmail(any(UpdateEmailRequest.class)))
-                .thenThrow(new IllegalArgumentException("email must be a valid email address"));
+                .thenThrow(new InvalidRequestException("email", "must be a valid email address"));
 
         mockMvc.perform(post("/account/email").param("email", "other@localhost"))
                 .andExpect(status().isOk())
                 .andExpect(view().name("account"))
                 .andExpect(model().attributeHasFieldErrors("emailForm", "email"))
-                .andExpect(content().string(containsString("email must be a valid email address")));
+                .andExpect(content().string(containsString("must be a valid email address")));
     }
 
     @Test
