@@ -134,10 +134,9 @@ the same `KANBAN_DB_PASSWORD` also repairs a mismatched app credential.
 from the environment; there is no `KANBAN_DB_HOST`/`KANBAN_DB_PORT`/app-name override. `KANBAN_TEST_DB_NAME`
 is used only by the `test` profile.
 
-- Public UI: <http://localhost:8080/login>.
+- Public UI: <http://localhost:8080/login> and <http://localhost:8080/register>.
 - Authenticated UI: <http://localhost:8080/projects> (Thymeleaf; custom `kb-*` CSS, vendored Bootstrap supplies
-  modal behaviour only, no CDN). Self-registration, `/account`, and `/admin/users` belong to follow-up
-  sub-issue #10.
+  modal behaviour only, no CDN), account page `/account`, admin page `/admin/users` (for `ADMIN` accounts only).
 - Project board: `http://localhost:8080/projects/{projectId}/board`.
 - API base: <http://localhost:8080/api/v1/projects> (requires a session cookie).
 - Board JSON: `http://localhost:8080/api/v1/projects/{projectId}/board`.
@@ -151,13 +150,15 @@ is used only by the `test` profile.
 
 Key behavior to know when trying the app:
 
-- Sign in at `/login` with username **or** email; the first `ADMIN` is provisioned at startup from
-  `KANBAN_ADMIN_*`. Passwords are stored only as BCrypt hashes and are never logged or returned.
-  Self-registration and account management are planned follow-up sub-issue #10 work.
+- Registration (`/register`) creates an enabled `USER` account with a BCrypt-hashed password; sign in with
+  username **or** email at `/login`. Passwords are never logged or returned.
 - Every project, board, task, and workflow state is owner-scoped to the signed-in user. Another user's ids
-  return `404`; `ADMIN` does not bypass owner isolation (ADR-0026).
-- Registration (`/register`), self-service `/account`, and admin `/admin/users` are not implemented in
-  sub-issue #9; they arrive with follow-up #10.
+  return `404`; `ADMIN` manages accounts only and does not bypass owner isolation (ADR-0026).
+- Self-service `/account` updates email and password. Changing the password verifies the current password,
+  revokes all sessions for the account, and redirects to `/login?passwordChanged`.
+- Admin `/admin/users` can enable/disable accounts and change roles, but cannot disable/change their own
+  account, disable/demote the last active admin, set passwords, or hard-delete accounts. Status, role, and
+  password changes revoke the target's sessions.
 - CSRF protection is on for all mutations. HTML forms carry a hidden `_csrf` token; API clients echo the
   `XSRF-TOKEN` cookie in the `X-XSRF-TOKEN` header. `POST /logout` (not GET) invalidates the session.
 - New projects require a unique uppercase-normalizable prefix (2–10 letters/digits starting with a letter) and
@@ -187,16 +188,19 @@ Key behavior to know when trying the app:
 
 With the app running and `KANBAN_ADMIN_*` configured (or an existing `ADMIN` account):
 
-### Authentication and security
+### Authentication and account management
 
 1. Open `/projects` while signed out; confirm you are redirected to `/login`.
-2. Sign in at `/login` with the configured admin username; sign out and sign back in using the admin email
-   address (case-insensitive).
-3. Confirm every mutation form includes a hidden `_csrf` token and `POST /logout` (not GET) signs you out.
-4. Submit an invalid login; confirm the `/login?error` message renders without revealing credentials.
-5. With a second account seeded in a test/dev database, create a project/task as one user and confirm the
-   other user's project and board URLs return `404`.
-6. Self-registration, `/account`, and `/admin/users` smoke steps arrive with follow-up sub-issue #10.
+2. Open `/register`, create a `USER` account, and confirm the redirect to `/login?registered`; sign in with
+   the username, then sign out via the navbar POST button and sign back in using the email address.
+3. As the new user, create a project/task; sign in as the admin (or a second user) and confirm the first user's
+   project and board URLs return `404`. Confirm `/admin/users` is inaccessible (403) to non-admins.
+4. Open `/account`: update the email, then change the password (current password required); confirm all
+   sessions are revoked and the redirect to `/login?passwordChanged`; sign back in with the new password.
+5. As `ADMIN`, open `/admin/users`: toggle an account's status and role, confirm the target's sessions are
+   revoked; confirm you cannot disable yourself, change your own role, or disable/demote the last active admin.
+6. Confirm every mutation form includes a hidden `_csrf` token and `POST /logout` (not GET) signs you out.
+7. Submit an invalid registration/password change; confirm field errors and preserved values are rendered.
 
 ### Pages
 
@@ -350,18 +354,18 @@ Output: `build/libs/kanban-board-0.0.1-SNAPSHOT.jar`.
 src/main/java/com/example/kanban
 ├── KanbanBoardApplication
 ├── config                       # SecurityConfig, CurrentUserProvider, session revocation, admin bootstrap, Clock
-├── controller                   # @Controller pages/auth + @RestController /api/v1 + scoped advices
-├── dto                          # request/response records, InitialAdminRequest, and page forms
-├── exception                    # application exceptions (missing/conflict/validation)
+├── controller                   # @Controller pages/auth/account/admin + @RestController /api/v1 + advices + CurrentUserAdvice
+├── dto                          # request/response records, account DTOs, and page forms
+├── exception                    # application exceptions (missing/conflict/validation/forbidden/duplicate account)
 ├── model                        # Project, WorkflowState, Task, User; Priority, TaskType, UserRole
-├── repository                   # owner/project-scoped repositories, UserRepository with credentials projection
-└── service                      # ProjectService, TaskService, UserService, AccountService (bootstrap), CurrentUserProvider, ...
+├── repository                   # owner/project-scoped repositories, account-capable UserRepository
+└── service                      # ProjectService, TaskService, UserService, AccountService, CurrentUserProvider, ...
 
 src/main/resources
 ├── application.yaml
 ├── db/migration                 # Flyway V1–V8
 ├── static                       # css, js, vendored Bootstrap
-└── templates                    # login, projects, board, fragments, error
+└── templates                    # login, register, account, admin-users, projects, board, fragments, error
 src/test/java/com/example/kanban
 src/test/resources               # application-test.yaml (kanban_test)
 ```
@@ -387,7 +391,7 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | `403` on a page form POST | Missing/invalid `_csrf` hidden input or session cookie | Ensure the form is rendered by Thymeleaf with CSRF support and the session is valid |
 | `403` on an API mutation | CSRF cookie/header missing or mismatched | Send the `XSRF-TOKEN` cookie value in `X-XSRF-TOKEN` along with the session cookie |
 | `401` on `/api/v1/**` | Not signed in | Sign in first and reuse the `JSESSIONID` cookie |
-| `/admin/**` returns `403` / `error/403` | Signed-in account is not an active `ADMIN` | Use the provisioned admin account (admin UI arrives in #10) |
+| Admin page returns `403` / `error/403` | Signed-in account is not an active `ADMIN` | Use the provisioned admin account |
 | `409 Conflict` on project create | Project prefix already used | Choose another 2–10 character prefix (letters/digits, starting with a letter) |
 | `409 Conflict` on project update | Tried to remove a workflow state that still contains tasks | Move or delete those tasks first |
 | `400` on move request | Missing/invalid `stateId` UUID, or state id belongs to another project (404) | Send a `stateId` from the project's board/`ProjectResponse` |

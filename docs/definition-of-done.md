@@ -111,12 +111,8 @@ optional, deferred, or "will do later".
 
 ## Security and accounts
 
-Sub-issue #9 implements the security foundation and strict owner isolation. Self-registration, self-service
-`/account`, and page-only admin `/admin/users` are follow-up sub-issue #10 work; items marked **#10** below
-are tracked there and are not part of this change set.
-
 - [ ] Spring Security session authentication is active for all pages and `/api/**`; public requests are limited
-      to `/login` and static assets. Unauthenticated page requests redirect to `/login`;
+      to `/login`, `/register`, and static assets. Unauthenticated page requests redirect to `/login`;
       unauthenticated `/api/**` requests return `401` `application/problem+json` (`ProblemDetail`); non-admin
       `/admin/**` returns `403`; denied/CSRF-invalid API requests return `403` `ProblemDetail`.
       Verify: `SecurityIntegrationTest` + page/API security tests.
@@ -126,32 +122,31 @@ are tracked there and are not part of this change set.
       timeout/cookie configuration are in place.
       Verify: `SecurityIntegrationTest` login by both identifiers, logout invalidation, and session tests.
 - [ ] Passwords are stored only as BCrypt hashes; `User` has no password-hash accessor; `UserRepository` exposes
-      `UserCredentials` only to authentication code; plaintext passwords are never stored, logged, or returned;
-      `password_hash` never appears in DTOs, page models, templates, JSON, or errors.
+      `UserCredentials` only to authentication/password-verification code; plaintext passwords are never stored,
+      logged, or returned; `password_hash` never appears in DTOs, page models, templates, JSON, or errors.
       Verify: `UserTest`, repository tests, architecture guard, template/DTO review, `SecurityIntegrationTest`.
 - [ ] Registration (`GET/POST /register`) validates username (3–30 `[A-Za-z0-9._-]+`), email (trimmed
-      lower-case, valid, ≤254, case-insensitively unique), password (≥15 chars, ≤72 UTF-8 bytes, not a
-      common password) and confirmation; duplicate username/email is rejected; new accounts are enabled `USER`
-      users. **#10**
+      lower-case, valid, ≤254, case-insensitively unique), password (≥15 chars, ≤72 UTF-8 bytes, not a common
+      password) and confirmation; duplicate username/email is rejected; new accounts are enabled `USER` users.
       Verify: `AccountServiceTest`, `AuthPageControllerTest`, validation and duplicate tests.
 - [ ] Self-service `/account` supports own email update (normalized lower-case, case-insensitively unique) and
       password change (current password verified, new password validated and BCrypt-encoded, all sessions
-      revoked, redirect `?passwordChanged`). **#10**
+      revoked, redirect `?passwordChanged`). Validation errors re-render with field errors and preserved
+      values.
       Verify: `AccountServiceTest`, `AccountPageControllerTest`, `SecurityIntegrationTest`.
 - [ ] Admin `/admin/users` is page-only: lists accounts, enables/disables, and changes role between `USER` and
       `ADMIN`. Admins cannot disable/change their own account or disable/demote the last active `ADMIN`; there
-      is no hard delete and no admin-set password. Status/role changes revoke all target sessions. **#10**
+      is no hard delete and no admin-set password. Status/role changes revoke all target sessions.
       Verify: `AccountServiceTest`, `AdminPageControllerTest`, `SecurityIntegrationTest` guardrail cases.
 - [ ] No REST account/admin endpoints exist in `v1`; `GET /api/v1/users` remains the read-only directory
       exposing only `{id, username}` ordered by username.
       Verify: controller/route review + `UserControllerTest`.
-- [ ] CSRF protection is always on. Every HTML mutation form (including login, logout, and project/task forms)
-      carries hidden `_csrf`; mutating `/api/**` requests must echo the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`;
-      missing/invalid tokens return `403` (ProblemDetail for API). Session revocation infrastructure is wired
-      for #10 account changes.
+- [ ] CSRF protection is always on. Every HTML mutation form (including logout, register, account, admin, and
+      project/task forms) carries hidden `_csrf`; mutating `/api/**` requests must echo the `XSRF-TOKEN` cookie
+      in `X-XSRF-TOKEN`; missing/invalid tokens return `403` (ProblemDetail for API).
       Verify: `TestCsrf`-based full-context tests + template review.
-- [ ] The shared navbar stays at the pre-#6 links in #9; signed-in username, Account/Admin links, and a POST
-      logout control arrive with follow-up #10. **#10**
+- [ ] The shared navbar shows the signed-in username, Account link, Users link for `ADMIN`, and a POST logout
+      form.
       Verify: page rendering tests + template review.
 - [ ] Initial-admin bootstrap: `InitialAdminBootstrap` provisions the first enabled `ADMIN` from
       `KANBAN_ADMIN_USERNAME`/`KANBAN_ADMIN_EMAIL`/`KANBAN_ADMIN_PASSWORD` only when no `ADMIN` exists;
@@ -164,13 +159,14 @@ are tracked there and are not part of this change set.
 
 - [ ] Page controllers are `@Controller`; they return view names and redirects, never JSON.
       Verify: review; page controllers in `controller` have no `@RestController` and no `@ResponseBody`.
-- [ ] All page routes in `PLAN.md` implemented for #9 exist with the documented methods: `/login`, `/logout`,
-      project/board routes, and project/task mutation routes. `/register`, `/account`, and `/admin/users` routes
-      arrive with follow-up #10. **#10**
+- [ ] All page routes in `PLAN.md` exist with the documented methods, including `/login`, `/logout`,
+      `/register`, `/account`, `/account/email`, `/account/password`, `/admin/users`, status/role routes,
+      project/board routes, and project/task mutation routes.
       Verify: MockMvc view-name and redirect tests per route.
-- [ ] `login.html` (username or email) renders correctly and includes a CSRF token; `error/403.html` renders for
-      denied page access. Registration, account, and admin templates arrive with follow-up #10. **#10**
-      Verify: `AuthPageControllerTest` and security integration tests.
+- [ ] `login.html` (username or email), `register.html`, `account.html` (email and password forms), and
+      `admin-users.html` (account list, status/role forms, guardrail errors) render correctly and include CSRF
+      tokens; field errors preserve entered values.
+      Verify: `AuthPageControllerTest`, `AccountPageControllerTest`, `AdminPageControllerTest`.
 - [ ] `projects.html` shows cards (prefix, name, count, update, actions) or an explicit empty state; its
       project modals scroll internally with fixed headers/footers, include a prefix field (read-only on edit),
       and include a workflow state builder that can add, reorder, and remove rows while preserving state ids on
@@ -189,9 +185,9 @@ are tracked there and are not part of this change set.
       preserved.
       Verify: MockMvc invalid-submit tests asserting modal flags, field errors, and model attrs; template/JS
       review.
-- [ ] Missing project/task/workflow state renders `error/404` with status `404`; malformed input/illegal
-      argument renders `error/400`; denied page access renders `error/403`; duplicate account handling arrives
-      with follow-up #10. **#10**
+- [ ] Missing project/task/workflow state/account renders `error/404` with status `404`; malformed input/illegal
+      argument renders `error/400`; `ForbiddenOperationException` renders `error/403`; duplicate account renders
+      `error/409`.
       Verify: MockMvc status + view-name tests.
 - [ ] User content is escaped: `th:text` only, no `th:utext`; password hashes never appear in templates or model
       attributes.
@@ -248,9 +244,9 @@ are tracked there and are not part of this change set.
 - [ ] Project creation resolves its owner from `CurrentUserProvider`, task creation resolves its reporter from
       `CurrentUserProvider`; `SecurityContextHolder` is read only in `config.SecurityCurrentUserProvider`.
       Verify: service tests with mocked provider; request DTOs have no owner/reporter field; arch guard.
-- [ ] Mutations require CSRF: HTML forms carry `_csrf`; API clients echo `XSRF-TOKEN` in `X-XSRF-TOKEN`.
-      Session revocation infrastructure is wired for follow-up #10 password/status/role changes. **#10**
-      Verify: `TestCsrf`/`SecurityIntegrationTest` CSRF cases and infrastructure tests.
+- [ ] Mutations require CSRF: HTML forms carry `_csrf`; API clients echo `XSRF-TOKEN` in `X-XSRF-TOKEN`;
+      password changes, status changes, and role changes revoke the target's sessions.
+      Verify: `TestCsrf`/`SecurityIntegrationTest` CSRF and session-revocation cases.
 - [ ] No pagination or CORS in the MVP; these are documented as out of scope.
       Verify: review.
 
@@ -318,12 +314,12 @@ are tracked there and are not part of this change set.
 | Two delivery surfaces; only `/api/v1` is a REST contract | ADR-0011 |
 | Page mutations use POST-redirect-GET; HTML forms include hidden `_csrf`; API mutations echo the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN` | ADR-0011, ADR-0024 |
 | Session form login accepts username or email case-insensitively; BCrypt-only password storage; no OAuth2/LDAP/MFA/password reset | ADR-0024 |
-| Account management (follow-up #10) is page-only in `v1`; no REST account/admin endpoints; no hard delete; admins never set passwords | ADR-0024 |
+| Account management is page-only in `v1`; no REST account/admin endpoints; no hard delete; admins never set passwords | ADR-0024 |
 | Initial admin is provisioned from `KANBAN_ADMIN_*` only when no `ADMIN` exists; invalid/missing values fail startup; legacy local-user projects adopt into it | ADR-0025 |
 | Projects belong to exactly one user; tasks inherit ownership; cross-owner ids return 404; `ADMIN` does not bypass isolation | ADR-0015, ADR-0026 |
 | Workflow states are per-project rows; at least one state; in-use removal returns 409 | ADR-0019 |
 | Ticket prefixes are immutable and unique; numbers are project-local and allocated under a project lock | ADR-0020 |
-| Only `UserSummaryResponse(id, username)` crosses `/api/v1`; `password_hash` never leaves persistence/auth code | ADR-0021, ADR-0024 |
+| Only `UserSummaryResponse(id, username)` crosses `/api/v1`; `AccountResponse` is page-model only; `password_hash` never leaves persistence/auth code | ADR-0021, ADR-0024 |
 | JSON API lives under `/api/v1` and evolves in place before first release; no pagination or CORS yet | ADR-0018, ADR-0022, ADR-0011 |
 | Drag-and-drop is a progressive enhancement over POST forms; cross-column drag appends to the end and reorder is within-column only; position writes lock the project row | ADR-0023 |
 | Board layout is viewport-pinned with inner column scrolling; project modals scroll internally | ADR-0023 |
@@ -334,5 +330,5 @@ are tracked there and are not part of this change set.
 ./gradlew check
 ./scripts/verify-architecture.sh
 ./gradlew integrationTest   # Docker only
-./gradlew bootRun           # smoke: login, projects walkthrough + session/CSRF curl flow
+./gradlew bootRun           # smoke: register/login, projects walkthrough + session/CSRF curl flow
 ```

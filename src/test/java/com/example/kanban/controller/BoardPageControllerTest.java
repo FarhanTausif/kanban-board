@@ -18,6 +18,7 @@ import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.service.AccountService;
 import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.TaskService;
 import com.example.kanban.service.UserService;
@@ -77,6 +78,9 @@ class BoardPageControllerTest {
 
     @MockitoBean
     private ProjectService projectService;
+
+    @MockitoBean
+    private AccountService accountService;
 
     @BeforeEach
     void stubBoardDependencies() {

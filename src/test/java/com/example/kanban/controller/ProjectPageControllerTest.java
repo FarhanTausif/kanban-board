@@ -12,6 +12,7 @@ import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
+import com.example.kanban.service.AccountService;
 import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.WorkflowStateDefaults;
 import org.junit.jupiter.api.Test;
@@ -60,6 +61,9 @@ class ProjectPageControllerTest {
 
     @MockitoBean
     private ProjectService projectService;
+
+    @MockitoBean
+    private AccountService accountService;
 
     @Test
     void getProjectsRendersPageWithProjects() throws Exception {

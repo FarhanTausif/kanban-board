@@ -1,6 +1,6 @@
 # ADR-0026: Strict owner isolation for projects, boards, and tasks
 
-- **Status:** accepted; implemented in sub-issue #9
+- **Status:** accepted
 - **Date:** 2026-12-18
 - **Deciders:** project author
 - **Supersedes:** ownership deferral in [ADR-0015](ADR-0015-project-ownership.md)
@@ -10,8 +10,7 @@
 [ADR-0015](ADR-0015-project-ownership.md) recorded `projects.owner_id NOT NULL` but explicitly deferred
 owner scoping until Spring Security arrived: the unauthenticated MVP listed all projects and treated
 `projects.owner_id` as schema-only. [ADR-0024](ADR-0024-spring-security-authentication.md) now supplies an
-authenticated account id through `CurrentUserProvider` and defines admin account management (delivered in
-follow-up #10).
+authenticated account id through `CurrentUserProvider` and introduces admin account management.
 
 Issue #6 requires that authenticated users only see and modify their own projects/boards/tasks, that
 cross-owner ids behave as missing, and that `ADMIN` accounts manage accounts only rather than gaining access
@@ -38,11 +37,10 @@ We will enforce strict owner isolation for every project, board, and task operat
 - Tasks inherit ownership through their project and have no `owner_id`. `ownerId` never appears in a request
   DTO and cannot be changed through the API or pages. `projects.owner_id` is immutable to users; only the
   one-time legacy-account adoption in the initial-admin bootstrap (ADR-0025) reassigns it.
-- `ADMIN` is an account-management role, not a data super-user. `/admin/**` requires `ROLE_ADMIN`; the admin
-  account pages arrive with follow-up #10 and admin controllers/services will never call project or task
-  services for another account. Admin board access is subject to the same owner scoping. `/api/v1/users`
-  remains a global read-only `{id, username}` directory for ticket pickers and exposes no credentials or
-  account mutation.
+- `ADMIN` is an account-management role, not a data super-user. `/admin/users` manages account listing,
+  status, and role; admin controllers/services never call project or task services for another account.
+  Admin board access is subject to the same owner scoping. `/api/v1/users` remains a global read-only
+  `{id, username}` directory for ticket pickers and exposes no credentials or account mutation.
 - Project prefix uniqueness remains global across all projects (the prefix is immutable and part of every
   ticket key), so creation checks `existsByProjectPrefix` before saving; owner isolation does not hide a
   duplicate-prefix conflict.
@@ -55,7 +53,7 @@ We will enforce strict owner isolation for every project, board, and task operat
 | --- | --- |
 | Leave listing global and filter only detail routes | Leaks other users' project names/counts and violates "only see their own projects" |
 | Return `403 Forbidden` for cross-owner ids | Reveals that another account owns the id; requirement and ADR-0015 specify missing/404 semantics |
-| Give `ADMIN` access to all boards for support | Issue #6 scopes admins to account management (follow-up #10); support access would need an audited feature and decision |
+| Give `ADMIN` access to all boards for support | Issue #6 scopes admins to account management; support access would need an audited feature and decision |
 | Add `owner_id` to tasks too | Duplicates ownership and risks drift from the project; tasks inherit through `projectId` |
 | Scope task lookups by owner id directly in JPQL | Still requires project scoping for workflow-state and board correctness; resolving the owner-scoped project first keeps one rule |
 | Hide duplicate project prefixes per owner (owner-local prefixes) | Changes the existing global ticket-key uniqueness contract; out of scope for issue #6 |

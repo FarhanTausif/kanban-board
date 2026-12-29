@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/header :: head('Users · Kanban')}"></head>
+<body>
+
+<nav th:replace="~{fragments/header :: navbar}"></nav>
+
+<main class="container py-4 kb-page">
+    <div class="kb-page-header">
+        <div>
+            <h1 class="kb-page-title">Users</h1>
+            <p class="kb-page-subtitle mb-0">Enable or disable accounts and manage roles.</p>
+        </div>
+        <a class="kb-btn kb-btn-secondary" th:href="@{/projects}">Back to projects</a>
+    </div>
+
+    <div class="kb-alert kb-alert-error" role="alert" th:if="${adminError != null}"
+         th:text="${adminError}">That change is not allowed.</div>
+
+    <div class="kb-card">
+        <div class="kb-card-body">
+            <div class="table-responsive">
+                <table class="table kb-table align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th scope="col">Username</th>
+                        <th scope="col">Email</th>
+                        <th scope="col">Role</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="account : ${accounts}">
+                        <td>
+                            <span class="kb-table-username" th:text="${account.username()}">user</span>
+                            <span class="kb-badge kb-badge-count" th:if="${account.id().equals(currentUser.id())}">You</span>
+                        </td>
+                        <td th:text="${account.email()}">user@example.com</td>
+                        <td>
+                            <form method="post"
+                                  th:action="@{/admin/users/{id}/role(id=${account.id()})}"
+                                  class="kb-admin-inline-form">
+                                <label class="visually-hidden"
+                                       th:for="'role-' + ${account.id()}">Role for user</label>
+                                <select class="kb-select kb-select-sm" name="role"
+                                        th:id="'role-' + ${account.id()}"
+                                        th:disabled="${account.id().equals(currentUser.id())}">
+                                    <option th:each="role : ${roles}" th:value="${role}"
+                                            th:text="${role}"
+                                            th:selected="${role == account.role()}">USER</option>
+                                </select>
+                                <button type="submit" class="kb-btn kb-btn-secondary kb-btn-sm"
+                                        th:disabled="${account.id().equals(currentUser.id())}">Save</button>
+                            </form>
+                        </td>
+                        <td>
+                            <span class="kb-status-badge"
+                                  th:classappend="${account.enabled()} ? 'kb-status-active' : 'kb-status-disabled'"
+                                  th:text="${account.enabled()} ? 'Active' : 'Disabled'">Active</span>
+                        </td>
+                        <td>
+                            <form method="post"
+                                  th:action="@{/admin/users/{id}/status(id=${account.id()})}"
+                                  class="kb-admin-inline-form">
+                                <input type="hidden" name="enabled" th:value="${!account.enabled()}">
+                                <button type="submit" class="kb-btn kb-btn-sm"
+                                        th:classappend="${account.enabled()} ? 'kb-btn-danger' : 'kb-btn-secondary'"
+                                        th:disabled="${account.id().equals(currentUser.id())}"
+                                        th:text="${account.enabled()} ? 'Disable' : 'Enable'">Disable</button>
+                            </form>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</main>
+
+<th:block th:replace="~{fragments/header :: scripts}"></th:block>
+
+</body>
+</html>

@@ -6,6 +6,7 @@ import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.service.AccountService;
 import com.example.kanban.service.TaskService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,6 +44,9 @@ class BoardControllerTest {
 
     @MockitoBean
     private TaskService taskService;
+
+    @MockitoBean
+    private AccountService accountService;
 
     @Test
     void getBoardReturnsOrderedColumnsWithTheirTasks() throws Exception {

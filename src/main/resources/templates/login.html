@@ -18,8 +18,14 @@
             <div class="kb-alert kb-alert-success" role="status" th:if="${param.logout != null}">
                 You have been signed out.
             </div>
+            <div class="kb-alert kb-alert-success" role="status" th:if="${param.registered != null}">
+                Your account was created. Sign in to continue.
+            </div>
+            <div class="kb-alert kb-alert-success" role="status" th:if="${param.passwordChanged != null}">
+                Your password was changed. Sign in again with the new password.
+            </div>
             <div class="kb-alert kb-alert-error" role="alert" th:if="${param.expired != null}">
-                Your session has ended. Sign in again.
+                Your session has ended because your account changed. Sign in again.
             </div>
 
             <form method="post" th:action="@{/login}" class="kb-auth-form">
@@ -35,6 +41,11 @@
                 </div>
                 <button type="submit" class="kb-btn kb-btn-primary kb-btn-block">Sign in</button>
             </form>
+
+            <p class="kb-auth-switch mb-0">
+                New to the board?
+                <a th:href="@{/register}">Create an account</a>
+            </p>
         </div>
     </div>
 </main>

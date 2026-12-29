@@ -13,6 +13,7 @@ import org.springframework.test.context.TestConstructor;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -130,5 +131,26 @@ class UserRepositoryTest {
         assertThatThrownBy(() -> AccountFixture.insert(jdbcTemplate, UUID.randomUUID(), "unique-name",
                 "ALICE@example.test", "USER", true))
                 .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void dynamicUpdateOnlyWritesTheChangedColumn() {
+        User user = userRepository.findById(ALICE_ID).orElseThrow();
+
+        Map<String, Object> before = jdbcTemplate.queryForMap(
+                "SELECT email, password_hash, role, enabled, username FROM users WHERE id = ?", ALICE_ID);
+
+        user.changeEmail("changed@example.test");
+        userRepository.save(user);
+        userRepository.flush();
+
+        Map<String, Object> after = jdbcTemplate.queryForMap(
+                "SELECT email, password_hash, role, enabled, username FROM users WHERE id = ?", ALICE_ID);
+
+        assertThat(after.get("email")).isEqualTo("changed@example.test");
+        assertThat(after.get("password_hash")).isEqualTo(before.get("password_hash"));
+        assertThat(after.get("role")).isEqualTo(before.get("role"));
+        assertThat(after.get("enabled")).isEqualTo(before.get("enabled"));
+        assertThat(after.get("username")).isEqualTo(before.get("username"));
     }
 }

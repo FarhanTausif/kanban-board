@@ -1,15 +1,14 @@
 # ADR-0025: Initial administrator provisioned from startup configuration
 
-- **Status:** accepted; provisioning implemented in sub-issue #9
+- **Status:** accepted
 - **Date:** 2026-12-18
 - **Deciders:** project author
 
 ## Context
 
-[ADR-0024](ADR-0024-spring-security-authentication.md) defines registration and admin account management
-(delivered across sub-issues #9 and #10), but a fresh installation has no accounts. Registration (#10) only
-creates `USER` accounts, and there is no public path to create the first `ADMIN`. The project also has no
-production seed migration and must never commit a
+[ADR-0024](ADR-0024-spring-security-authentication.md) adds registration and admin account management, but
+a fresh installation has no accounts. Registration only creates `USER` accounts, and there is no public path
+to create the first `ADMIN`. The project also has no production seed migration and must never commit a
 default password. Issue #6 explicitly asks for an initial admin account provisioned from configurable
 environment variables during startup, only if no admin account already exists.
 
@@ -33,9 +32,8 @@ We will provision the first `ADMIN` at startup from configuration only when no `
   If an admin already exists it returns `false` without validating the environment variables, so a running
   installation can safely leave the variables blank after first boot.
 - When no admin exists and the bootstrap is enabled, all three values are required and validated with the
-  same username, email, and password validation rules later shared with registration (#10). Blank/malformed
-  values fail startup (`IllegalArgumentException`), and a username/email already used by a non-admin fails
-  startup
+  same username, email, and password rules as registration. Blank/malformed values fail startup
+  (`IllegalArgumentException`), and a username/email already used by a non-admin fails startup
   (`IllegalStateException`); the bootstrap never promotes an existing non-admin account.
 - A valid request creates an enabled `ADMIN` with a BCrypt-hashed password and a Hibernate-generated id.
   Password hashes are never logged or returned.
@@ -75,14 +73,14 @@ We will provision the first `ADMIN` at startup from configuration only when no `
 **Negative / costs**
 
 - The admin password is present in the process environment; operators must restrict access to environment
-  variables and rotate it after first login via `/account/password` (there is no separate admin reset; the
-  self-service page arrives in #10).
-- Once #10 adds account management, its guardrails prevent disabling/demoting the last active admin; direct
-  SQL edits or deleting the last admin could still require fixing the configuration or DB manually.
+  variables and rotate it after first login via `/account/password` (there is no separate admin reset).
+- If the admin account is disabled/demoted and no other active admin exists, the service guardrails prevent
+  that state through the UI/API; direct SQL edits or deleting the last admin could still require fixing the
+  configuration or DB manually.
 - Disabling the bootstrap on a fresh database produces an installation with no admin and no self-service way
   to create one; this is an explicit operator choice, not a supported default.
-- Changing an already-created admin's username/email/password through env vars has no effect; profile changes
-  happen through `/account` in #10.
+- Changing an already-created admin's username/email/password through env vars has no effect; profile
+  changes happen through `/account`.
 
 **Neutral / follow-up**
 
@@ -93,8 +91,8 @@ We will provision the first `ADMIN` at startup from configuration only when no `
 ## Compliance
 
 - `config/InitialAdminBootstrap`, `config/AdminBootstrapProperties`, and `service/AccountService.provisionInitialAdmin`
-  (the only method in `AccountService` in #9) implement the policy; `application.yaml` maps the environment
-  variables; `application-test.yaml` disables the bootstrap.
+  implement the policy; `application.yaml` maps the environment variables; `application-test.yaml` disables
+  the bootstrap.
 - Tests assert startup failure for missing/invalid/conflicting values when no admin exists, no validation
   when an admin exists, enabled `ADMIN` creation with BCrypt hash, and legacy project reassignment.
 - Review rejects a Flyway migration that inserts a user, a default password in YAML, or promotion of an

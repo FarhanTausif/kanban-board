@@ -1,13 +1,12 @@
 # Kanban Board — Agent Guide
 
-Multi-project Kanban board with a Spring Security session-authentication foundation, a server-rendered
+Multi-project Kanban board with Spring Security authentication, account management, a server-rendered
 Thymeleaf UI, and a JSON REST API. Every project owns one implicit board whose ordered columns are per-project
 `workflow_states` rows; new projects start with seven default states (Backlog, To Do, In Progress, Review,
 Verification, Blocked, Done) and can customize them. Tickets carry human-readable keys (`PREFIX-N`), type,
-optional story points, and user references for assignee, reporter, and tester. **Projects,
-boards, tasks, and workflow states are strictly owner-scoped**: another user's ids behave as missing (404);
-`ADMIN` does not bypass owner isolation. Account self-service and admin management are the follow-up
-sub-issue. Built as a Spring Boot Layered Architecture application.
+priority, optional story points, and user references for assignee, reporter, and tester. **Projects, boards,
+tasks, and workflow states are strictly owner-scoped**: another user's ids behave as missing (404); `ADMIN`
+manages accounts only. Built as a Spring Boot Layered Architecture application.
 
 **Stack:** Java 25 LTS · Spring Boot 4.0.10 · Spring Security 7 · Gradle 9.9.2 · PostgreSQL 18 · Spring Data
 JPA / Hibernate 7 · JPQL · Flyway · Spring MVC (Thymeleaf + REST/JSON) · Bootstrap 5 · RFC 9457
@@ -19,7 +18,7 @@ JPA / Hibernate 7 · JPQL · Flyway · Spring MVC (Thymeleaf + REST/JSON) · Boo
 | --- | --- | --- |
 | 0 — Environment | ✅ done | Java 25.0.5.1, Gradle 9.9.2, Boot 4.0.10, PostgreSQL 18.6, Flyway history created |
 | 1 — Foundation & architecture | ✅ done | PR #1: build, datasource, layered packages, ADR-0012–0016, ERD, V1–V3 schema, architecture guard |
-| 2 — Backend | ✅ done | `Project`/`WorkflowState`/`Task`/`User` model, repositories + JPQL, services, DTOs, tests; extended by issue #5 workflow/ticket/metadata work and issue #6/#9 security foundation and owner scoping |
+| 2 — Backend | ✅ done | `Project`/`WorkflowState`/`Task`/`User` model, repositories + JPQL, services, DTOs, tests; extended by issue #5 workflow/ticket/metadata work and issue #6 accounts/owner scoping |
 | 3 — Web UI | ✅ done | Thymeleaf page controllers, form DTOs, workflow state builder, dynamic board columns, ticket metadata modals, vendored Bootstrap 5.3.9, scoped page advice, MockMvc page tests; UX follow-up adds custom `kb-*` styling, scrollable modals, viewport-pinned board scrolling, in-place workflow editing on the board, and drag-and-drop / within-column task reordering (ADR-0023) |
 | 4 — REST API | ✅ done | `/api/v1` JSON controllers including `GET /api/v1/users`, request/response DTOs, scoped `RestExceptionHandler` with conflicts, authenticated/CSRF-protected endpoints, slice + full-path tests; shipped before phase 3 |
 | 5 — API contract | ⬜ not started | OpenAPI spec, example payloads, error catalog for the post-issue-#5 `v1` contract |
@@ -29,12 +28,12 @@ Issue #5 enhancements are implemented: per-project workflow states (ADR-0019), t
 (ADR-0020), read-only ticket user references and metadata (ADR-0021), and pre-release `v1` evolution
 (ADR-0022).
 
-Issue #6 security is split into sub-issues. Sub-issue #9 on `enhancement/9-security-foundation` provides the
-security foundation: Spring Security session authentication with username-or-email login, BCrypt-only
-password hashing, form CSRF, API `401`/`403` `ProblemDetail` and `XSRF-TOKEN` cookie flow, logout, the
-initial-admin startup bootstrap, and strict owner isolation. Flyway migrations run through `V8` (ADR-0024,
-ADR-0025, ADR-0026). Self-registration, self-service account pages, admin account management, session
-revocation consumers, and the signed-in navbar belong to the follow-up sub-issue #10.
+Issue #6 security is implemented on `enhancement/6-spring-security-authentication`: Spring Security session
+authentication with username-or-email login, BCrypt-only password hashing, registration, self-service profile
+(email/password), admin account management (`/admin/users`), CSRF protection, session revocation, initial-admin
+startup bootstrap, and strict owner isolation. Flyway migrations run through `V8` (ADR-0024, ADR-0025,
+ADR-0026). The branch is based on `enhancement/5-project-task-enhancement` and should be rebased/retargeted
+onto `main` once issue #5 merges.
 
 ## Commands
 
@@ -93,9 +92,9 @@ Rules:
 4. DTOs never become entities. Services map entities ↔ DTOs; entities never leave the service layer.
 5. Persistence mapping happens only in `repository` and `model`.
 6. Every business operation is a service method; controllers delegate to services.
-7. All database access goes through Spring Data repositories. `UserRepository` supports the initial-admin
-   account write and exposes the narrow `UserCredentials` projection for authentication only;
-   controllers/DTOs never see credentials.
+7. All database access goes through Spring Data repositories. `UserRepository` supports account writes
+   (registration/profile/admin/bootstrap) and exposes the narrow `UserCredentials` projection for
+   authentication/password-verification only; controllers/DTOs never see credentials.
 8. Source dependencies must point inward; `scripts/verify-architecture.sh` enforces the mechanical part.
    `SecurityContextHolder` is read only in `config.SecurityCurrentUserProvider`.
 9. Every project belongs to exactly one user (`projects.owner_id`) and all project, board, task, and workflow
@@ -119,7 +118,7 @@ Rules:
   Each package keeps its `package-info.java`.
 - **Model (JPA entities):** `@Entity`, `@Table`, `@Id`, `@Column`, `@Enumerated(EnumType.STRING)` are allowed
   only in `model`. Entities are data carriers with mapping and simple state helpers (timestamps, ticket-counter
-  increment); business rules live in services.
+  increment, email/password-hash/enabled/role changes); business rules live in services.
 - **No Lombok anywhere;** use records for DTOs and explicit code for entity classes.
 - **Services:** `@Service` with constructor injection. **Do not use `@Autowired` in `src/main`** on fields,
   setters, or constructors — rely on Spring's constructor-based dependency injection (a single constructor is
@@ -136,11 +135,15 @@ Rules:
 - **Users and credentials:** Spring Security is integrated (ADR-0024). Passwords are stored only as BCrypt
   hashes; plaintext passwords never persist, log, or leave form/request/service boundaries. `User` has no
   password-hash getter; `UserRepository.UserCredentials` is the only projection that reads `password_hash` and
-  stays in authentication code. `password_hash` never appears in DTOs, page models, templates, or JSON.
-  `UserSummaryResponse(id, username)` is the only public user shape crossing HTTP.
-- **Account bootstrap:** Only the first `ADMIN` is provisioned at startup from `KANBAN_ADMIN_*` configuration;
-  self-registration, self-service account pages, and admin account management are scheduled for follow-up
-  sub-issue #10. Usernames are 3–30 chars `[A-Za-z0-9._-]+` unique case-insensitively; emails are trimmed
+  stays in authentication/password-change code. `password_hash` never appears in DTOs, page models, templates,
+  or JSON. `UserSummaryResponse(id, username)` is the only public user shape crossing HTTP; `AccountResponse`
+  is page-model only.
+- **Accounts:** Self-registration (`/register`) creates enabled `USER` accounts. Self-service `/account`
+  updates own email and verifies current password before changing the password; password/status/role changes
+  revoke all target sessions via `SessionRevocation`. Admin `/admin/users` lists accounts and changes
+  status/role only; admins cannot disable/change their own role, disable/demote the last active admin, set
+  passwords, or hard-delete accounts. Account management is page-only in `v1`; no REST account/admin
+  endpoints. Usernames are 3–30 chars `[A-Za-z0-9._-]+` unique case-insensitively; emails are trimmed
   lower-case ≤254 unique case-insensitively; passwords are ≥15 chars, ≤72 UTF-8 bytes, and must not match
   `src/main/resources/common-passwords.txt`.
 - **Authentication and sessions:** Form login accepts username or email case-insensitively via
@@ -171,7 +174,8 @@ Rules:
   lock) and increments `ticket_counter`; the key is derived as `projectPrefix + "-" + ticketNumber`, never
   stored (ADR-0020).
 - **Time:** entities own their timestamps. Constructors set `createdAt` and `updatedAt` from `Instant.now()`;
-  `touch()` refreshes `updatedAt` on mutation. `java.time.Clock` remains a config bean (ADR-0017).
+  `touch()` refreshes `updatedAt` on mutation. `java.time.Clock` is injected only where non-entity time is
+  needed, such as `LocalUserBootstrap` historical use; `Clock` remains a config bean (ADR-0017).
 - **Workflow states:** per-project `workflow_states` rows with `project_id`, trimmed non-empty name (≤80),
   case-insensitively unique per project, and `position`. Every project has at least one state; defaults are
   Backlog, To Do, In Progress, Review, Verification, Blocked, Done, defined once in
@@ -203,10 +207,10 @@ Rules:
   (`PUT .../tasks/{taskId}/position` or page `POST .../position`): `position` is the zero-based final index
   after removing the task from its column, invalid indexes are `400`, and the column is normalized to `0..n-1`
   while touching only moved/changed tasks (ADR-0023).
-- **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages (projects, board, login);
-  `@RestController` serves JSON under `/api/v1`. Both call services only. The REST surface includes the
-  read-only `GET /api/v1/users` directory; there is no REST user/account mutation endpoint. Account self-service
-  and admin pages are follow-up #10 work; the shared navbar currently stays at the pre-#6 links.
+- **Controllers:** two styles in `controller`. `@Controller` renders Thymeleaf pages (projects, board, auth,
+  account, admin); `@RestController` serves JSON under `/api/v1`. Both call services only. The REST surface
+  includes the read-only `GET /api/v1/users` directory; there is no REST user/account mutation endpoint.
+  `CurrentUserAdvice` adds the signed-in profile DTO to page models for the navbar.
 - **Web:** POST-redirect-GET for mutations, form DTOs validated with `BindingResult`, `th:text` only for user
   content, no business rules in templates. Only `model.Priority`, `model.TaskType`, and `model.UserRole` enums
   may be imported by controllers/service DTOs; never JPA entities. Project create maps duplicate-prefix
@@ -217,7 +221,7 @@ Rules:
   edit modal posting to `/projects/{projectId}/board/edit`. Custom `kb-*` CSS owns the visual system;
   Bootstrap provides modal behavior only. Drag-and-drop and Move up/down submit the existing move/reorder
   forms; the last card/member actions are fallbacks, not JS business logic. All mutation forms (including
-  logout) carry the hidden CSRF token.
+  logout, account, admin, and register) carry the hidden CSRF token.
 - **API:** resource-oriented paths under `/api/v1`; no verbs in paths; task resources always nest under their
   project. State changes use `PUT .../state` with `{ "stateId": "<uuid>" }` (append-to-end). Reordering within
   the current state uses `PUT .../position` with `{ "position": <index> }` (ADR-0023). All API requests require
@@ -228,10 +232,9 @@ Rules:
   forbidden/CSRF-invalid `/api/**`, `404` for missing or cross-project/cross-owner resources, `409` for
   duplicate project prefix or removing an in-use workflow state, `415` for an unsupported media type.
 - **Errors:** two advices in `controller`, each scoped with `assignableTypes` and ordered first
-  (`@Order(Ordered.HIGHEST_PRECEDENCE)`): the page advice renders `error/400`/`error/404`
+  (`@Order(Ordered.HIGHEST_PRECEDENCE)`): the page advice renders `error/400`/`error/403`/`error/404`/`error/409`
   for page controllers; the REST advice returns RFC 9457 `ProblemDetail` for `ProjectController`,
-  `TaskController`, `BoardController`, and `UserController`. Security `AccessDeniedHandlerImpl` renders
-  `error/403` for non-API access denied. Ordering matters for both, because Boot's general
+  `TaskController`, `BoardController`, and `UserController`. Ordering matters for both, because Boot's general
   `ProblemDetailsExceptionHandler` also maps binding and type-mismatch failures; framework failures neither
   advice declares fall through to Boot and still use `application/problem+json`. Neither advice leaks stack
   traces or SQL. Security handlers return `401`/`403` `ProblemDetail` for `/api/**`. Services signal
