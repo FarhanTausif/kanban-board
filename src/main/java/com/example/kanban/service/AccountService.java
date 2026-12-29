@@ -183,7 +183,7 @@ public class AccountService {
             throw new InvalidRequestException("role", "role is required");
         }
         List<User> activeAdmins = userRepository.findActiveByRoleForUpdate(UserRole.ADMIN);
-        if (target.getRole() == UserRole.ADMIN && target.isEnabled() && role == UserRole.USER
+        if (target.getRole() == UserRole.ADMIN && target.isEnabled() && role != UserRole.ADMIN
                 && activeAdmins.size() <= 1) {
             throw new ForbiddenOperationException("The last active administrator cannot be demoted.");
         }

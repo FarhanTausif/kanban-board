@@ -26,7 +26,7 @@ class UserTest {
 
     @Test
     void rolesAreAccountRolesNotTicketRoles() {
-        assertThat(UserRole.values()).containsExactly(UserRole.USER, UserRole.ADMIN);
+        assertThat(UserRole.values()).containsExactly(UserRole.USER, UserRole.PROJECT_MANAGER, UserRole.ADMIN);
     }
 
     @Test
