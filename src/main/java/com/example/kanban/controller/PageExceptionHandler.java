@@ -4,6 +4,7 @@ import com.example.kanban.exception.AccountNotFoundException;
 import com.example.kanban.exception.DuplicateAccountException;
 import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.InvalidRequestException;
+import com.example.kanban.exception.ProjectMemberNotFoundException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
@@ -32,7 +33,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 public class PageExceptionHandler {
 
     @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class,
-            WorkflowStateNotFoundException.class, AccountNotFoundException.class})
+            WorkflowStateNotFoundException.class, AccountNotFoundException.class,
+            ProjectMemberNotFoundException.class})
     @ResponseStatus(HttpStatus.NOT_FOUND)
     public String notFound() {
         return "error/404";

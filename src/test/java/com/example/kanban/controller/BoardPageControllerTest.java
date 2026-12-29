@@ -1,8 +1,10 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.AccountResponse;
 import com.example.kanban.dto.BoardColumnResponse;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskRequest;
+import com.example.kanban.dto.ProjectMemberResponse;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ReorderTaskRequest;
@@ -11,14 +13,18 @@ import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.dto.UserSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.InvalidRequestException;
+import com.example.kanban.exception.ProjectMemberNotFoundException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.model.UserRole;
 import com.example.kanban.service.AccountService;
+import com.example.kanban.service.ProjectMemberService;
 import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.TaskService;
 import com.example.kanban.service.UserService;
@@ -26,7 +32,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -64,6 +73,8 @@ class BoardPageControllerTest {
     private static final UUID REVIEW_STATE_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
     private static final UUID DONE_STATE_ID = UUID.fromString("88888888-8888-8888-8888-888888888888");
     private static final UUID ASSIGNEE_ID = UUID.fromString("99999999-9999-9999-9999-999999999999");
+    private static final UUID CURRENT_USER_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private static final UUID OTHER_USER_ID = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
     private static final String BOARD_URL = "/projects/" + PROJECT_ID + "/board";
 
@@ -82,11 +93,30 @@ class BoardPageControllerTest {
     @MockitoBean
     private AccountService accountService;
 
+    @MockitoBean
+    private ProjectMemberService projectMemberService;
+
+    @TestConfiguration
+    static class PrincipalConfig {
+        @Bean
+        MockMvcBuilderCustomizer principalCustomizer() {
+            return builder -> builder.defaultRequest(get("/").principal(() -> "manager"));
+        }
+    }
+
     @BeforeEach
     void stubBoardDependencies() {
         lenient().when(userService.listUsers()).thenReturn(List.of(
                 new UserSummaryResponse(ASSIGNEE_ID, "alice")));
         lenient().when(projectService.getProject(PROJECT_ID)).thenReturn(boardProject());
+        lenient().when(accountService.currentAccount()).thenReturn(new AccountResponse(
+                CURRENT_USER_ID, "manager", "manager@example.test", UserRole.PROJECT_MANAGER, true,
+                UPDATED_AT));
+        lenient().when(projectMemberService.canManageMembers(PROJECT_ID)).thenReturn(true);
+        lenient().when(projectMemberService.listMembers(PROJECT_ID)).thenReturn(List.of(
+                new ProjectMemberResponse(OTHER_USER_ID, PROJECT_ID, OTHER_USER_ID, "bob", UPDATED_AT)));
+        lenient().when(projectMemberService.listAddableUsers(PROJECT_ID)).thenReturn(List.of(
+                new UserSummaryResponse(ASSIGNEE_ID, "alice")));
     }
 
     @Test
@@ -655,6 +685,101 @@ class BoardPageControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("&lt;script&gt;alert")))
                 .andExpect(content().string(not(containsString(hostile))));
+    }
+
+    @Test
+    void regularUserCannotSeeEditWorkflowAndOnlyOwnTicketsAreModifiable() throws Exception {
+        when(accountService.currentAccount()).thenReturn(new AccountResponse(
+                CURRENT_USER_ID, "member", "member@example.test", UserRole.USER, true, UPDATED_AT));
+        TaskResponse own = new TaskResponse(TASK_ID, PROJECT_ID, 1, "KAN-1", "My ticket", "Details",
+                TaskType.TASK, null, BACKLOG_STATE_ID, "Backlog", Priority.MEDIUM, 0, null,
+                CURRENT_USER_ID, null, UPDATED_AT);
+        TaskResponse other = new TaskResponse(OTHER_USER_ID, PROJECT_ID, 2, "KAN-2", "Their ticket", null,
+                TaskType.TASK, null, BACKLOG_STATE_ID, "Backlog", Priority.MEDIUM, 1, null,
+                ASSIGNEE_ID, null, UPDATED_AT);
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith(own, other));
+
+        mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Edit workflow"))))
+                .andExpect(content().string(not(containsString("id=\"project-edit-modal\""))))
+                .andExpect(content().string(containsString("Only the reporter, administrators, and project managers can change this ticket.")))
+                .andExpect(content().string(containsString("data-task-ticket-key=\"KAN-1\"")))
+                .andExpect(content().string(containsString("data-task-ticket-key=\"KAN-2\"")))
+                .andExpect(content().string(containsString("aria-label=\"Move KAN-1 up\"")))
+                .andExpect(content().string(not(containsString("aria-label=\"Move KAN-2 up\""))));
+    }
+
+    @Test
+    void boardShowsMembersModalAndActionsForManagers() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+
+        mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("canManageMembers", true))
+                .andExpect(content().string(containsString("id=\"project-members-modal\"")))
+                .andExpect(content().string(containsString("Project members")))
+                .andExpect(content().string(containsString("bob")))
+                .andExpect(content().string(containsString(
+                        "action=\"/projects/" + PROJECT_ID + "/members/" + OTHER_USER_ID + "/delete\"")))
+                .andExpect(content().string(containsString(
+                        "action=\"/projects/" + PROJECT_ID + "/members\"")));
+    }
+
+    @Test
+    void addMemberRedirectsToBoard() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/members", PROJECT_ID)
+                        .param("userId", ASSIGNEE_ID.toString()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(projectMemberService).addMember(PROJECT_ID,
+                new com.example.kanban.dto.AddProjectMemberRequest(ASSIGNEE_ID));
+    }
+
+    @Test
+    void missingMemberUserRerendersMembersModalWithError() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(projectMemberService.addMember(eq(PROJECT_ID), any()))
+                .thenThrow(new InvalidRequestException("userId", "User " + ASSIGNEE_ID + " was not found"));
+
+        mockMvc.perform(post("/projects/{projectId}/members", PROJECT_ID)
+                        .param("userId", ASSIGNEE_ID.toString()))
+                .andExpect(status().isOk())
+                .andExpect(view().name("board"))
+                .andExpect(model().attributeHasFieldErrors("addMemberForm", "userId"))
+                .andExpect(model().attribute("openMembersModal", true))
+                .andExpect(content().string(containsString("was not found")));
+    }
+
+    @Test
+    void removeMemberRedirectsToBoard() throws Exception {
+        mockMvc.perform(post("/projects/{projectId}/members/{userId}/delete", PROJECT_ID, ASSIGNEE_ID))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl(BOARD_URL));
+
+        verify(projectMemberService).removeMember(PROJECT_ID, ASSIGNEE_ID);
+    }
+
+    @Test
+    void forbiddenMemberActionRendersForbiddenPage() throws Exception {
+        org.mockito.Mockito.doThrow(new ForbiddenOperationException(
+                        "Only the project owner, administrators, and project managers can manage members."))
+                .when(projectMemberService).removeMember(PROJECT_ID, ASSIGNEE_ID);
+
+        mockMvc.perform(post("/projects/{projectId}/members/{userId}/delete", PROJECT_ID, ASSIGNEE_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(view().name("error/403"));
+    }
+
+    @Test
+    void removingMissingMemberRendersNotFoundPage() throws Exception {
+        org.mockito.Mockito.doThrow(new ProjectMemberNotFoundException(PROJECT_ID, ASSIGNEE_ID))
+                .when(projectMemberService).removeMember(PROJECT_ID, ASSIGNEE_ID);
+
+        mockMvc.perform(post("/projects/{projectId}/members/{userId}/delete", PROJECT_ID, ASSIGNEE_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(view().name("error/404"));
     }
 
     private static BoardResponse boardWith(TaskResponse... tasks) {

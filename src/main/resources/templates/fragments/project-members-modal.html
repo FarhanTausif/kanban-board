@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<div th:fragment="modal(projectId)" class="modal fade" id="project-members-modal" tabindex="-1"
+     aria-labelledby="project-members-title" aria-hidden="true"
+     th:attr="data-open=${openMembersModal}">
+    <div class="modal-dialog modal-dialog-centered kb-modal-dialog">
+        <div class="modal-content kb-modal-content">
+            <div class="modal-header kb-modal-header">
+                <h2 class="modal-title kb-modal-title" id="project-members-title">Project members</h2>
+                <button type="button" class="kb-modal-close" data-bs-dismiss="modal"
+                        aria-label="Close"></button>
+            </div>
+            <div class="modal-body kb-modal-body">
+                <p class="kb-form-hint mt-0">Members can view this board and create tickets. Only the project
+                    owner, administrators, and project managers can manage membership.</p>
+
+                <div class="mb-4" th:if="${canManageMembers}">
+                    <h3 class="kb-label">Add a member</h3>
+                    <form method="post" th:action="@{/projects/{p}/members(p=${projectId})}"
+                          th:object="${addMemberForm}" novalidate>
+                        <label class="kb-label" for="project-member-user">User</label>
+                        <div class="d-flex gap-2">
+                            <select class="kb-select flex-grow-1" id="project-member-user"
+                                    th:field="*{userId}"
+                                    th:classappend="${#fields.hasErrors('userId')} ? 'is-invalid'"
+                                    th:disabled="${#lists.isEmpty(addableMembers)}">
+                                <option value="">Choose a user</option>
+                                <option th:each="user : ${addableMembers}" th:value="${user.id()}"
+                                        th:text="${user.username()}">alice</option>
+                            </select>
+                            <button type="submit" class="kb-btn kb-btn-primary"
+                                    th:disabled="${#lists.isEmpty(addableMembers)}">Add member</button>
+                        </div>
+                        <div class="invalid-feedback d-block" th:if="${#fields.hasErrors('userId')}"
+                             th:errors="*{userId}">Choose a user to add.</div>
+                        <p class="kb-form-hint mb-0" th:if="${#lists.isEmpty(addableMembers)}">
+                            Every active account is already on this project.
+                        </p>
+                    </form>
+                </div>
+
+                <h3 class="kb-label">Current members</h3>
+                <p class="kb-empty-text" th:if="${#lists.isEmpty(members)}">No extra members yet.</p>
+                <ul class="list-unstyled vstack gap-2 mb-0" th:unless="${#lists.isEmpty(members)}">
+                    <li class="d-flex align-items-center justify-content-between kb-card kb-card-body py-2 px-3"
+                        th:each="member : ${members}">
+                        <span th:text="${member.username()}">alice</span>
+                        <form th:if="${canManageMembers}" method="post"
+                              th:action="@{/projects/{p}/members/{u}/delete(p=${projectId}, u=${member.userId()})}">
+                            <button type="submit" class="kb-btn kb-btn-sm kb-btn-danger">Remove</button>
+                        </form>
+                    </li>
+                </ul>
+            </div>
+            <div class="modal-footer kb-modal-footer">
+                <button type="button" class="kb-btn kb-btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+</body>
+</html>

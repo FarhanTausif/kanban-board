@@ -1,5 +1,6 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.AccountResponse;
 import com.example.kanban.dto.ProjectEditForm;
 import com.example.kanban.dto.ProjectForm;
 import com.example.kanban.dto.ProjectRequest;
@@ -7,18 +8,24 @@ import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
+import com.example.kanban.model.UserRole;
 import com.example.kanban.service.AccountService;
 import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.WorkflowStateDefaults;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcBuilderCustomizer;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,6 +40,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -53,6 +61,7 @@ class ProjectPageControllerTest {
     private static final UUID PROJECT_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID BACKLOG_STATE_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID REVIEW_STATE_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
+    private static final UUID MANAGER_ID = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static final Instant CREATED_AT = Instant.parse("2026-02-01T09:00:00Z");
     private static final Instant UPDATED_AT = Instant.parse("2026-02-02T10:30:00Z");
 
@@ -64,6 +73,20 @@ class ProjectPageControllerTest {
 
     @MockitoBean
     private AccountService accountService;
+
+    @TestConfiguration
+    static class PrincipalConfig {
+        @Bean
+        MockMvcBuilderCustomizer principalCustomizer() {
+            return builder -> builder.defaultRequest(get("/").principal(() -> "manager"));
+        }
+    }
+
+    @BeforeEach
+    void stubCurrentUser() {
+        lenient().when(accountService.currentAccount()).thenReturn(new AccountResponse(
+                MANAGER_ID, "manager", "manager@example.test", UserRole.PROJECT_MANAGER, true, CREATED_AT));
+    }
 
     @Test
     void getProjectsRendersPageWithProjects() throws Exception {
@@ -83,8 +106,8 @@ class ProjectPageControllerTest {
                 .andExpect(content().string(containsString("id=\"project-edit-modal\"")))
                 .andExpect(content().string(containsString("href=\"/projects?edit=" + PROJECT_ID + "\"")))
                 .andExpect(content().string(containsString("/vendor/bootstrap/bootstrap.min.css")))
-                .andExpect(content().string(containsString("href=\"/css/app.css?v=3\"")))
-                .andExpect(content().string(containsString("src=\"/js/app.js?v=2\"")))
+                .andExpect(content().string(containsString("href=\"/css/app.css?v=4\"")))
+                .andExpect(content().string(containsString("src=\"/js/app.js?v=3\"")))
                 .andExpect(content().string(not(containsString("cdn.jsdelivr.net"))));
     }
 
@@ -588,6 +611,50 @@ class ProjectPageControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("&lt;script&gt;alert")))
                 .andExpect(content().string(not(containsString(hostile))));
+    }
+
+    @Test
+    void regularUserDoesNotSeeProjectMutationControls() throws Exception {
+        when(accountService.currentAccount()).thenReturn(new AccountResponse(
+                MANAGER_ID, "member", "member@example.test", UserRole.USER, true, CREATED_AT));
+        when(projectService.listProjects()).thenReturn(List.of(
+                new ProjectSummaryResponse(PROJECT_ID, "KAN", "Demo", "First board", 2, UPDATED_AT)));
+
+        mockMvc.perform(get("/projects"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Demo")))
+                .andExpect(content().string(containsString("Open board")))
+                .andExpect(content().string(not(containsString("New project"))))
+                .andExpect(content().string(not(containsString("Create your first project"))))
+                .andExpect(content().string(not(containsString("id=\"project-create-modal\""))))
+                .andExpect(content().string(not(containsString("href=\"/projects?edit=" + PROJECT_ID + "\""))))
+                .andExpect(content().string(not(containsString("action=\"/projects/" + PROJECT_ID + "/delete\""))));
+    }
+
+    @Test
+    void regularUserCannotCreateProjectThroughThePage() throws Exception {
+        when(projectService.listProjects()).thenReturn(List.of());
+        when(projectService.createProject(any(ProjectRequest.class)))
+                .thenThrow(new ForbiddenOperationException(
+                        "Only administrators and project managers can create projects."));
+
+        mockMvc.perform(post("/projects")
+                        .param("name", "Demo")
+                        .param("projectPrefix", "KAN")
+                        .param("workflowStateNames", "Backlog"))
+                .andExpect(status().isForbidden())
+                .andExpect(view().name("error/403"));
+    }
+
+    @Test
+    void regularUserCannotDeleteProjectThroughThePage() throws Exception {
+        org.mockito.Mockito.doThrow(new ForbiddenOperationException(
+                        "Only administrators and project managers can modify or delete projects."))
+                .when(projectService).deleteProject(PROJECT_ID);
+
+        mockMvc.perform(post("/projects/{projectId}/delete", PROJECT_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(view().name("error/403"));
     }
 
     private static ProjectResponse projectResponse(WorkflowStateResponse... states) {

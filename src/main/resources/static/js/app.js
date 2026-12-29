@@ -281,7 +281,8 @@
             return;
         }
         const card = event.target.closest('[data-task-id]');
-        if (!card) {
+        if (!card || card.dataset.modifiable !== 'true' || card.getAttribute('draggable') === 'false') {
+            event.preventDefault();
             return;
         }
         if (event.target.closest('button, a, input, select, textarea, label, form')) {

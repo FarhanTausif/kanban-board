@@ -1,9 +1,11 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.dto.AddProjectMemberRequest;
 import com.example.kanban.dto.BoardResponse;
 import com.example.kanban.dto.MoveTaskForm;
 import com.example.kanban.dto.MoveTaskRequest;
 import com.example.kanban.dto.ProjectEditForm;
+import com.example.kanban.dto.ProjectMemberForm;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ReorderTaskForm;
@@ -14,6 +16,7 @@ import com.example.kanban.dto.UserSummaryResponse;
 import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.service.ProjectMemberService;
 import com.example.kanban.service.ProjectService;
 import com.example.kanban.service.TaskService;
 import com.example.kanban.service.UserService;
@@ -47,16 +50,20 @@ public class BoardPageController {
     static final String OPEN_PROJECT_MODAL = "openProjectModal";
     static final String EDITING_PROJECT_ID = "editingProjectId";
     static final String EDIT_PROJECT_ACTION = "editProjectAction";
+    static final String MEMBER_FORM = "addMemberForm";
+    static final String OPEN_MEMBERS_MODAL = "openMembersModal";
 
     private final TaskService taskService;
     private final UserService userService;
     private final ProjectService projectService;
+    private final ProjectMemberService projectMemberService;
 
     public BoardPageController(TaskService taskService, UserService userService,
-                               ProjectService projectService) {
+                               ProjectService projectService, ProjectMemberService projectMemberService) {
         this.taskService = taskService;
         this.userService = userService;
         this.projectService = projectService;
+        this.projectMemberService = projectMemberService;
     }
 
     @GetMapping("/projects/{projectId}/board")
@@ -139,6 +146,30 @@ public class BoardPageController {
         return redirectToBoard(projectId);
     }
 
+    @PostMapping("/projects/{projectId}/members")
+    public String addMember(@PathVariable UUID projectId,
+                            @Valid @ModelAttribute(MEMBER_FORM) ProjectMemberForm form,
+                            BindingResult binding, Model model) {
+        if (binding.hasErrors()) {
+            model.addAttribute(OPEN_MEMBERS_MODAL, true);
+            return renderBoard(projectId, model);
+        }
+        try {
+            projectMemberService.addMember(projectId, new AddProjectMemberRequest(form.userId()));
+        } catch (InvalidRequestException exception) {
+            binding.rejectValue("userId", "invalid", exception.getMessage());
+            model.addAttribute(OPEN_MEMBERS_MODAL, true);
+            return renderBoard(projectId, model);
+        }
+        return redirectToBoard(projectId);
+    }
+
+    @PostMapping("/projects/{projectId}/members/{userId}/delete")
+    public String removeMember(@PathVariable UUID projectId, @PathVariable UUID userId) {
+        projectMemberService.removeMember(projectId, userId);
+        return redirectToBoard(projectId);
+    }
+
     private String rerenderBoardWithProjectModal(UUID projectId, Model model) {
         model.addAttribute(EDITING_PROJECT_ID, projectId);
         model.addAttribute(OPEN_PROJECT_MODAL, "edit");
@@ -167,6 +198,15 @@ public class BoardPageController {
         }
         model.addAttribute("users", users);
         model.addAttribute("userNames", userNames);
+        boolean canManageMembers = projectMemberService.canManageMembers(projectId);
+        model.addAttribute("canManageMembers", canManageMembers);
+        model.addAttribute("members", projectMemberService.listMembers(projectId));
+        model.addAttribute("addableMembers", canManageMembers
+                ? projectMemberService.listAddableUsers(projectId)
+                : List.of());
+        if (!model.containsAttribute(MEMBER_FORM)) {
+            model.addAttribute(MEMBER_FORM, new ProjectMemberForm(null));
+        }
         model.addAttribute("priorities", Priority.values());
         model.addAttribute("types", TaskType.values());
         return "board";

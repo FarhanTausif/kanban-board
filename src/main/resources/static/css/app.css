@@ -1132,6 +1132,17 @@ body.kb-board-page {
     }
 }
 
+
+.kb-task-readonly-meta {
+    margin: 0.5rem 0 0;
+    color: var(--kb-muted);
+    font-size: 0.78rem;
+}
+
+.kb-task-card[data-modifiable="false"] .kb-drag-handle {
+    visibility: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

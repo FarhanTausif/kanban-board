@@ -2,17 +2,20 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
 
-<article th:fragment="card(task, userNames, taskIndex, taskCount)"
-         class="kb-card kb-task-card board-card" draggable="true"
+<article th:fragment="card(task, userNames, taskIndex, taskCount, taskModifiable)"
+         class="kb-card kb-task-card board-card"
          th:with="assigneeName=${task.assigneeId() != null and userNames.containsKey(task.assigneeId())
                  ? userNames.get(task.assigneeId()) : null}"
          th:attr="data-task-id=${task.id()},
                   data-task-state-id=${task.stateId()},
-                  data-task-ticket-key=${task.ticketKey()}">
+                  data-task-ticket-key=${task.ticketKey()},
+                  data-modifiable=${taskModifiable},
+                  draggable=${taskModifiable ? 'true' : 'false'}">
     <div class="kb-card-body kb-task-card-body">
         <div class="kb-task-top">
             <div class="kb-task-heading">
-                <span class="kb-drag-handle" aria-hidden="true" title="Drag to move or reorder">&#8942;&#8942;</span>
+                <span class="kb-drag-handle" th:if="${taskModifiable}" aria-hidden="true"
+                      title="Drag to move or reorder">&#8942;&#8942;</span>
                 <div>
                     <div class="kb-task-badges">
                         <span class="kb-badge kb-badge-ticket" th:text="${task.ticketKey()}">KAN-1</span>
@@ -36,7 +39,7 @@
             <time th:datetime="${#temporals.formatISO(task.updatedAt())}"
                   th:text="${#temporals.format(task.updatedAt(), 'MMM d, HH:mm')}">Jan 1, 10:00</time>
         </div>
-        <div class="kb-task-actions">
+        <div class="kb-task-actions" th:if="${taskModifiable}">
             <button type="button" class="kb-btn kb-btn-sm kb-btn-secondary"
                     data-bs-toggle="modal" data-bs-target="#task-edit-modal"
                     th:attr="data-task-id=${task.id()},
@@ -53,7 +56,7 @@
                 <button type="submit" class="kb-btn kb-btn-sm kb-btn-danger">Delete</button>
             </form>
         </div>
-        <div class="kb-move-controls">
+        <div class="kb-move-controls" th:if="${taskModifiable}">
             <form method="post" class="kb-move-form" data-move-form
                   th:action="@{/projects/{p}/tasks/{t}/state(p=${task.projectId()}, t=${task.id()})}">
                 <label class="visually-hidden" th:attr="for=|state-${task.id()}|">Move to</label>
@@ -86,7 +89,10 @@
                 <input type="hidden" name="position" value="0" data-reorder-position>
             </form>
         </div>
-        <p class="visually-hidden">Drag to another column to change state, or drag within this column to reorder.
+        <p class="kb-task-readonly-meta" th:unless="${taskModifiable}">
+            Only the reporter, administrators, and project managers can change this ticket.
+        </p>
+        <p class="visually-hidden" th:if="${taskModifiable}">Drag to another column to change state, or drag within this column to reorder.
             Keyboard and touch users can use the move select and arrow buttons.</p>
     </div>
 </article>
