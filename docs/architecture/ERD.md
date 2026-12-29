@@ -1,6 +1,6 @@
 # Kanban Board — Entity Relationship Diagram
 
-The schema has four tables: `users`, `projects`, `workflow_states`, and `tasks`. A user owns zero or many
+The schema has five tables: `users`, `projects`, `workflow_states`, `tasks`, and `project_members`. A user owns zero or many
 projects (`projects.owner_id`, added by `V3`), and a project defines its own ordered workflow columns
 (`workflow_states`, added by `V5`). Tasks belong to exactly one project and one workflow state; they inherit
 project ownership and have no `owner_id` of their own. Tickets also reference users as optional assignee and
@@ -12,16 +12,18 @@ accounts with case-insensitively unique usernames and emails, BCrypt password ha
 Each project owns exactly one implicit board: a projection of its tasks grouped by its `workflow_states` rows.
 There is no `boards` table. A ticket has both an opaque UUID resource id and a human-readable derived key
 `project_prefix + "-" + ticket_number` (ADR-0020). The JPA entities in `com.example.kanban.model` map
-one-to-one to the four tables; `User` never exposes its password hash through an accessor, and
+one-to-one to the five tables; `User` never exposes its password hash through an accessor, and
 `UserRepository.UserCredentials` is the narrow repository projection used only by authentication and
-password-change code. Project access is strictly owner-scoped across the service and repository layers
-(ADR-0026).
+password-change code. Project access is owner/member/`ADMIN` scoped across the service and repository layers,
+with `USER` ticket mutations restricted to the ticket reporter (ADR-0026, ADR-0027).
 
 ## Mermaid ERD
 
 ```mermaid
 erDiagram
     USERS ||--o{ PROJECTS : "owns"
+    USERS ||--o{ PROJECT_MEMBERS : "is granted"
+    PROJECTS ||--o{ PROJECT_MEMBERS : "has members"
     USERS |o--o{ TASKS : "is assigned"
     USERS ||--o{ TASKS : "reports"
     USERS |o--o{ TASKS : "tests"
@@ -34,7 +36,7 @@ erDiagram
         varchar username "NOT NULL, unique, trimmed non-empty, max 120, lower(unique)"
         varchar email "NOT NULL, trimmed lower-case, max 254, lower(unique)"
         varchar password_hash "NOT NULL, BCrypt encoded hash only, no accessor"
-        varchar role "USER / ADMIN, default USER"
+        varchar role "USER / PROJECT_MANAGER / ADMIN, default USER"
         boolean enabled "NOT NULL, default true"
         timestamptz created_at "NOT NULL, set on creation"
         timestamptz updated_at "NOT NULL, set on update"
@@ -58,6 +60,13 @@ erDiagram
         integer position "NOT NULL, >= 0, ordered board column index"
         timestamptz created_at "NOT NULL, set on creation"
         timestamptz updated_at "NOT NULL, set on creation and update"
+    }
+
+    PROJECT_MEMBERS {
+        uuid id PK "Hibernate-generated UUID"
+        uuid project_id FK "NOT NULL, references projects.id, unique per user"
+        uuid user_id FK "NOT NULL, references users.id"
+        timestamptz created_at "NOT NULL, set on creation"
     }
 
     TASKS {
@@ -95,7 +104,7 @@ only through the repository's `UserCredentials` projection for authentication an
 | `username` | `VARCHAR(120)` | NO | `UNIQUE`, `CHECK (btrim(username) <> '')`, unique index on `lower(username)` | Trimmed 3–30 chars matching `[A-Za-z0-9._-]+`; login identifier and directory display name; unique case-insensitively |
 | `email` | `VARCHAR(254)` | NO | `CHECK (btrim(email) <> '')`, unique index on `lower(email)` | Trimmed, lowercased valid email; unique case-insensitively; added by `V8` (legacy rows get `user-<uuid>@legacy.invalid`) |
 | `password_hash` | `VARCHAR(255)` | NO | `CHECK (btrim(password_hash) <> '')` | BCrypt hash only; mapped for schema validation with no accessor and never leaves persistence/DTO boundaries; legacy `'!'` rows are disabled by `V8` |
-| `role` | `VARCHAR(30)` | NO | `CHECK (role IN ('USER', 'ADMIN')) DEFAULT 'USER'` | Account role (`UserRole`), not a ticket role; established users register as `USER`; the first `ADMIN` is provisioned from startup configuration |
+| `role` | `VARCHAR(30)` | NO | `CHECK (role IN ('USER', 'PROJECT_MANAGER', 'ADMIN')) DEFAULT 'USER'` | Account role (`UserRole`), not a ticket role; established users register as `USER`; the first `ADMIN` is provisioned from startup configuration; V9 adds `PROJECT_MANAGER` (ADR-0027) |
 | `enabled` | `BOOLEAN` | NO | `DEFAULT TRUE` | Disabled accounts cannot log in; disabling revokes their sessions |
 | `created_at` | `TIMESTAMPTZ` | NO | — | Set on creation |
 | `updated_at` | `TIMESTAMPTZ` | NO | — | Set on update |
@@ -112,7 +121,7 @@ delete, no admin-set passwords, and self/last-admin guardrails, with session rev
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
 | `id` | `UUID` | NO | PRIMARY KEY | Hibernate-generated UUID (`@GeneratedValue`) |
-| `owner_id` | `UUID` | NO | FK → `users(id)` ON DELETE RESTRICT | Immutable; the user who owns the project; resolved from authenticated `CurrentUserProvider`; all reads/writes are owner-scoped (ADR-0026) |
+| `owner_id` | `UUID` | NO | FK → `users(id)` ON DELETE RESTRICT | Immutable; the user who owns the project; resolved from authenticated `CurrentUserProvider`; project access is owner/member/`ADMIN` scoped (ADR-0026, ADR-0027) |
 | `project_prefix` | `VARCHAR(10)` | NO | `UNIQUE`, `CHECK (project_prefix ~ '^[A-Z][A-Z0-9]{1,9}$')` | Immutable after creation; normalized uppercase; part of every ticket key; unique globally across projects (ADR-0020) |
 | `ticket_counter` | `BIGINT` | NO | `DEFAULT 0` | Last allocated project-local ticket number; incremented under a pessimistic lock on the owner's project row |
 | `name` | `VARCHAR(120)` | NO | `CHECK (btrim(name) <> '')` | Trimmed, non-empty; duplicates allowed |
@@ -127,7 +136,7 @@ Per-project ordered board columns (ADR-0019). Each project has at least one and 
 `To Do`, `In Progress`, `Review`, `Verification`, `Blocked`, `Done`) unless the create request supplies its own
 ordered list. State names are unique per project case-insensitively and at
 most 80 characters. Positions are normalized to `0..n-1` by the service after every create/update. State access
-is always through the owner-scoped project and project-scoped state lookups.
+is always through the accessible project and project-scoped state lookups.
 
 | Column | Type | Nullable | Constraints | Notes |
 |---|---|---|---|---|
@@ -137,6 +146,19 @@ is always through the owner-scoped project and project-scoped state lookups.
 | `position` | `INTEGER` | NO | `CHECK (position >= 0)` | Ordered board column index; normalized by the service |
 | `created_at` | `TIMESTAMPTZ` | NO | — | Set on creation |
 | `updated_at` | `TIMESTAMPTZ` | NO | — | Set on creation and update |
+
+### `project_members`
+
+Explicit membership grants for non-owner project access (V9, ADR-0027). A project is accessible to its owner,
+its member rows, and global `ADMIN`. Members gain board/ticket access; `USER` members may modify only tickets
+they reported, while `ADMIN` and `PROJECT_MANAGER` accounts may manage accessible projects and tickets.
+
+| Column | Type | Nullable | Constraints | Notes |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | PRIMARY KEY | Hibernate-generated UUID (`@GeneratedValue`) |
+| `project_id` | `UUID` | NO | FK → `projects(id)` ON DELETE RESTRICT; unique with `user_id` | Membership is project-scoped |
+| `user_id` | `UUID` | NO | FK → `users(id)` ON DELETE RESTRICT | Account granted access; owner is not stored as a member |
+| `created_at` | `TIMESTAMPTZ` | NO | — | Set on creation |
 
 ### `tasks`
 
@@ -173,6 +195,9 @@ as a validation failure (400) rather than silently ignored. `reporter_id` is nev
 | `projects_pkey` | `projects` | `id` | Primary key |
 | `uq_projects_project_prefix` | `projects` | `project_prefix` | Ticket key prefixes are unique (case-normalized to uppercase) |
 | `idx_projects_owner_id` | `projects` | `owner_id` | Owner-scoped project lookups |
+| `project_members_pkey` | `project_members` | `id` | Primary key |
+| `uq_project_members_project_user` | `project_members` | `(project_id, user_id)` | One membership row per project/account (V9) |
+| `idx_project_members_user_id` | `project_members` | `user_id` | Accessible-project lookups by member (V9) |
 | `workflow_states_pkey` | `workflow_states` | `id` | Primary key |
 | `uq_workflow_states_project_name` | `workflow_states` | `(project_id, lower(name))` | Case-insensitive unique state name per project |
 | `idx_workflow_states_project_position` | `workflow_states` | `(project_id, position)` | Ordered column reads |
@@ -191,16 +216,20 @@ positions inside one transaction and a unique constraint would reject intermedia
 ## Relationships
 
 - **users → projects (1:N)** — A user owns zero or many projects; every project has exactly one owner whose
-  `owner_id` is `NOT NULL`. Project reads, lists, counts, locks, updates, and deletes are owner-scoped; an
-  `ADMIN` role manages accounts only and does not bypass board isolation. Cross-owner project ids behave as
-  missing (404). Only the first-admin bootstrap's one-time legacy adoption (`reassignOwner`) moves projects.
+  `owner_id` is `NOT NULL`. Access is granted to the owner, explicit `project_members`, and global `ADMIN`;
+  inaccessible project ids behave as missing (404), while accessible-but-forbidden actions return 403
+  (ADR-0027). Only the first-admin bootstrap's one-time legacy adoption (`reassignOwner`) moves projects.
+- **projects ↔ users via `project_members` (1:N each)** — A non-owner account gains project access through one
+  membership row. Membership is unique per `(project, user)` and deleted explicitly when the project is
+  deleted. The owner and global `ADMIN` accounts have access without a membership row.
 - **projects → workflow_states (1:N)** — Every project defines at least one ordered workflow state. Removing a
   state that still contains tasks is blocked by the service (409) and by the `ON DELETE RESTRICT` foreign key.
 - **projects → tasks (1:N)** — A project owns zero or more tasks. The FK `project_id` is `NOT NULL`, so every
-  task belongs to exactly one project. Tasks inherit ownership through their project; they have no `owner_id`.
+  task belongs to exactly one project. Tasks inherit project access through their project; they have no
+  `owner_id`.
 - **workflow_states → tasks (1:N)** — Every task references one state via `state_id`. The state lookup is
-  owner-project-scoped in the service, so a state id from another project or another owner's project behaves
-  like a missing state (404).
+  project-scoped in the service and resolved through an accessible project, so a state id from another project
+  or an inaccessible project behaves like a missing state (404).
 - **users → tasks (assignee, reporter, tester)** — A user may be assigned to, report, or test zero or many
   tasks. `reporter_id` is required and immutable through the application; `assignee_id` and `tester_id` are
   optional and may be cleared. A user row referenced by a task cannot be deleted while the reference exists
@@ -218,14 +247,15 @@ positions inside one transaction and a unique constraint would reject intermedia
 
 `priority` and `type` are stored as Java enum **names** (`EnumType.STRING`), never ordinals. `users.role` is
 stored as an enum name checked by the database and drives Spring Security authorities (`ROLE_USER`,
-`ROLE_ADMIN`); `ADMIN` manages accounts only, not other users' boards. The DB `CHECK` constraint and Java enum
+`ROLE_PROJECT_MANAGER`, `ROLE_ADMIN`). `ADMIN` has global project/ticket/member access; `PROJECT_MANAGER` must
+own or belong to a project to manage it (ADR-0027). The DB `CHECK` constraint and Java enum
 must change together. Workflow state names are row data, not an enum.
 
 | Java type | DB check values | Notes |
 |---|---|---|
 | `Priority` | `LOW`, `MEDIUM`, `HIGH`, `URGENT` | Task display data; never participates in ordering/filtering |
 | `TaskType` | `EPIC`, `STORY`, `TASK`, `BUG`, `ENHANCEMENT`, `SUB_TASK` | New tasks default to `TASK` |
-| `UserRole` | `USER`, `ADMIN` | Account role; `ROLE_ADMIN` guards `/admin/**`; no board bypass |
+| `UserRole` | `USER`, `PROJECT_MANAGER`, `ADMIN` | Account role; `ROLE_ADMIN` guards `/admin/**`; `ADMIN` and `PROJECT_MANAGER` manage projects; `ADMIN` has global project access (ADR-0027) |
 | Workflow state name | Any trimmed non-empty `VARCHAR(80)` | Per-project row in `workflow_states`, unique case-insensitively |
 
 ## Migration history
@@ -240,8 +270,9 @@ must change together. Workflow state names are row data, not an enum.
 | `V6__drop_legacy_task_state.sql` | Drops the legacy global `tasks.state` column and its check constraint (ADR-0019) |
 | `V7__add_ticket_metadata.sql` | Adds `type`, `story_points`, `assignee_id`, `reporter_id`, and `tester_id`; back-fills reporter from project owner; adds checks, FKs, and indexes (ADR-0021) |
 | `V8__add_user_accounts_and_email.sql` | Adds required `email` (back-filled with `user-<uuid>@legacy.invalid`), disables legacy `'!'` password rows, adds non-blank email check and case-insensitive unique indexes on username and email (ADR-0024, ADR-0025) |
+| `V9__add_project_manager_role_and_project_members.sql` | Widens the `users.role` check to `USER`/`PROJECT_MANAGER`/`ADMIN` and creates `project_members` with unique `(project_id, user_id)` and user index (ADR-0027) |
 
-V1–V8 are the current schema. Applied migrations are never edited; future changes add the next numbered file.
+V1–V9 are the current schema. Applied migrations are never edited; future changes add the next numbered file.
 There is no seed migration for accounts: the initial admin is provisioned at startup from `KANBAN_ADMIN_*`
 configuration only when no `ADMIN` exists (ADR-0025), and the test profile disables it while fixtures seed
 BCrypt-hashed test accounts.
@@ -250,13 +281,13 @@ BCrypt-hashed test accounts.
 
 | Layer | Package | Responsibility |
 |---|---|---|
-| Model | `com.example.kanban.model` | JPA entities `Project`, `Task`, `User`, `WorkflowState` + enums `Priority`, `TaskType`, `UserRole`; no Spring MVC/Thymeleaf annotations; `User` has no credential accessor |
-| Repository | `com.example.kanban.repository` | Spring Data JPA repositories + JPQL: owner-scoped `ProjectRepository`, project-scoped `TaskRepository`/`WorkflowStateRepository`, `UserRepository` with narrow credential projection and account writes |
-| Service | `com.example.kanban.service` | Business operations: owner-scoped `ProjectService`/`TaskService`, read-only `UserService`, `AccountService`, `CurrentUserProvider`, `SessionRevocation`; entity ↔ DTO mapping |
+| Model | `com.example.kanban.model` | JPA entities `Project`, `Task`, `User`, `WorkflowState`, `ProjectMember` + enums `Priority`, `TaskType`, `UserRole`; no Spring MVC/Thymeleaf annotations; `User` has no credential accessor |
+| Repository | `com.example.kanban.repository` | Spring Data JPA repositories + JPQL: accessible-scoped `ProjectRepository`, project-scoped `TaskRepository`/`WorkflowStateRepository`/`ProjectMemberRepository`, `UserRepository` with narrow credential projection and account writes |
+| Service | `com.example.kanban.service` | Business operations: `ProjectService`/`TaskService` with `ProjectAccessPolicy`, `ProjectMemberService`, read-only `UserService`, `AccountService`, `CurrentUserProvider`, `SessionRevocation`; entity ↔ DTO mapping |
 | DTO | `com.example.kanban.dto` | Request/response records and page form records; `AccountResponse` for page models; only `UserSummaryResponse(id, username)` crosses public HTTP for users |
 | Controller | `com.example.kanban.controller` | `@Controller` Thymeleaf pages (projects, board, auth, account, admin) + `@RestController` `/api/v1` JSON + scoped exception advices + `CurrentUserAdvice` |
 | Config | `com.example.kanban.config` | Security filter chain, `PasswordEncoder`, session registry/revocation, API security handlers, CSRF cookie filter, `CurrentUserProvider`, initial-admin bootstrap, `Clock` |
-| Exception | `com.example.kanban.exception` | `ProjectNotFoundException`, `TaskNotFoundException`, `ProjectPrefixAlreadyUsedException`, `WorkflowStateNotFoundException`, `WorkflowStateInUseException`, `AccountNotFoundException`, `DuplicateAccountException`, `ForbiddenOperationException` |
+| Exception | `com.example.kanban.exception` | `ProjectNotFoundException`, `TaskNotFoundException`, `ProjectPrefixAlreadyUsedException`, `WorkflowStateNotFoundException`, `WorkflowStateInUseException`, `ProjectMemberNotFoundException`, `AccountNotFoundException`, `DuplicateAccountException`, `ForbiddenOperationException` |
 
 ## Source
 
@@ -265,7 +296,8 @@ Schema migrations:
 `V2__create_users.sql`, `V3__add_project_owner.sql`,
 `V4__add_project_prefix_and_ticket_numbers.sql`,
 `V5__add_workflow_states_and_task_state_id.sql`, `V6__drop_legacy_task_state.sql`,
-`V7__add_ticket_metadata.sql`, and `V8__add_user_accounts_and_email.sql`.
+`V7__add_ticket_metadata.sql`, `V8__add_user_accounts_and_email.sql`, and
+`V9__add_project_manager_role_and_project_members.sql`.
 
 Decisions: [ADR-0007](ADR-0007-project-owns-board.md) (board ownership),
 [ADR-0008](ADR-0008-priority-enum.md) (priority),
@@ -281,4 +313,5 @@ Decisions: [ADR-0007](ADR-0007-project-owns-board.md) (board ownership),
 [ADR-0023](ADR-0023-drag-and-drop-task-reordering.md) (drag-and-drop and within-column task reordering),
 [ADR-0024](ADR-0024-spring-security-authentication.md) (authentication, BCrypt, CSRF, account management),
 [ADR-0025](ADR-0025-initial-admin-bootstrap.md) (initial admin bootstrap), and
-[ADR-0026](ADR-0026-strict-owner-isolation.md) (strict owner isolation).
+[ADR-0026](ADR-0026-strict-owner-isolation.md) (strict owner isolation, amended by ADR-0027), and
+[ADR-0027](ADR-0027-role-based-access-control.md) (role-based access control and project membership).

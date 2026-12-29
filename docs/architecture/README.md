@@ -6,8 +6,10 @@ password hashing, CSRF protection, self-service account pages, admin account man
 bootstrap from environment variables. Every project owns one implicit board whose ordered columns are
 per-project `workflow_states` rows (seven defaults: Backlog, To Do, In Progress, Review, Verification,
 Blocked, Done). Tickets carry human-readable keys (`PREFIX-N`), type, optional story points, and references to
-users as assignee, reporter, and tester. **Projects, boards, tasks, and workflow states are strictly
-owner-scoped**: another user's ids behave as missing (404); `ADMIN` manages accounts only. The core rule:
+users as assignee, reporter, and tester. **Access is role-based and membership-scoped**: project access
+belongs to the owner, explicit `project_members`, and global `ADMIN`; only `ADMIN`/`PROJECT_MANAGER`
+create/update/delete projects; `USER` accounts modify only tickets they reported. Inaccessible ids behave as
+missing (404); accessible-but-forbidden actions return 403 (ADR-0027). The core rule:
 **source dependencies point inward.** Framework, database, security, and HTTP are details around a layered
 service core.
 
@@ -27,7 +29,8 @@ pre-release by ADR-0022),
 [ADR-0023](ADR-0023-drag-and-drop-task-reordering.md) (drag-and-drop and within-column reordering),
 [ADR-0024](ADR-0024-spring-security-authentication.md) (security, BCrypt, CSRF, account management),
 [ADR-0025](ADR-0025-initial-admin-bootstrap.md) (initial admin bootstrap), and
-[ADR-0026](ADR-0026-strict-owner-isolation.md) (strict owner isolation).
+[ADR-0026](ADR-0026-strict-owner-isolation.md) (strict owner isolation, amended by ADR-0027), and
+[ADR-0027](ADR-0027-role-based-access-control.md) (role-based access control and project membership).
 
 ## Layers
 
@@ -64,9 +67,9 @@ pre-release by ADR-0022),
 
 | Layer | Package | Question it answers | Key types |
 | --- | --- | --- | --- |
-| Model | `com.example.kanban.model` | What is a project, state, task, or user account, and what is always true? | Entities `Project`, `WorkflowState`, `Task`, `User`; enums `Priority`, `TaskType`, `UserRole` |
-| Repository | `com.example.kanban.repository` | How is state stored and queried? | Owner-scoped `ProjectRepository`, project-scoped `TaskRepository`/`WorkflowStateRepository`, `UserRepository` with narrow credentials projection |
-| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `UserService`, `AccountService`, `CurrentUserProvider`, `SessionRevocation`, `TextValidation`, `WorkflowStateDefaults` (public `NAMES` shared with the create form), package-private `WorkflowStateReconciler` |
+| Model | `com.example.kanban.model` | What is a project, state, task, membership, or user account, and what is always true? | Entities `Project`, `WorkflowState`, `Task`, `ProjectMember`, `User`; enums `Priority`, `TaskType`, `UserRole` |
+| Repository | `com.example.kanban.repository` | How is state stored and queried? | Accessible-scoped `ProjectRepository`, project-scoped `TaskRepository`/`WorkflowStateRepository`/`ProjectMemberRepository`, `UserRepository` with narrow credentials projection |
+| Service | `com.example.kanban.service` | What operations does the system offer? | `ProjectService`, `TaskService`, `ProjectMemberService`, `UserService`, `AccountService`, `CurrentUserProvider`, `SessionRevocation`, `TextValidation`, `WorkflowStateDefaults` (public `NAMES` shared with the create form), package-private `WorkflowStateReconciler` and `ProjectAccessPolicy` |
 | DTO | `com.example.kanban.dto` | What crosses the HTTP boundary? | Request/response records, page form records, `AccountResponse`, `UserSummaryResponse`, workflow state records |
 | Controller | `com.example.kanban.controller` | How is a page or JSON response rendered? | `@Controller` (Thymeleaf pages/auth/account/admin), `@RestController` (`/api/v1`), scoped exception handlers, `CurrentUserAdvice` |
 | Config | `com.example.kanban.config` | How is everything assembled? | `SecurityConfig`, `SecurityCurrentUserProvider`, `SecuritySessionRevocation`, `ApiAuthenticationEntryPoint`, `ApiAccessDeniedHandler`, `CsrfCookieFilter`, `AdminBootstrapProperties`, `InitialAdminBootstrap`, `AppConfig` (`Clock`) |
@@ -120,6 +123,7 @@ com.example.kanban
 │                    AdminPageController, CurrentUserAdvice, ProjectController, TaskController,
 │                    BoardController, UserController, PageExceptionHandler, RestExceptionHandler
 ├── dto              ProjectRequest, TaskRequest, MoveTaskRequest, ReorderTaskRequest, WorkflowStateRequest,
+│                    AddProjectMemberRequest, ProjectMemberResponse, ProjectMemberForm,
 │                    ProjectForm, ProjectEditForm, TaskForm, MoveTaskForm, ReorderTaskForm,
 │                    CreateProjectRequest, UpdateProjectRequest, WorkflowStateInput,
 │                    CreateTaskRequest, UpdateTaskRequest, AccountResponse, RegisterRequest, RegisterForm,
@@ -129,15 +133,16 @@ com.example.kanban
 │                    BoardColumnResponse, WorkflowStateResponse, UserSummaryResponse, CreatedResponse
 ├── exception        ProjectNotFoundException, TaskNotFoundException,
 │                    ProjectPrefixAlreadyUsedException, WorkflowStateNotFoundException,
-│                    WorkflowStateInUseException, AccountNotFoundException,
+│                    WorkflowStateInUseException, ProjectMemberNotFoundException, AccountNotFoundException,
 │                    DuplicateAccountException, ForbiddenOperationException,
 │                    InvalidRequestException
-├── model            Project, WorkflowState, Task, User entities;
+├── model            Project, WorkflowState, ProjectMember, Task, User entities;
 │                    Priority, TaskType, UserRole enums
-├── repository       ProjectRepository, TaskRepository, WorkflowStateRepository, UserRepository,
-│                    TaskRepository.ProjectTaskCount, UserRepository.UserCredentials
-└── service          ProjectService, TaskService, UserService, AccountService, CurrentUserProvider,
-                     SessionRevocation, TextValidation, WorkflowStateDefaults, WorkflowStateReconciler
+├── repository       ProjectRepository, TaskRepository, WorkflowStateRepository, ProjectMemberRepository,
+│                    UserRepository, TaskRepository.ProjectTaskCount, UserRepository.UserCredentials
+└── service          ProjectService, TaskService, ProjectMemberService, UserService, AccountService,
+                     CurrentUserProvider, SessionRevocation, TextValidation, WorkflowStateDefaults,
+                     WorkflowStateReconciler, ProjectAccessPolicy
 ```
 
 ## Request flows
@@ -205,15 +210,15 @@ POST /admin/users/{id}/role         → AccountService.changeRole(id, role)
   ← redirect /admin/users; forbidden actions flash adminError; invalid role/status is rejected
 ```
 
-**List projects (page and API; owner-scoped)**
+**List projects (page and API; accessible-scoped)**
 
 ```
 GET /projects  or  GET /api/v1/projects
   → ProjectPageController / ProjectController (authenticated)
   → ProjectService.listProjects (read-only @Transactional)
-  → ownerId = CurrentUserProvider.currentUserId()
-  → ProjectRepository.findOrderedByOwner(ownerId)
-  → TaskRepository.countByProjectForOwner(ownerId)   (one grouped JPQL query)
+  → ProjectAccessPolicy: ADMIN uses findAllOrderedByName(); others use findAccessibleOrderedByUser(userId)
+    (owner OR explicit project_members row)
+  → TaskRepository.countByProjectIds(projectIds)     (one grouped JPQL query)
   → List<ProjectSummaryResponse> (includes projectPrefix, taskCount, updatedAt)
 ```
 
@@ -223,6 +228,7 @@ GET /projects  or  GET /api/v1/projects
 POST /api/v1/projects
   → ProjectController (@Valid CreateProjectRequest)
   → ProjectService.createProject (write @Transactional)
+  → ProjectAccessPolicy.requireCanCreateProject()    (ADMIN/PROJECT_MANAGER only; else 403)
   → owner = CurrentUserProvider.currentUserId()
   → normalize/validate projectPrefix and name (InvalidRequestException → 400)
   → default workflow states unless request supplies an ordered list
@@ -239,12 +245,13 @@ creation. Descriptions are capped at 2000 characters. If `workflowStates` is omi
 states are created; if present, it must contain at least one and at most 20 non-blank names with no duplicate
 names case-insensitively.
 
-**Update project and workflow states (owner-scoped)**
+**Update project and workflow states (accessible-scoped)**
 
 ```
 PUT /api/v1/projects/{p}  or  POST /projects/{p}
   → ProjectService.updateProject (write @Transactional)
-  → findProject(p) owner-scoped                   (missing/other owner → 404)
+  → ProjectAccessPolicy.requireAccessibleProject(p) (inaccessible/missing → 404)
+  → ProjectAccessPolicy.requireCanManageProject()   (accessible USER → 403)
   → validate name; ignore any prefix (immutable)
   → if workflowStates == null: leave states unchanged
   → WorkflowStateReconciler.planUpdate validates the complete ordered list:
@@ -266,14 +273,13 @@ redirects back to the board). Project prefixes stay read-only and immutable. `Pr
 transaction owner and project-CRUD orchestrator; `WorkflowStateReconciler` is a package-private helper holding
 the workflow-state create/update/apply rules, so reconciliation can be unit-tested without project CRUD.
 
-**Create task (page and API; owner-scoped)**
+**Create task (page and API; accessible-scoped)**
 
 ```
 POST /projects/{p}/tasks  or  POST /api/v1/projects/{p}/tasks
   → BoardPageController / TaskController (@Valid form/request)
   → TaskService.createTask (write @Transactional)
-  → ownerId = CurrentUserProvider.currentUserId()
-  → ProjectRepository.findByIdAndOwnerIdForUpdate(p, ownerId) (PESSIMISTIC_WRITE lock; else 404)
+  → ProjectAccessPolicy.lockAccessibleProject(p) (PESSIMISTIC_WRITE lock on admin or accessible project; else 404)
   → WorkflowStateRepository.findByProjectIdOrderByPositionAsc(p) first state
   → validate title, storyPoints >= 0, assignee/tester user ids exist
   → defaults: priority = MEDIUM when null, type = TASK when null
@@ -284,26 +290,29 @@ POST /projects/{p}/tasks  or  POST /api/v1/projects/{p}/tasks
   ← redirect to the board / 201 Created, Location, CreatedResponse
 ```
 
-**All task reads/updates/deletes/moves/reorders (owner-scoped)**
+**All task reads/updates/deletes/moves/reorders (accessible-scoped)**
 
 ```
 Any task operation:
-  → ownerId = CurrentUserProvider.currentUserId()
-  → owner-scoped project lookup (ProjectRepository.findByOwnerIdAndId / findByIdAndOwnerIdForUpdate)
-    (missing or other owner → ProjectNotFoundException → 404)
+  → ProjectAccessPolicy.requireAccessibleProject(p) / lockAccessibleProject(p)
+    (ADMIN: findById/findByIdForUpdate; others: findAccessibleByUser/findAccessibleByUserForUpdate)
+    (missing or inaccessible → ProjectNotFoundException → 404)
   → project-scoped task/state lookups (TaskRepository.findByProjectIdAndId,
     WorkflowStateRepository.findByProjectIdAndId)
-  → cross-project or cross-owner ids behave as missing → 404
+  → cross-project or inaccessible ids behave as missing → 404
+  → update/delete/move/reorder call requireCanModifyTicket(task)
+    (ADMIN/PROJECT_MANAGER pass; USER must be task.reporterId; else 403)
 ```
 
-**Move task (page and API; owner-scoped)**
+**Move task (page and API; accessible-scoped)**
 
 ```
 PUT /api/v1/projects/{p}/tasks/{t}/state  or  POST /projects/{p}/tasks/{t}/state
   → MoveTaskRequest / MoveTaskForm with target stateId
   → TaskService.moveTask (write @Transactional)
-  → owner-scoped project row lock (findByIdAndOwnerIdForUpdate, PESSIMISTIC_WRITE)
+  → lockAccessibleProject(p) (PESSIMISTIC_WRITE)
   → TaskRepository.findByProjectIdAndId(p, t)    (else 404)
+  → requireCanModifyTicket(task)                 (USER non-reporter → 403)
   → no-op if task.stateId == target stateId
   → WorkflowStateRepository.findByProjectIdAndId(p, target stateId)
     (missing/foreign state → WorkflowStateNotFoundException → 404)
@@ -313,14 +322,15 @@ PUT /api/v1/projects/{p}/tasks/{t}/state  or  POST /projects/{p}/tasks/{t}/state
   ← 200 TaskResponse / redirect to the board
 ```
 
-**Reorder task within its column (page and API; owner-scoped)**
+**Reorder task within its column (page and API; accessible-scoped)**
 
 ```
 PUT /api/v1/projects/{p}/tasks/{t}/position  or  POST /projects/{p}/tasks/{t}/position
   → ReorderTaskRequest / ReorderTaskForm with zero-based final position
   → TaskService.reorderTask (write @Transactional)
-  → owner-scoped project row lock (findByIdAndOwnerIdForUpdate, PESSIMISTIC_WRITE)
+  → lockAccessibleProject(p) (PESSIMISTIC_WRITE)
   → TaskRepository.findByProjectIdAndId(p, t)    (else 404)
+  → requireCanModifyTicket(task)                 (USER non-reporter → 403)
   → WorkflowStateRepository.findByProjectIdAndId(p, stateId)
   → TaskRepository.findAllForProjectState(p, stateId)  (ORDER BY position ASC, id ASC)
   → validate position in 0..size-1              (else InvalidRequestException → 400)
@@ -330,12 +340,12 @@ PUT /api/v1/projects/{p}/tasks/{t}/position  or  POST /projects/{p}/tasks/{t}/po
   ← 200 TaskResponse / redirect to the board
 ```
 
-**Board read (page and API; owner-scoped)**
+**Board read (page and API; accessible-scoped)**
 
 ```
 GET /projects/{p}/board  or  GET /api/v1/projects/{p}/board
   → TaskService.getBoard (read-only @Transactional)
-  → owner-scoped findProject(p)                   (else 404)
+  → ProjectAccessPolicy.requireAccessibleProject(p) (else 404)
   → WorkflowStateRepository.findByProjectIdOrderByPositionAsc(p)
   → TaskRepository.findAllForProject(p)           (ordered by position)
   → group tasks by stateId, preserving task position order within each column
@@ -351,19 +361,37 @@ so the shared navbar shows the signed-in username, Account/Admin links, and a PO
 the page is a progressive enhancement submitting the existing move form for cross-column drops and the
 position form for same-column drops; select + Move and Move up/down remain accessible fallbacks (ADR-0023).
 
-**Delete project (either surface; owner-scoped)**
+**Delete project (either surface; accessible-scoped)**
 
 ```
 DELETE /api/v1/projects/{p}   or   POST /projects/{p}/delete
   → ProjectService.deleteProject (single @Transactional method)
-  → owner-scoped findProject(p)                   (else 404)
+  → ProjectAccessPolicy.requireAccessibleProject(p) (else 404)
+  → ProjectAccessPolicy.requireCanManageProject()   (accessible USER → 403)
   → TaskRepository.deleteByProjectId(p)
   → WorkflowStateRepository.deleteByProjectId(p)
+  → ProjectMemberRepository.deleteByProjectId(p)
   → ProjectRepository.delete(project)
   ← 204 No Content            or   redirect to /projects
 ```
 
 `ON DELETE RESTRICT` foreign keys are the final safety net for raw SQL deletes.
+
+**Project membership (authenticated; accessible project required)**
+
+```
+GET    /api/v1/projects/{p}/members            or page board members modal
+POST   /api/v1/projects/{p}/members            or POST /projects/{p}/members
+DELETE /api/v1/projects/{p}/members/{userId}   or POST /projects/{p}/members/{userId}/delete
+  → ProjectMemberService
+  → requireAccessibleProject(p)                 (inaccessible/missing → 404)
+  → list: any accessible caller
+  → add/remove/addable-users: requireCanManageMembers(project)
+      (owner, ADMIN, or accessible PROJECT_MANAGER; regular member → 403)
+  → add validates userId required/not owner/exists/not duplicate (else 400)
+  → remove missing row → ProjectMemberNotFoundException → 404
+  → responses expose ProjectMemberResponse(id, projectId, userId, username, createdAt)
+```
 
 **User directory (authenticated)**
 
@@ -392,10 +420,11 @@ Service-enforced / schema-backed:
 1. Every account has a unique case-insensitive username (3–30 chars, `[A-Za-z0-9._-]`), a unique
    case-insensitive email (trimmed, lowercased, ≤254), a password of at least 15 characters and at most 72
    UTF-8 bytes that is not listed in `src/main/resources/common-passwords.txt`, a BCrypt-encoded
-   `password_hash`, role `USER`/`ADMIN`, and `enabled` status. Plaintext passwords are never stored or logged.
+   `password_hash`, role `USER`/`PROJECT_MANAGER`/`ADMIN`, and `enabled` status. Plaintext passwords are never
+   stored or logged.
 2. Registration creates enabled `USER` accounts. Self-service changes can update own email/password (verifying
    the current password); admins can only change status/role, never passwords, and cannot disable/demote
-   themselves or the last active admin. No account hard delete exists.
+   themselves or the last active `ADMIN`. No account hard delete exists.
 3. Session security: form login accepts username or email case-insensitively; logout invalidates the session;
    session fixation rotates session id; disabling/role changes/password changes revoke all sessions; CSRF
    tokens guard every mutating request.
@@ -407,8 +436,10 @@ Service-enforced / schema-backed:
    pre-check is a fast path; a concurrent insert that still violates `uq_projects_project_prefix` is translated
    to the same conflict (409), while unrelated integrity failures remain server errors.
 6. Every project has exactly one owner (`projects.owner_id`), resolved from `CurrentUserProvider`; a user may
-   own zero or many projects; tasks inherit ownership and have no `owner_id`. Admin role does not bypass owner
-   isolation.
+   own zero or many projects; tasks inherit project access and have no `owner_id`. Project access is granted to
+   the owner, explicit `project_members` rows, and global `ADMIN`; inaccessible projects behave as missing
+   (404). Only `ADMIN` and `PROJECT_MANAGER` create/update/delete projects; `USER` accounts may modify only
+   tickets they reported (ADR-0027).
 7. Every project has at least one workflow state and at most `WorkflowState.MAX_STATES_PER_PROJECT` (20);
    default states are `Backlog`, `To Do`, `In Progress`, `Review`, `Verification`, `Blocked`, `Done` in that
    order, defined once in `WorkflowStateDefaults.NAMES` and shared with the create-project page form.
@@ -419,18 +450,18 @@ Service-enforced / schema-backed:
    descriptions are optional and capped at `Task.MAX_DESCRIPTION_LENGTH` (2000) characters.
    `TextValidation.requireMaxLength` and `TextValidation.requireOptionalMaxLength` enforce these limits in the
    service layer using the entity constants, so DTO annotations are not the only guard.
-10. A task always has exactly one project and one state from that project; project, task, or state ids from
-    another owner/project are reported as missing (404).
+10. A task always has exactly one project and one state from that project; project, task, or state ids from an
+    inaccessible project or another project are reported as missing (404).
 11. `priority` is never null; new tasks default to `MEDIUM`; `type` is never null and new tasks default to
     `TASK`; both are stored as enum names and `priority` never affects ordering/filtering.
 12. `position >= 0`; creating or moving a task appends to the end of the destination `(project, state)` column;
     moving to the same state is a no-op and does not change `updatedAt`. Reordering within the current column
     takes the zero-based final index after removing the task; invalid indexes are `400`, the column is
     normalized to `0..n-1`, and only moved/changed tasks are touched. Create, move, and reorder lock the
-    owner-scoped project row (`PESSIMISTIC_WRITE`) so position allocation/reindexing serializes per project.
+    accessible project row (`PESSIMISTIC_WRITE`) so position allocation/reindexing serializes per project.
     Cross-column reorder/insertion at an arbitrary index is out of scope (ADR-0023).
 13. Ticket numbers start at 1 per project, are unique within the project, and are immutable. Creation locks the
-    owner-scoped project row (`PESSIMISTIC_WRITE`) and increments `ticket_counter`; the derived key is
+    accessible project row (`PESSIMISTIC_WRITE`) and increments `ticket_counter`; the derived key is
     `projectPrefix + "-" + ticketNumber`. The same lock serializes task move and reorder positions.
 14. `storyPoints` is optional, zero or more when present, and cleared when null on update. `assigneeId` and
     `testerId` are optional, must reference existing user rows, and are cleared when null on update.
@@ -442,10 +473,12 @@ Service-enforced / schema-backed:
 
 Application-enforced:
 
-18. Project access is owner-scoped for reads and writes (`findOrderedByOwner`, `findByOwnerIdAndId`,
-    `findByIdAndOwnerIdForUpdate`); task/workflow-state operations first resolve the owner-scoped project then
-    use project-scoped lookups. Cross-owner and cross-project ids are 404.
-19. Project deletion removes tasks, then workflow states, then the project in one `@Transactional` method.
+18. Project access goes through `ProjectAccessPolicy`: `ADMIN` uses global lookups; others use owner-or-member
+    `findAccessibleByUser`/`findAccessibleByUserForUpdate`/`findAccessibleOrderedByUser`. Task/workflow-state
+    operations first resolve the accessible project then use project-scoped lookups. Inaccessible and
+    cross-project ids are 404; accessible-but-forbidden actions are 403.
+19. Project deletion removes tasks, then workflow states, then project members, then the project in one
+    `@Transactional` method.
 20. Board columns are ordered by `workflow_states.position`; cards are ordered by `tasks.position` within a
     column. Priority never participates in ordering.
 21. No `@Autowired` in `src/main`; constructor injection only (ADR-0013).
@@ -502,7 +535,7 @@ REST-enforced:
     pages use form login and session cookies. `GET /api/v1/users` is an authenticated read-only directory.
 28. Create returns `201` + `Location`; delete returns `204`; updates/reads return `200`.
 29. Errors use RFC 9457 `ProblemDetail` with `application/problem+json`. `RestExceptionHandler` maps missing
-    project/task/state (including cross-owner/cross-project) to 404 (`https://kanban.example/errors/not-found`),
+    project/task/state/member (including inaccessible/cross-project) to 404 (`https://kanban.example/errors/not-found`),
     duplicate prefix and in-use state to 409 (`.../conflict`), `InvalidRequestException` validation failures to
     400 (`.../validation`), field validation errors with an `errors` array, and unreadable bodies to 400
     (`.../malformed-request`). Security handlers return 401 (`.../unauthorized`) for unauthenticated API calls
@@ -524,22 +557,27 @@ REST-enforced:
     is not serialized on `/api/v1`; `UserSummaryResponse(id, username)` remains the only user shape on public
     JSON.
 
-Ownership and user references (schema-enforced, V2/V3/V7/V8):
+Access control and user references (schema-enforced, V2/V3/V7/V8/V9):
 
 - Every project has exactly one owner: `projects.owner_id` is `NOT NULL` and references `users(id)`.
   A user may own zero or many projects; deleting a referenced user is blocked by `ON DELETE RESTRICT`.
-- Tasks inherit project ownership through their project and have no `owner_id`.
+- Tasks inherit project access through their project and have no `owner_id`.
+- `project_members` grants non-owner accounts project access; the owner, members, and global `ADMIN` can access
+  a project. `PROJECT_MANAGER`/`ADMIN` manage accessible projects and members; `USER` accounts modify only
+  tickets they reported.
 - `users` is mapped by `model.User`; `UserRepository` supports account writes for `AccountService` and the
   initial-admin bootstrap, with a narrow `UserCredentials` projection exposing `password_hash` only to
   authentication/password-change code. `password_hash` never appears in DTOs, page models, templates, or JSON.
-- Owner and reporter resolution use `service.CurrentUserProvider`, implemented by
+- Owner, reporter, and role resolution use `service.CurrentUserProvider`, implemented by
   `config.SecurityCurrentUserProvider` from the authenticated `KanbanUserDetails` principal. Request DTOs never
-  carry owner or reporter ids.
+  carry owner, reporter, or role ids/values.
 - `assignee_id`, `reporter_id`, and `tester_id` are ticket relationships (ADR-0021), not account roles. A
   ticket may have an assignee or tester cleared on update; the reporter stays fixed after creation. User ids
   are global (not owner-scoped) for ticket references, while the directory endpoint lists `id`/`username` only.
 - `V8` requires `users.email`, back-fills legacy rows with `user-<id>@legacy.invalid`, disables legacy
   `password_hash = '!'` rows, and adds case-insensitive unique indexes on username and email.
+- `V9` widens `users.role` to `USER`/`PROJECT_MANAGER`/`ADMIN` and creates `project_members` with unique
+  `(project_id, user_id)`; project access is owner + members + `ADMIN` (ADR-0027).
 
 ## Cross-cutting concerns
 
@@ -552,18 +590,18 @@ Ownership and user references (schema-enforced, V2/V3/V7/V8):
 | Ticket keys | Unique immutable `projectPrefix` + locked project `ticket_counter` + immutable project-local `ticketNumber`; derived key `PREFIX-N`; unique constraint safety net | 0020 |
 | Position concurrency | `createTask`, `moveTask`, and `reorderTask` lock the project row (`PESSIMISTIC_WRITE`) before allocating or reindexing positions | 0020, 0023 |
 | Dependency injection | Constructor injection; no `@Autowired` in `src/main` | 0013 |
-| Schema | Flyway migrations V1–V8; Hibernate `validate`; never edit applied migrations | 0004, 0012, 0024 |
+| Schema | Flyway migrations V1–V9; Hibernate `validate`; never edit applied migrations | 0004, 0012, 0024 |
 | Project/board model | Project entity; one implicit board; board is a projection; no board table | 0007 |
 | Workflow states | Per-project `workflow_states` rows ordered by `position`; tasks reference `stateId`; default seven states; at least one state; in-use removal is 409; names unique per project case-insensitively | 0019 |
 | Task scoping | Project-scoped task and state repository methods; cross-project access is 404 | 0007, 0019 |
-| Owner isolation | Owner-scoped project repository methods; tasks inherit via project; cross-owner ids 404; admin does not bypass | 0015, 0026 |
+| Project access | Owner + explicit `project_members` + global `ADMIN`; `PROJECT_MANAGER`/`ADMIN` manage accessible projects; `USER` ticket mutations limited to the reporter; inaccessible ids 404, forbidden actions 403 | 0015, 0026, 0027 |
 | Authentication | Spring Security form login (username or email, case-insensitive), BCrypt, session fixation protection, session registry revocation | 0024 |
-| Account management | Self-registration and `/account` email/password; admin `/admin/users` status/role guardrails; page-only in v1; no hard delete | 0024 |
+| Account management | Self-registration and `/account` email/password; admin `/admin/users` status/role guardrails over `USER`/`PROJECT_MANAGER`/`ADMIN`; page-only in v1; no hard delete | 0024, 0027 |
 | Initial admin | `KANBAN_ADMIN_*` startup provisioning only when no ADMIN exists; invalid/missing config fails startup; test profile disables; legacy project adoption | 0025 |
 | CSRF | `csrf.spa()` cookie `XSRF-TOKEN` + header `X-XSRF-TOKEN`; hidden `_csrf` on forms; `CsrfCookieFilter`; 403 on failure | 0024 |
 | Errors | page advice → error views; REST advice → `ProblemDetail`; security handlers → 401/403 `ProblemDetail` for `/api/**`; framework `415` fall-through | 0011, 0012, 0022, 0024 |
-| Users schema | `users` table in V2, email/unique lower indexes in V8; `User` entity; no production seed migration | 0014, 0024, 0025 |
-| Current user | `CurrentUserProvider` port; `SecurityCurrentUserProvider` from authenticated principal; supplies owner and reporter | 0024, 0026 |
+| Users schema | `users` table in V2, email/unique lower indexes in V8, `PROJECT_MANAGER` role in V9; `project_members` in V9; `User`/`ProjectMember` entities; no production seed migration | 0014, 0024, 0025, 0027 |
+| Current user | `CurrentUserProvider` port; `SecurityCurrentUserProvider` from authenticated principal; supplies owner, reporter, and `currentUserRole()` | 0024, 0026, 0027 |
 | Boundary enforcement | `scripts/verify-architecture.sh`; credentials never in controller/dto | 0012, 0021, 0024 |
 | Integration tests | Local `kanban_test` profile; tagged Testcontainers | 0006 |
 
@@ -596,7 +634,8 @@ Ownership and user references (schema-enforced, V2/V3/V7/V8):
 | [0023](ADR-0023-drag-and-drop-task-reordering.md) | Drag-and-drop and within-column task reordering | accepted |
 | [0024](ADR-0024-spring-security-authentication.md) | Spring Security authentication, sessions, BCrypt, and account management | accepted |
 | [0025](ADR-0025-initial-admin-bootstrap.md) | Initial administrator provisioned from startup configuration | accepted |
-| [0026](ADR-0026-strict-owner-isolation.md) | Strict owner isolation for projects, boards, and tasks | accepted |
+| [0026](ADR-0026-strict-owner-isolation.md) | Strict owner isolation for projects, boards, and tasks | accepted (amended by 0027) |
+| [0027](ADR-0027-role-based-access-control.md) | Role-based access control and project membership | accepted |
 
 Template: [template.md](template.md). New decisions: `/adr <title>`.
 

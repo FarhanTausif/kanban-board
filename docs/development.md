@@ -43,7 +43,7 @@ the same one you pass to `./scripts/dev-db.sh`). Never commit `.env` or real cre
 ## Database
 
 The current machine has `kanban_db`, `kanban_test`, and the `kanban_user` role; Flyway applies the migrations
-through `V8` on startup and in tests. The `change-me-locally` line above is only an example; pick any local
+through `V9` on startup and in tests. The `change-me-locally` line above is only an example; pick any local
 password and use the same value when you run `./scripts/dev-db.sh`. To make the setup reproducible on a new
 machine:
 
@@ -67,7 +67,7 @@ sudo -u postgres createdb -O kanban_user kanban_test
 
 Flyway applies migrations on startup and in tests. Do not use `ddl-auto: update`.
 
-Current schema history (`V1`–`V8`):
+Current schema history (`V1`–`V9`):
 
 | Migration | Purpose |
 | --- | --- |
@@ -79,6 +79,7 @@ Current schema history (`V1`–`V8`):
 | `V6__drop_legacy_task_state.sql` | Drops the legacy global `tasks.state` column and its check constraint (ADR-0019) |
 | `V7__add_ticket_metadata.sql` | Adds `type`, `story_points`, `assignee_id`, `reporter_id`, `tester_id`, backfills reporter from project owner, adds checks/FKs/indexes (ADR-0021) |
 | `V8__add_user_accounts_and_email.sql` | Adds required `users.email` (backfilled with `user-<uuid>@legacy.invalid`), disables legacy `'!'` password rows, and adds case-insensitive unique indexes on username/email (ADR-0024, ADR-0025) |
+| `V9__add_project_manager_role_and_project_members.sql` | Widens `users.role` to `USER`/`PROJECT_MANAGER`/`ADMIN` and creates `project_members` with unique `(project_id, user_id)` and user index (ADR-0027) |
 
 ## Run
 
@@ -142,7 +143,7 @@ is used only by the `test` profile.
 - Board JSON: `http://localhost:8080/api/v1/projects/{projectId}/board`.
 - User directory: `http://localhost:8080/api/v1/users` (read-only `id`/`username`).
 - Config: `src/main/resources/application.yaml`.
-- Hikari connects to `kanban_db`; Flyway applies `V1`–`V8` on startup.
+- Hikari connects to `kanban_db`; Flyway applies `V1`–`V9` on startup.
 - `InitialAdminBootstrap` provisions the first `ADMIN` from `KANBAN_ADMIN_*` when no `ADMIN` exists. Missing
   or invalid configuration then fails startup; when an `ADMIN` already exists the runner is a no-op. The test
   profile disables it and seeds accounts through fixtures (ADR-0025).
@@ -152,8 +153,16 @@ Key behavior to know when trying the app:
 
 - Registration (`/register`) creates an enabled `USER` account with a BCrypt-hashed password; sign in with
   username **or** email at `/login`. Passwords are never logged or returned.
-- Every project, board, task, and workflow state is owner-scoped to the signed-in user. Another user's ids
-  return `404`; `ADMIN` manages accounts only and does not bypass owner isolation (ADR-0026).
+- Access is role-based and membership-scoped (ADR-0027). `UserRole` is `USER`, `PROJECT_MANAGER`, or `ADMIN`.
+  Only `ADMIN` and `PROJECT_MANAGER` create, update, or delete projects; a `PROJECT_MANAGER` must own or be a
+  member of a project to manage it. A project is accessible to its owner, explicit `project_members`, and
+  global `ADMIN`; inaccessible project/board/task/member ids return `404`. An accessible project on which the
+  caller may not act returns `403`. `ADMIN` and `PROJECT_MANAGER` may modify any ticket in an accessible
+  project; a `USER` may modify (update/delete/move/reorder) only tickets they reported (otherwise `403`).
+- Project members are managed from the board's **Members** modal (or `/api/v1/projects/{p}/members`): the
+  owner, `ADMIN`, and accessible `PROJECT_MANAGER` accounts can add existing active accounts or remove members;
+  regular members can view the list but not change it. Member JSON exposes only `id`, `projectId`, `userId`,
+  `username`, and `createdAt`.
 - Self-service `/account` updates email and password. Changing the password verifies the current password,
   revokes all sessions for the account, and redirects to `/login?passwordChanged`.
 - Admin `/admin/users` can enable/disable accounts and change roles, but cannot disable/change their own
@@ -172,6 +181,9 @@ Key behavior to know when trying the app:
   columns scroll vertically. **Edit workflow** opens the shared project edit modal in place and posts to
   `/projects/{projectId}/board/edit`, redirecting back to the board (ADR-0023).
 - Board columns are ordered by workflow-state `position`; cards are ordered by `position` within each column.
+  The board shows **Edit workflow** only to `ADMIN`/`PROJECT_MANAGER`; task cards are read-only with no
+  drag/move/reorder/edit/delete controls when the current account may not modify that ticket (a `USER` looking
+  at someone else's ticket).
   Moving a task sends the destination `stateId`, appends to that column, and is a no-op on the same state.
   Within a column, drag-and-drop or the Move up/down buttons post the zero-based final `position` to
   `/projects/{projectId}/tasks/{taskId}/position`; the column is normalized to `0..n-1`, an out-of-range
@@ -260,6 +272,15 @@ PROJECT_ID=<id from the response>
 curl -s -b "$JAR" "$API/projects/$PROJECT_ID"
 curl -s -b "$JAR" "$API/projects/$PROJECT_ID/board"
 
+# 4b. Membership: add/remove a member, list members (owner/ADMIN/PROJECT_MANAGER manages)
+curl -i -b "$JAR" -X POST "$API/projects/$PROJECT_ID/members" \
+  -H "X-XSRF-TOKEN: $CSRF" \
+  -H 'Content-Type: application/json' \
+  -d "{\"userId\":\"<member-user-id>\"}"
+curl -s -b "$JAR" "$API/projects/$PROJECT_ID/members"
+curl -i -b "$JAR" -X DELETE "$API/projects/$PROJECT_ID/members/<member-user-id>" \
+  -H "X-XSRF-TOKEN: $CSRF"
+
 STATE_ID=<the stateId of the target board column from the board response>
 
 # 5. Create a task -> 201 + Location
@@ -317,13 +338,18 @@ curl -i -b "$JAR" -X DELETE "$API/projects/$PROJECT_ID" -H "X-XSRF-TOKEN: $CSRF"
 curl -i -b "$JAR" "$API/projects/$PROJECT_ID"
 ```
 
+RBAC smoke checks: a `USER` account gets `403` on `POST /api/v1/projects`, on `PUT`/`DELETE` of an
+accessible project, and on `PUT`/`DELETE`/`position`/`state` of another user's ticket; an inaccessible
+project or member route returns `404`. An `ADMIN` can list and manage any project, board, ticket, and member
+list; a `PROJECT_MANAGER` can manage only projects they own or were added to as a member.
+
 The move request (`PUT .../state`) replaces the task's state sub-resource with the target workflow state's
 project-scoped `stateId`; moving to the task's current state is a no-op and cross-column moves append to the
 destination. The position request (`PUT .../position`) takes the zero-based final index after removing the task
 from its current column, normalizes the column to `0..n-1`, rejects indexes outside `0..size-1` with `400`, and
 leaves `updatedAt` unchanged for a same-index request (ADR-0023). Create, move, and reorder lock the
-owner-scoped project row (`PESSIMISTIC_WRITE`) so concurrent position operations serialize per project.
-Request DTOs never accept `ownerId`, `reporterId`, or project `prefix` on update. API mutations without a
+accessible project row (`PESSIMISTIC_WRITE`) so concurrent position operations serialize per project.
+Request DTOs never accept `ownerId`, `reporterId`, roles, or project `prefix` on update. API mutations without a
 valid CSRF token return `403`.
 
 ## Test
@@ -358,12 +384,12 @@ src/main/java/com/example/kanban
 ├── dto                          # request/response records, account DTOs, and page forms
 ├── exception                    # application exceptions (missing/conflict/validation/forbidden/duplicate account)
 ├── model                        # Project, WorkflowState, Task, User; Priority, TaskType, UserRole
-├── repository                   # owner/project-scoped repositories, account-capable UserRepository
+├── repository                   # accessible/project-scoped repositories, account-capable UserRepository
 └── service                      # ProjectService, TaskService, UserService, AccountService, CurrentUserProvider, ...
 
 src/main/resources
 ├── application.yaml
-├── db/migration                 # Flyway V1–V8
+├── db/migration                 # Flyway V1–V9
 ├── static                       # css, js, vendored Bootstrap
 └── templates                    # login, register, account, admin-users, projects, board, fragments, error
 src/test/java/com/example/kanban
@@ -398,11 +424,11 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | `400` on position request | Missing/negative position or index outside the current column (`0..size-1`) | Send the zero-based final index after removing the task from its current column |
 | `404` on position request | Task does not exist in this project or is outside its current column | Use the project-scoped task id; reorder only within the task's current column |
 | `400` on `priority`, `type`, or `state` | Value is not an accepted enum name / legacy field used | Use `LOW/MEDIUM/HIGH/URGENT`, `EPIC/STORY/TASK/BUG/ENHANCEMENT/SUB_TASK`, or `stateId`; workflow states are row data, not enum names |
-| Project or task endpoint returns `404` for a valid own id | Resource belongs to another user or another project | Expected owner/project isolation; do not bypass |
+| Project or task endpoint returns `404` for a valid own id | Resource belongs to another project or an inaccessible project | Expected access isolation; add the account as a project member if collaboration is intended |
 | Project delete fails with an FK violation | Tasks or workflow states were not deleted first, or deletion is outside the service transaction | Use `ProjectService.deleteProject`; never delete projects directly in SQL |
 | Tasks leak into another project | Unscoped task/state query or missing `projectId` predicate | Scope by `projectId` in the repository method and JPQL |
-| Ticket numbers collide under concurrent creates | Project row not locked for allocation | Create task uses owner-scoped `ProjectRepository.findByIdAndOwnerIdForUpdate`; unique `(project_id, ticket_number)` is the safety net |
-| Concurrent moves share a position or reorders overwrite each other | Move/reorder did not lock the project row | Use owner-scoped `findByIdAndOwnerIdForUpdate` in `moveTask` and `reorderTask`, as in `createTask` |
+| Ticket numbers collide under concurrent creates | Project row not locked for allocation | Create task uses `ProjectAccessPolicy.lockAccessibleProject`; unique `(project_id, ticket_number)` is the safety net |
+| Concurrent moves share a position or reorders overwrite each other | Move/reorder did not lock the project row | Use `ProjectAccessPolicy.lockAccessibleProject` in `moveTask` and `reorderTask`, as in `createTask` |
 | `415 Unsupported Media Type` | Missing or wrong `Content-Type` | Send `Content-Type: application/json` |
 | Response is HTML or a redirect on `/api/v1` | A page controller is mapped under `/api/v1`, or a view name is returned | Keep `@RestController` classes on `/api/v1`; no `ModelAndView` |
 | API errors are not `application/problem+json` | Exception escaped the scoped REST advice | Scope `@RestControllerAdvice` with `assignableTypes` (including `UserController`) and map every application exception |
@@ -413,7 +439,10 @@ Each layer package keeps a `package-info.java`. Production code uses constructor
 | `405` on a page form submit | Form method/action does not match the route | Page mutations are `POST` (including logout); check the `th:action` and `method` |
 | `th:field` binding error on a record form | Form record is not the `th:object` model attribute | Add the form with `@ModelAttribute` and keep `th:object="${...}"` aligned |
 | Cross-project task URL returns 404 | Expected scoping behavior | Do not "fix"; the task is invisible outside its project |
-| Cross-owner project URL returns 404 | Expected owner isolation behavior | Do not "fix"; the project is invisible outside its owner |
+| Project/board/task/member URL returns 404 | Caller is not the owner, a member, or `ADMIN` | Expected access isolation; add the account as a project member if they should collaborate |
+| Accessible project or someone else's ticket returns 403 | Caller has access but not the role/ownership required | `USER` cannot update/delete projects or modify another reporter's ticket; use an `ADMIN`/`PROJECT_MANAGER` or the ticket's reporter |
+| `400` on adding a project member | Missing `userId`, owner, unknown user, or duplicate membership | Send an existing non-owner account id that is not already a member |
+| `404` on removing a project member | No membership row for that project/user | List members first; remove by `userId` |
 | `integrationTest` cannot find Docker | Docker/Podman absent | Keep using the local profile; run integration tests in CI |
 | IntelliJ uses wrong JDK | IDE JDK not set | Set project SDK/toolchain to 25 |
 

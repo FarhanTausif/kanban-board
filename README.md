@@ -1,21 +1,23 @@
 # Kanban Board
 
-A multi-project Kanban board built as a layered Spring Boot application with Spring Security authentication
-and account management. Every project owns exactly one implicit board with its own ordered workflow columns
+A multi-project Kanban board built as a layered Spring Boot application with Spring Security authentication,
+account management, and role-based access control. Every project owns exactly one implicit board with its own ordered workflow columns
 (seven defaults: **Backlog**, **To Do**, **In Progress**, **Review**, **Verification**, **Blocked**, **Done**)
 and tasks that move between columns through an explicit state change.
 
 Tickets carry human-readable keys (`PREFIX-N`), type, priority, optional story points, and user references for
 assignee, reporter, and tester.
 
-- **JSON REST API** at `/api/v1` (projects, tasks, boards, and the read-only user directory) with RFC 9457
-  errors, session authentication, and CSRF protection.
+- **JSON REST API** at `/api/v1` (projects, tasks, boards, project members, and the read-only user directory)
+  with RFC 9457 errors, session authentication, and CSRF protection.
 - **Server-rendered UI** with Thymeleaf: login/registration, self-service account page, admin account
   management, project pages, a workflow state builder, dynamic boards, ticket metadata modals, and Bootstrap
   5.3.9 vendored with no CDN.
-- PostgreSQL schema managed by Flyway (`V1`–`V8`); Hibernate only validates it.
-- Strict owner isolation: users only see and modify their own projects, boards, tasks, and workflow states;
-  another user's ids return `404`. `ADMIN` manages accounts only, never other users' boards.
+- PostgreSQL schema managed by Flyway (`V1`–`V9`); Hibernate only validates it.
+- Role-based access and membership: `ADMIN`, `PROJECT_MANAGER`, and `USER`. A project is accessible to its
+  owner, explicit `project_members`, and global `ADMIN`. `ADMIN`/`PROJECT_MANAGER` create, update, and delete
+  projects (project managers must own or belong to the project); `USER` accounts modify only tickets they
+  reported. Inaccessible ids return `404`; accessible-but-forbidden actions return `403` (ADR-0027).
 
 ## Tech stack
 
@@ -115,9 +117,10 @@ sudo -u postgres createdb -O kanban_user kanban_db
 sudo -u postgres createdb -O kanban_user kanban_test
 ```
 
-Flyway applies `V1`–`V8` on startup: legacy projects/tasks (`V1`), users (`V2`), project ownership (`V3`),
+Flyway applies `V1`–`V9` on startup: legacy projects/tasks (`V1`), users (`V2`), project ownership (`V3`),
 ticket prefixes/counters/numbers (`V4`), per-project workflow states (`V5`–`V6`), ticket metadata/user
-references (`V7`), and account emails plus case-insensitive unique indexes on username/email (`V8`).
+references (`V7`), account emails plus case-insensitive unique indexes on username/email (`V8`), and the
+`PROJECT_MANAGER` role plus `project_members` (`V9`).
 
 ### IDE run button (the Play button)
 
@@ -181,10 +184,12 @@ Page routes (Thymeleaf, session-based):
 | `POST` | `/account/password` | authenticated | Verifies current password, saves new BCrypt hash, revokes all sessions, redirects to `/login?passwordChanged` |
 | `GET` | `/admin/users` | `ADMIN` | Lists accounts with status/role controls |
 | `POST` | `/admin/users/{id}/status` | `ADMIN` | Enable/disable an account (`enabled`) |
-| `POST` | `/admin/users/{id}/role` | `ADMIN` | Change role (`USER`/`ADMIN`) |
+| `POST` | `/admin/users/{id}/role` | `ADMIN` | Change role (`USER`/`PROJECT_MANAGER`/`ADMIN`) |
 
-Guardrails: admins cannot disable/change their own role, cannot disable/demote the last active admin, cannot
-set another user's password, and accounts are never hard-deleted. Disabling an account, changing its role, or
+Guardrails: admins cannot disable/change their own role, cannot disable/demote the last active `ADMIN`, cannot
+set another user's password, and accounts are never hard-deleted. Project members are managed on the board's
+Members modal (`POST /projects/{projectId}/members` and `POST /projects/{projectId}/members/{userId}/delete`),
+available to the owner, `ADMIN`, and accessible `PROJECT_MANAGER` accounts; regular members can view the list. Disabling an account, changing its role, or
 changing its password revokes all of its sessions. All page mutations are `POST` forms carrying a hidden
 `_csrf` token.
 
@@ -203,7 +208,9 @@ prefixes and in-use state removal return `409 Conflict`. Requests and responses 
 Mutating API calls (`POST`/`PUT`/`DELETE`) require the CSRF cookie/header pair: the `XSRF-TOKEN` cookie is
 issued on GET requests and must be echoed in the `X-XSRF-TOKEN` header. `GET` requests do not require a CSRF
 token. The `GET /api/v1/users` directory is read-only and exposes only `{ id, username }`; account management
-is page-only in `v1` (ADR-0024).
+is page-only in `v1` (ADR-0024). Members expose `ProjectMemberResponse(id, projectId, userId, username,
+createdAt)`; adding a member uses `{ "userId": "<uuid>" }` and returns `201` with `Location`, deleting uses
+`DELETE .../members/{userId}` and returns `204` (ADR-0027).
 
 | Method | Path |
 | --- | --- |
@@ -220,6 +227,9 @@ is page-only in `v1` (ADR-0024).
 | `PUT` | `/api/v1/projects/{projectId}/tasks/{taskId}/state` |
 | `PUT` | `/api/v1/projects/{projectId}/tasks/{taskId}/position` |
 | `DELETE` | `/api/v1/projects/{projectId}/tasks/{taskId}` |
+| `GET` | `/api/v1/projects/{projectId}/members` |
+| `POST` | `/api/v1/projects/{projectId}/members` |
+| `DELETE` | `/api/v1/projects/{projectId}/members/{userId}` |
 | `GET` | `/api/v1/users` |
 
 Example with session cookies and CSRF:
@@ -254,14 +264,15 @@ src/main/java/com/example/kanban
 ├── config          # SecurityConfig, CurrentUserProvider wiring, session revocation, admin bootstrap, Clock
 ├── controller      # @Controller pages/auth/account/admin, @RestController /api/v1, scoped advices
 ├── dto             # request/response records, account DTOs, and page forms
-├── exception       # application exceptions (missing/conflict/invalid/forbidden/duplicate account)
-├── model           # Project, WorkflowState, Task, User + Priority, TaskType, UserRole
-├── repository      # owner/project-scoped repositories, account-capable UserRepository
-└── service         # ProjectService, TaskService, UserService, AccountService, CurrentUserProvider, ...
+├── exception       # application exceptions (missing/conflict/invalid/forbidden/duplicate account/member)
+├── model           # Project, WorkflowState, Task, User, ProjectMember + Priority, TaskType, UserRole
+├── repository      # accessible/project-scoped repositories, account-capable UserRepository
+└── service         # ProjectService, TaskService, ProjectMemberService, UserService, AccountService,
+                    # ProjectAccessPolicy, CurrentUserProvider, ...
 
 src/main/resources
 ├── application.yaml
-├── db/migration    # Flyway V1–V8
+├── db/migration    # Flyway V1–V9
 ├── static          # css, js, vendored Bootstrap
 └── templates       # login/register/account/admin, projects, board, fragments, error views
 ```
@@ -275,10 +286,13 @@ is read only in `config.SecurityCurrentUserProvider`.
 
 - Schema changes are Flyway migrations only; never edit an applied migration, add the next one.
 - `priority` and `type` are stored as enum names, not ordinals; per-project workflow state names are row data.
-- Tasks belong to exactly one project and one workflow state; task and workflow-state access is first
-  resolved through the owner-scoped project, so cross-project or cross-owner ids report `404`.
-- Deleting a project removes its tasks, then its workflow states, then the project in one transaction; the
-  foreign keys are `ON DELETE RESTRICT`.
+- Tasks belong to exactly one project and one workflow state; task and workflow-state access is first resolved
+  through the accessible project (owner, explicit member, or `ADMIN`), so inaccessible or cross-project ids
+  report `404`. Accessible-but-forbidden actions return `403`.
+- Project membership lives in `project_members` with unique `(project_id, user_id)`; owners and `ADMIN` have
+  access without a membership row.
+- Deleting a project removes its tasks, then its workflow states, then its project members, then the project in
+  one transaction; the foreign keys are `ON DELETE RESTRICT`.
 - Task positions are per `(project, state_id)` and append to the end; priority never affects ordering.
 - Project prefixes are unique and immutable; ticket numbers are unique per project, allocated under a
   pessimistic project lock, and displayed as `PREFIX-N`.
@@ -301,7 +315,8 @@ is read only in `config.SecurityCurrentUserProvider`.
 | `400` on `stateId`, `priority`, or `type` | Use a workflow state UUID from the project and enum names like `HIGH`, `URGENT`, `TASK` |
 | `409 Conflict` on project create/update | Choose another project prefix or remove tasks from a workflow state before deleting it |
 | An admin cannot disable/demote an account | Self-changes and disabling/demoting the last active admin are blocked by design |
-| A user does not see another user's project | Expected owner isolation; cross-owner ids return `404` |
+| A user does not see another user's project | Expected access isolation; inaccessible ids return `404` — add them as a project member if intended |
+| `403` on an accessible project or another user's ticket | `USER` accounts cannot modify/delete projects or act on tickets they did not report; use an `ADMIN`/`PROJECT_MANAGER` or the ticket's reporter |
 | IDE Play / run button fails with `password authentication failed for user "kanban_user"` | The launch process lacks the env var (IDE run configs don't inherit `.bashrc`/exported vars) | Set `KANBAN_DB_USERNAME`/`KANBAN_DB_PASSWORD` in the IDE Run Configuration → Environment variables, or run from a terminal where they are exported; re-run `./scripts/dev-db.sh` if the role password differs |
 | `./gradlew test` fails with `password authentication failed` | `KANBAN_DB_PASSWORD` not exported and/or `kanban_test` missing | Export the password and create the test DB (`createdb -O kanban_user kanban_test`); Docker is only needed for `./gradlew integrationTest` |
 

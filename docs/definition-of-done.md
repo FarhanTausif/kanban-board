@@ -8,16 +8,40 @@ optional, deferred, or "will do later".
 - [ ] Application starts on Java 25 and connects to PostgreSQL.
       Verify: `./gradlew bootRun`, startup logs show Hikari + Flyway.
 - [ ] Flyway creates `users`, `projects` (with `owner_id`, `project_prefix`, `ticket_counter`),
-      `workflow_states`, and `tasks` (with state and ticket metadata/user references), applies V1–V8, and
-      `ddl-auto: validate` passes with all four entities.
-      Verify: `./gradlew test`; `flyway_schema_history` has V1–V8.
+      `workflow_states`, and `tasks` (with state and ticket metadata/user references), applies V1–V9, and
+      `ddl-auto: validate` passes with all five entities (including `project_members`).
+      Verify: `./gradlew test`; `flyway_schema_history` has V1–V9.
 - [ ] Every project has exactly one owner (`projects.owner_id`) and at least one workflow state; a user may own
       zero or many projects, and tasks inherit ownership through their project.
       Verify: persistence constraints + service tests; no `owner_id` on tasks.
+- [ ] Three roles exist (`USER`, `PROJECT_MANAGER`, `ADMIN`). Only `ADMIN` and `PROJECT_MANAGER` may create,
+      update, or delete projects; a `PROJECT_MANAGER` must own or be a member of the project to manage it.
+      Regular `USER` accounts can view/work with accessible projects but get `403` when updating/deleting them,
+      and `403` when creating projects.
+      Verify: service + API + page tests covering all three roles.
+- [ ] Project access is granted to the owner, explicit `project_members` rows, and global `ADMIN`.
+      Inaccessible project, board, task, state, and member ids return `404`; accessible-but-forbidden actions
+      return `403` on the API (`ProblemDetail` `.../forbidden`) and `error/403` on pages.
+      Verify: `ProjectAccessPolicy` service tests + full-context REST/page tests.
+- [ ] Project membership is manageable by the owner, `ADMIN`, and accessible `PROJECT_MANAGER` accounts through
+      `GET/POST/DELETE /api/v1/projects/{p}/members` and the board Members modal; the owner cannot be added as a
+      member, duplicate/unknown/owner adds are `400`, and missing removals are `404`. Member JSON exposes only
+      `id`, `projectId`, `userId`, `username`, `createdAt`.
+      Verify: `ProjectMemberServiceTest`, repository tests for `V9`, REST/page/integration tests.
+- [ ] Users can create tickets in accessible projects and update/delete/move/reorder their own tickets; a
+      `USER` cannot update, delete, move, or reorder tickets reported by others (`403`), while `ADMIN` and
+      `PROJECT_MANAGER` may modify any accessible ticket. Reporter remains resolved from `CurrentUserProvider`
+      and immutable.
+      Verify: `TaskServiceTest` + REST/page/full-context tests for reporter ownership and module roles.
+- [ ] UI role gating: project create/edit/delete controls and board **Edit workflow** render only for
+      `ADMIN`/`PROJECT_MANAGER`; non-modifiable task cards render read-only (no drag/move/reorder/edit/delete);
+      the Members modal appears on accessible boards with add/remove controls only for member managers.
+      Service-layer enforcement remains authoritative.
+      Verify: page MockMvc tests for manager/member/owner views and read-only ticket rendering.
 - [ ] Project creation resolves its owner from `CurrentUserProvider`, never from a request body.
       Verify: service tests with mocked provider; request DTOs have no owner field.
 - [ ] `GET /projects` renders the signed-in user's projects with prefix, name, description, task count, and
-      last update; `GET /api/v1/projects` returns the same owner-scoped list as JSON.
+      last update; `GET /api/v1/projects` returns the same accessible-scoped list as JSON.
       Verify: MockMvc page/API tests with two projects for one owner; another owner's projects are absent.
 - [ ] Projects can be created, read, updated, and deleted on both surfaces.
       Verify: page + API route tests; validation errors return a re-rendered form or `400 ProblemDetail`.
@@ -48,8 +72,8 @@ optional, deferred, or "will do later".
       state that still contains tasks returns `409` on the API and a field error on the page; at least one state
       always remains.
       Verify: service, API, page, and persistence tests.
-- [ ] Deleting a project removes its tasks, then its workflow states, then the project in one transaction on
-      both surfaces. The FKs remain `ON DELETE RESTRICT`.
+- [ ] Deleting a project removes its tasks, then its workflow states, then its project members, then the
+      project in one transaction on both surfaces. The FKs remain `ON DELETE RESTRICT`.
       Verify: service test for call order; persistence tests for cascade/FK behavior.
 - [ ] `DELETE /api/v1/projects/{id}` returns `204`; a follow-up `GET` returns `404`.
       Verify: MockMvc status assertions.
@@ -63,9 +87,10 @@ optional, deferred, or "will do later".
       Verify: persistence test with identical positions in both projects; cross-project state service/API tests.
 - [ ] Cross-project task access returns `404` and never mutates the other project's task.
       Verify: page + API + service tests for update/move/delete/get.
-- [ ] Another user's project, board, task, and workflow-state ids return `404` on both surfaces for reads,
-      updates, moves, reorders, and deletes; `ADMIN` does not bypass owner isolation.
-      Verify: `SecurityIntegrationTest` owner-isolation cases + service tests with mocked owners + page/API tests.
+- [ ] Another user's inaccessible project, board, task, workflow-state, and membership ids return `404` on both
+      surfaces; `ADMIN` has global project/ticket/member access while `PROJECT_MANAGER` access stays scoped to
+      owned/member projects.
+      Verify: `SecurityIntegrationTest` and `RestApiIntegrationTest` access cases + service tests + page/API tests.
 
 ## Tasks
 
@@ -127,15 +152,16 @@ optional, deferred, or "will do later".
       Verify: `UserTest`, repository tests, architecture guard, template/DTO review, `SecurityIntegrationTest`.
 - [ ] Registration (`GET/POST /register`) validates username (3–30 `[A-Za-z0-9._-]+`), email (trimmed
       lower-case, valid, ≤254, case-insensitively unique), password (≥15 chars, ≤72 UTF-8 bytes, not a common
-      password) and confirmation; duplicate username/email is rejected; new accounts are enabled `USER` users.
+      password) and confirmation; duplicate username/email is rejected; new accounts are enabled `USER` users;
+      roles are `USER`, `PROJECT_MANAGER`, and `ADMIN`.
       Verify: `AccountServiceTest`, `AuthPageControllerTest`, validation and duplicate tests.
 - [ ] Self-service `/account` supports own email update (normalized lower-case, case-insensitively unique) and
       password change (current password verified, new password validated and BCrypt-encoded, all sessions
       revoked, redirect `?passwordChanged`). Validation errors re-render with field errors and preserved
       values.
       Verify: `AccountServiceTest`, `AccountPageControllerTest`, `SecurityIntegrationTest`.
-- [ ] Admin `/admin/users` is page-only: lists accounts, enables/disables, and changes role between `USER` and
-      `ADMIN`. Admins cannot disable/change their own account or disable/demote the last active `ADMIN`; there
+- [ ] Admin `/admin/users` is page-only: lists accounts, enables/disables, and changes role between `USER`,
+      `PROJECT_MANAGER`, and `ADMIN`. Admins cannot disable/change their own account or disable/demote the last active `ADMIN`; there
       is no hard delete and no admin-set password. Status/role changes revoke all target sessions.
       Verify: `AccountServiceTest`, `AdminPageControllerTest`, `SecurityIntegrationTest` guardrail cases.
 - [ ] No REST account/admin endpoints exist in `v1`; `GET /api/v1/users` remains the read-only directory
@@ -258,7 +284,7 @@ optional, deferred, or "will do later".
       `AccountService` uses only Spring Security's `PasswordEncoder` interface; services never read
       `SecurityContextHolder`.
       Verify: `./scripts/verify-architecture.sh`.
-- [ ] Every task and workflow-state repository method and route is owner/project-scoped; no unscoped lookup
+- [ ] Every task and workflow-state repository method and route is accessible-project/project-scoped; no unscoped lookup
       exists.
       Verify: review + arch guard + service tests.
 - [ ] Persistence, web, REST, and security integration tests pass.
@@ -275,11 +301,12 @@ optional, deferred, or "will do later".
 - [ ] Services map entities to DTOs; controllers never see entities; `model` imports neither Thymeleaf nor
       Jackson.
       Verify: arch guard + review.
-- [ ] The schema has `users` (V2, V8 email/unique indexes), project ownership (V3), project prefix/counter and
+- [ ] The schema has `users` (V2, V8 email/unique indexes, V9 `PROJECT_MANAGER` role), project ownership (V3),
+      `project_members` (V9), project prefix/counter and
       ticket numbers (V4), per-project `workflow_states` plus task `state_id` (V5–V6), and ticket
       metadata/user references (V7). Every project has one owner and at least one workflow state; tasks have no
       owner column.
-      Verify: `flyway_schema_history` has V1–V8; review `build.gradle` and the migrations.
+      Verify: `flyway_schema_history` has V1–V9; review `build.gradle` and the migrations.
 - [ ] Spring Security 7 wiring lives in `config` (`SecurityConfig`, `SecurityCurrentUserProvider`,
       `SecuritySessionRevocation`, `ApiAuthenticationEntryPoint`, `ApiAccessDeniedHandler`,
       `SecurityProblemResponse`, `CsrfCookieFilter`, `AdminBootstrapProperties`, `InitialAdminBootstrap`);
@@ -291,9 +318,10 @@ optional, deferred, or "will do later".
 - [ ] `./gradlew check` is green.
 - [ ] `./scripts/verify-architecture.sh` is green.
 - [ ] Each accepted decision has an ADR; no undocumented deviation from `PLAN.md` (ADR-0024–0026 cover
-      Spring Security/accounts, initial-admin bootstrap, and owner isolation; ADR-0016 marked superseded).
+      Spring Security/accounts, initial-admin bootstrap, owner isolation, and RBAC/membership (ADR-0027);
+      ADR-0016 marked superseded).
 - [ ] `docs/architecture/README.md` matches the actual package map and both route sets.
-- [ ] `docs/architecture/ERD.md` matches the V1–V8 schema and the `model` package.
+- [ ] `docs/architecture/ERD.md` matches the V1–V9 schema and the `model` package.
 - [ ] `docs/api/openapi.yaml` matches the implemented `/api/v1` routes and post-issue-#6 schemas (Phase 5).
 - [ ] `docs/development.md` reproduces a working environment from scratch, including security/session env vars,
       the page walkthrough, and curl examples with session + CSRF flow.
@@ -316,7 +344,7 @@ optional, deferred, or "will do later".
 | Session form login accepts username or email case-insensitively; BCrypt-only password storage; no OAuth2/LDAP/MFA/password reset | ADR-0024 |
 | Account management is page-only in `v1`; no REST account/admin endpoints; no hard delete; admins never set passwords | ADR-0024 |
 | Initial admin is provisioned from `KANBAN_ADMIN_*` only when no `ADMIN` exists; invalid/missing values fail startup; legacy local-user projects adopt into it | ADR-0025 |
-| Projects belong to exactly one user; tasks inherit ownership; cross-owner ids return 404; `ADMIN` does not bypass isolation | ADR-0015, ADR-0026 |
+| Projects belong to exactly one user; project access is owner + `project_members` + global `ADMIN`; `ADMIN`/`PROJECT_MANAGER` manage projects; `USER` modifies only own tickets; inaccessible ids 404, forbidden actions 403 | ADR-0015, ADR-0026, ADR-0027 |
 | Workflow states are per-project rows; at least one state; in-use removal returns 409 | ADR-0019 |
 | Ticket prefixes are immutable and unique; numbers are project-local and allocated under a project lock | ADR-0020 |
 | Only `UserSummaryResponse(id, username)` crosses `/api/v1`; `AccountResponse` is page-model only; `password_hash` never leaves persistence/auth code | ADR-0021, ADR-0024 |
