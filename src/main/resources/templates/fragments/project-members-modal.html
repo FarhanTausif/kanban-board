@@ -44,9 +44,18 @@
                 <h3 class="kb-label">Current members</h3>
                 <p class="kb-empty-text" th:if="${#lists.isEmpty(members)}">No extra members yet.</p>
                 <ul class="list-unstyled vstack gap-2 mb-0" th:unless="${#lists.isEmpty(members)}">
-                    <li class="d-flex align-items-center justify-content-between kb-card kb-card-body py-2 px-3"
-                        th:each="member : ${members}">
-                        <span th:text="${member.username()}">alice</span>
+                    <li class="d-flex align-items-center justify-content-between gap-3 kb-card kb-card-body py-2 px-3"
+                        th:each="member : ${members}"
+                        th:with="referenceCount=${memberTicketReferences.get(member.userId())}">
+                        <div class="kb-member-summary">
+                            <span th:text="${member.username()}">alice</span>
+                            <p class="kb-member-warning" th:if="${referenceCount != null and referenceCount > 0}">
+                                Referenced by <span th:text="${referenceCount}">2</span>
+                                <span th:text="${referenceCount == 1 ? 'ticket' : 'tickets'}">tickets</span>
+                                as reporter, assignee, or tester. Removing this member keeps those ticket
+                                references; unassign or reassign them separately.
+                            </p>
+                        </div>
                         <form th:if="${canManageMembers}" method="post"
                               th:action="@{/projects/{p}/members/{u}/delete(p=${projectId}, u=${member.userId()})}">
                             <button type="submit" class="kb-btn kb-btn-sm kb-btn-danger">Remove</button>

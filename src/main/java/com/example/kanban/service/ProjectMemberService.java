@@ -7,14 +7,17 @@ import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectMemberNotFoundException;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.ProjectMember;
+import com.example.kanban.model.Task;
 import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
+import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -34,15 +37,18 @@ public class ProjectMemberService {
     private final ProjectRepository projectRepository;
     private final ProjectMemberRepository projectMemberRepository;
     private final UserRepository userRepository;
+    private final TaskRepository taskRepository;
     private final ProjectAccessPolicy accessPolicy;
 
     public ProjectMemberService(ProjectRepository projectRepository,
                                 ProjectMemberRepository projectMemberRepository,
                                 UserRepository userRepository,
+                                TaskRepository taskRepository,
                                 CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.projectMemberRepository = projectMemberRepository;
         this.userRepository = userRepository;
+        this.taskRepository = taskRepository;
         this.accessPolicy = new ProjectAccessPolicy(projectRepository, projectMemberRepository,
                 currentUserProvider);
     }
@@ -93,6 +99,39 @@ public class ProjectMemberService {
                 .filter(user -> user.getRole() == UserRole.ADMIN || accessibleIds.contains(user.getId()))
                 .map(user -> new UserSummaryResponse(user.getId(), user.getUsername()))
                 .toList();
+    }
+
+    /**
+     * Number of distinct project tickets that reference each explicit member as reporter, assignee, or tester.
+     * Removing a member leaves those ticket references intact, so the board surfaces these counts as a
+     * warning in the Members modal. A ticket referencing the same account in more than one role counts once.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, Long> countMemberTicketReferences(UUID projectId) {
+        accessPolicy.requireAccessibleProject(projectId);
+        Set<UUID> memberIds = projectMemberRepository.findByProjectIdOrderByCreatedAtAscIdAsc(projectId).stream()
+                .map(ProjectMember::getUserId)
+                .collect(Collectors.toSet());
+        if (memberIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Long> counts = new HashMap<>();
+        for (Task task : taskRepository.findAllForProject(projectId)) {
+            Set<UUID> referencedMemberIds = new HashSet<>();
+            if (memberIds.contains(task.getReporterId())) {
+                referencedMemberIds.add(task.getReporterId());
+            }
+            if (task.getAssigneeId() != null && memberIds.contains(task.getAssigneeId())) {
+                referencedMemberIds.add(task.getAssigneeId());
+            }
+            if (task.getTesterId() != null && memberIds.contains(task.getTesterId())) {
+                referencedMemberIds.add(task.getTesterId());
+            }
+            for (UUID memberId : referencedMemberIds) {
+                counts.merge(memberId, 1L, Long::sum);
+            }
+        }
+        return counts;
     }
 
     /**

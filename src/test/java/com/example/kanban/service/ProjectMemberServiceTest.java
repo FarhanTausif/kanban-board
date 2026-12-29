@@ -7,12 +7,15 @@ import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.InvalidRequestException;
 import com.example.kanban.exception.ProjectMemberNotFoundException;
 import com.example.kanban.exception.ProjectNotFoundException;
+import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
 import com.example.kanban.model.ProjectMember;
+import com.example.kanban.model.Task;
 import com.example.kanban.model.User;
 import com.example.kanban.model.UserRole;
 import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
+import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.UserRepository;
 import com.example.kanban.support.TestEntities;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +27,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -47,6 +51,7 @@ class ProjectMemberServiceTest {
     private static final UUID PROJECT_ID = UUID.fromString("55555555-5555-5555-5555-555555555555");
     private static final UUID MEMBERSHIP_ID = UUID.fromString("66666666-6666-6666-6666-666666666666");
     private static final UUID ADMIN_ID = UUID.fromString("77777777-7777-7777-7777-777777777777");
+    private static final UUID STATE_ID = UUID.fromString("88888888-8888-8888-8888-888888888888");
 
     @Mock
     private ProjectRepository projectRepository;
@@ -58,6 +63,9 @@ class ProjectMemberServiceTest {
     private UserRepository userRepository;
 
     @Mock
+    private TaskRepository taskRepository;
+
+    @Mock
     private CurrentUserProvider currentUserProvider;
 
     private ProjectMemberService service;
@@ -65,7 +73,7 @@ class ProjectMemberServiceTest {
     @BeforeEach
     void setUp() {
         service = new ProjectMemberService(projectRepository, projectMemberRepository, userRepository,
-                currentUserProvider);
+                taskRepository, currentUserProvider);
         lenient().when(currentUserProvider.currentUserId()).thenReturn(OWNER_ID);
         lenient().when(currentUserProvider.currentUserRole()).thenReturn(UserRole.PROJECT_MANAGER);
     }
@@ -227,6 +235,36 @@ class ProjectMemberServiceTest {
         when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.canAssignOutsideProjectMembers(PROJECT_ID))
                 .isInstanceOf(ProjectNotFoundException.class);
+    }
+
+    @Test
+    void countMemberTicketReferencesCoversReporterAssigneeTesterAndCountsEachTicketOnce() {
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID))
+                .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
+        when(projectMemberRepository.findByProjectIdOrderByCreatedAtAscIdAsc(PROJECT_ID))
+                .thenReturn(List.of(member(MEMBER_ID), member(ADDABLE_ID)));
+        when(taskRepository.findAllForProject(PROJECT_ID)).thenReturn(List.of(
+                task(1, MEMBER_ID, MEMBER_ID, ADDABLE_ID),
+                task(2, OWNER_ID, MEMBER_ID, null),
+                task(3, ADDABLE_ID, null, null)));
+
+        Map<UUID, Long> counts = service.countMemberTicketReferences(PROJECT_ID);
+
+        assertThat(counts)
+                .containsEntry(MEMBER_ID, 2L)
+                .containsEntry(ADDABLE_ID, 2L)
+                .doesNotContainKey(OWNER_ID);
+    }
+
+    @Test
+    void countMemberTicketReferencesSkipsTaskReadsWhenThereAreNoMembers() {
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID))
+                .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
+        when(projectMemberRepository.findByProjectIdOrderByCreatedAtAscIdAsc(PROJECT_ID))
+                .thenReturn(List.of());
+
+        assertThat(service.countMemberTicketReferences(PROJECT_ID)).isEmpty();
+        verifyNoInteractions(taskRepository);
     }
 
     @Test
@@ -401,6 +439,20 @@ class ProjectMemberServiceTest {
 
     private static ProjectMember member(UUID userId) {
         return TestEntities.withId(new ProjectMember(PROJECT_ID, userId), MEMBERSHIP_ID);
+    }
+
+    private static Task task(long ticketNumber, UUID reporterId, UUID assigneeId, UUID testerId) {
+        return Task.builder()
+                .projectId(PROJECT_ID)
+                .ticketNumber(ticketNumber)
+                .title("Ticket " + ticketNumber)
+                .stateId(STATE_ID)
+                .priority(Priority.MEDIUM)
+                .position((int) ticketNumber)
+                .reporterId(reporterId)
+                .assigneeId(assigneeId)
+                .testerId(testerId)
+                .build();
     }
 
     private static User user(UUID id, String username, boolean enabled) {

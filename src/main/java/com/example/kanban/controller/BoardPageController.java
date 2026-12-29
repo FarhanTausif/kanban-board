@@ -203,6 +203,8 @@ public class BoardPageController {
         boolean canManageMembers = projectMemberService.canManageMembers(projectId);
         model.addAttribute("canManageMembers", canManageMembers);
         model.addAttribute("members", projectMemberService.listMembers(projectId));
+        model.addAttribute("memberTicketReferences",
+                projectMemberService.countMemberTicketReferences(projectId));
         model.addAttribute("addableMembers", canManageMembers
                 ? projectMemberService.listAddableUsers(projectId)
                 : List.of());

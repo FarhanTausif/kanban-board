@@ -43,6 +43,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
@@ -115,6 +116,8 @@ class BoardPageControllerTest {
         lenient().when(projectMemberService.canManageMembers(PROJECT_ID)).thenReturn(true);
         lenient().when(projectMemberService.listMembers(PROJECT_ID)).thenReturn(List.of(
                 new ProjectMemberResponse(OTHER_USER_ID, PROJECT_ID, OTHER_USER_ID, "bob", UPDATED_AT)));
+        lenient().when(projectMemberService.countMemberTicketReferences(PROJECT_ID))
+                .thenReturn(Map.of());
         lenient().when(projectMemberService.listAddableUsers(PROJECT_ID)).thenReturn(List.of(
                 new UserSummaryResponse(ASSIGNEE_ID, "alice")));
         lenient().when(projectMemberService.listAssignableUsers(PROJECT_ID)).thenReturn(List.of(
@@ -750,7 +753,24 @@ class BoardPageControllerTest {
                 .andExpect(content().string(containsString(
                         "action=\"/projects/" + PROJECT_ID + "/members/" + OTHER_USER_ID + "/delete\"")))
                 .andExpect(content().string(containsString(
-                        "action=\"/projects/" + PROJECT_ID + "/members\"")));
+                        "action=\"/projects/" + PROJECT_ID + "/members\"")))
+                .andExpect(content().string(not(containsString("Removing this member keeps those ticket"))));
+    }
+
+    @Test
+    void membersModalWarnsWhenMemberIsReferencedByTicketsButStillAllowsRemoval() throws Exception {
+        when(taskService.getBoard(PROJECT_ID)).thenReturn(boardWith());
+        when(projectMemberService.countMemberTicketReferences(PROJECT_ID))
+                .thenReturn(Map.of(OTHER_USER_ID, 2L));
+
+        mockMvc.perform(get("/projects/{projectId}/board", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(model().attribute("memberTicketReferences", Map.of(OTHER_USER_ID, 2L)))
+                .andExpect(content().string(containsString("Referenced by")))
+                .andExpect(content().string(containsString("Removing this member keeps those ticket")))
+                .andExpect(content().string(containsString(
+                        "action=\"/projects/" + PROJECT_ID + "/members/" + OTHER_USER_ID + "/delete\"")))
+                .andExpect(content().string(containsString(">Remove</button>")));
     }
 
     @Test
