@@ -115,7 +115,9 @@ public class TaskService {
 
     @Transactional
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
-        Project project = findProject(projectId);
+        // Lock the accessible project row so assignment auto-membership inserts serialize per project:
+        // concurrent updates adding the same outsider cannot both pass the check (M1).
+        Project project = findProjectForUpdate(projectId);
         Task task = findTask(projectId, taskId);
         accessPolicy.requireCanModifyTicket(task);
         String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);

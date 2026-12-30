@@ -156,7 +156,10 @@ public class ProjectMemberService {
 
     @Transactional
     public ProjectMemberResponse addMember(UUID projectId, AddProjectMemberRequest request) {
-        Project project = accessPolicy.requireAccessibleProject(projectId);
+        // Lock the accessible project row so concurrent member adds serialize per project: the first
+        // transaction inserts, the second waits on the lock, then sees the membership exists and gets a
+        // clean 400 instead of a DataIntegrityViolationException server error (M1).
+        Project project = accessPolicy.lockAccessibleProject(projectId);
         accessPolicy.requireCanManageMembers(project);
         UUID userId = request == null ? null : request.userId();
         if (userId == null) {

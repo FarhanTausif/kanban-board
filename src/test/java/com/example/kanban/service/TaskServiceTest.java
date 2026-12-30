@@ -511,7 +511,8 @@ class TaskServiceTest {
     void updateTaskChangesOnlyEditableFieldsAndKeepsTheState() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
 
@@ -544,7 +545,8 @@ class TaskServiceTest {
         task.setAssigneeId(OWNER_ID);
         task.setTesterId(OWNER_ID);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
         when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
@@ -573,7 +575,7 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(currentUserProvider.currentUserRole()).thenReturn(UserRole.ADMIN);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
         when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
@@ -605,7 +607,7 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         task.setAssigneeId(ASSIGNEE_ID);
         when(currentUserProvider.currentUserRole()).thenReturn(UserRole.ADMIN);
-        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findByIdForUpdate(PROJECT_ID)).thenReturn(Optional.of(project()));
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
@@ -624,7 +626,8 @@ class TaskServiceTest {
     void regularMemberCannotAssignAnOutsiderWhenUpdatingTheirOwnTicket() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
         when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.of(
                 user(ASSIGNEE_ID, "outsider", UserRole.USER, true)));
         when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, ASSIGNEE_ID)).thenReturn(false);
@@ -650,7 +653,8 @@ class TaskServiceTest {
         task.setAssigneeId(OWNER_ID);
         task.setTesterId(OWNER_ID);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));
 
@@ -669,7 +673,8 @@ class TaskServiceTest {
     void updateTaskRejectsATooLongTitleWithoutMutating() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("a".repeat(Task.MAX_TITLE_LENGTH + 1), null, null)))
@@ -686,7 +691,8 @@ class TaskServiceTest {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         task.setDescription("Existing");
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
                 new TaskRequest("Renamed", "a".repeat(Task.MAX_DESCRIPTION_LENGTH + 1), Priority.LOW)))
@@ -702,7 +708,8 @@ class TaskServiceTest {
     void updateTaskRejectsMissingUsersAndNegativeStoryPointsWithoutMutating() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
         when(userRepository.findById(ASSIGNEE_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
@@ -1022,7 +1029,10 @@ class TaskServiceTest {
     @Test
     void regularUserCannotModifyDeleteMoveOrReorderAnotherUsersTicket() {
         Task task = taskReportedBy(OWNER_ID, TASK_ID, 1, BACKLOG_STATE_ID, 0, CREATED_AT);
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
 
         assertThatThrownBy(() -> taskService.updateTask(PROJECT_ID, TASK_ID,
@@ -1057,7 +1067,8 @@ class TaskServiceTest {
     @Test
     void projectManagerAndAdminCanModifyAnotherUsersTicketInAnAccessibleProject() {
         Task task = taskReportedBy(OWNER_ID, TASK_ID, 1, REVIEW_STATE_ID, 0, CREATED_AT);
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, REPORTER_ID)).thenReturn(Optional.of(project()));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, REPORTER_ID))
+                .thenReturn(Optional.of(project()));
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
         when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
                 .thenReturn(Optional.of(review()));

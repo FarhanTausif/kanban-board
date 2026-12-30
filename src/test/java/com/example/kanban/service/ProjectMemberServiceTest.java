@@ -283,7 +283,8 @@ class ProjectMemberServiceTest {
     @Test
     void addMemberPersistsTheGrantAndReturnsTheDirectoryUsername() {
         Project project = project(OWNER_ID, "KAN", "Board");
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID)).thenReturn(Optional.of(project));
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID))
+                .thenReturn(Optional.of(project));
         when(userRepository.findById(MEMBER_ID)).thenReturn(Optional.of(
                 new User("bob", "bob@example.test", "hash", UserRole.USER, true)));
         when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, MEMBER_ID)).thenReturn(false);
@@ -304,8 +305,27 @@ class ProjectMemberServiceTest {
     }
 
     @Test
+    void addMemberLocksTheProjectRowSoConcurrentAddsSerializeM1() {
+        Project project = project(OWNER_ID, "KAN", "Board");
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID))
+                .thenReturn(Optional.of(project));
+        when(userRepository.findById(MEMBER_ID)).thenReturn(Optional.of(
+                new User("bob", "bob@example.test", "hash", UserRole.USER, true)));
+        when(projectMemberRepository.existsByProjectIdAndUserId(PROJECT_ID, MEMBER_ID)).thenReturn(false);
+        when(projectMemberRepository.save(any(ProjectMember.class))).thenAnswer(invocation ->
+                TestEntities.withId(invocation.getArgument(0), MEMBERSHIP_ID));
+
+        service.addMember(PROJECT_ID, new AddProjectMemberRequest(MEMBER_ID));
+
+        // M1: the project row is locked (PESSIMISTIC_WRITE) before the membership check/insert, so
+        // concurrent add requests serialize per project instead of both passing and one hitting the
+        // unique constraint with a server error.
+        verify(projectRepository).findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID);
+    }
+
+    @Test
     void addMemberRejectsMissingBodyAndUserId() {
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID))
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID))
                 .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
 
         assertThatThrownBy(() -> service.addMember(PROJECT_ID, null))
@@ -321,7 +341,7 @@ class ProjectMemberServiceTest {
 
     @Test
     void addMemberRejectsTheOwner() {
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID))
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID))
                 .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
 
         assertThatThrownBy(() -> service.addMember(PROJECT_ID, new AddProjectMemberRequest(OWNER_ID)))
@@ -333,7 +353,7 @@ class ProjectMemberServiceTest {
 
     @Test
     void addMemberRejectsUnknownUsersAndDuplicates() {
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID))
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID))
                 .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
         when(userRepository.findById(MEMBER_ID)).thenReturn(Optional.empty());
 
@@ -353,7 +373,7 @@ class ProjectMemberServiceTest {
 
     @Test
     void addMemberRejectsDisabledAccounts() {
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID))
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID))
                 .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
         when(userRepository.findById(DISABLED_ID)).thenReturn(Optional.of(
                 new User("dave", "dave@example.test", "hash", UserRole.USER, false)));
@@ -370,14 +390,15 @@ class ProjectMemberServiceTest {
     void addMemberForbidsRegularMembersAndHidesInaccessibleProjects() {
         when(currentUserProvider.currentUserId()).thenReturn(MEMBER_ID);
         when(currentUserProvider.currentUserRole()).thenReturn(UserRole.USER);
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, MEMBER_ID))
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, MEMBER_ID))
                 .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
 
         assertThatThrownBy(() -> service.addMember(PROJECT_ID, new AddProjectMemberRequest(ADDABLE_ID)))
                 .isInstanceOf(ForbiddenOperationException.class);
         verify(projectMemberRepository, never()).save(any());
 
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, MEMBER_ID)).thenReturn(Optional.empty());
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, MEMBER_ID))
+                .thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.addMember(PROJECT_ID, new AddProjectMemberRequest(ADDABLE_ID)))
                 .isInstanceOf(ProjectNotFoundException.class);
     }
@@ -385,7 +406,7 @@ class ProjectMemberServiceTest {
     @Test
     void ownerWithRegularRoleCanManageMembers() {
         when(currentUserProvider.currentUserRole()).thenReturn(UserRole.USER);
-        when(projectRepository.findAccessibleByUser(PROJECT_ID, OWNER_ID))
+        when(projectRepository.findAccessibleByUserForUpdate(PROJECT_ID, OWNER_ID))
                 .thenReturn(Optional.of(project(OWNER_ID, "KAN", "Board")));
         when(userRepository.findById(MEMBER_ID)).thenReturn(Optional.of(
                 new User("bob", "bob@example.test", "hash", UserRole.USER, true)));
