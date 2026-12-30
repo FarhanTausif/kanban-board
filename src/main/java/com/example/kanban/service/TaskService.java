@@ -30,6 +30,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -121,7 +122,14 @@ public class TaskService {
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
                 Task.MAX_DESCRIPTION_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
-        reconcileAssignment(project, request.assigneeId(), request.testerId());
+        // Only validate and (for managers/admins) auto-add membership for targets that actually changed.
+        // An unchanged assignee or tester - including one that was removed or disabled - must not be
+        // re-added as a member, nor block the edit (H1/H2).
+        UUID newAssignee = Objects.equals(request.assigneeId(), task.getAssigneeId())
+                ? null : request.assigneeId();
+        UUID newTester = Objects.equals(request.testerId(), task.getTesterId())
+                ? null : request.testerId();
+        reconcileAssignment(project, newAssignee, newTester);
         task.setTitle(title);
         task.setDescription(description);
         if (request.priority() != null) {

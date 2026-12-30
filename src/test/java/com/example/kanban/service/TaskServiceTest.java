@@ -599,6 +599,28 @@ class TaskServiceTest {
     }
 
     @Test
+    void updateTaskDoesNotReAddARemovedMemberAsAssignee() {
+        // An admin edits a ticket whose assignee was removed from the project, leaving the assignee
+        // unchanged. The removed person must not regain project access through the ticket edit (H1).
+        Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
+        task.setAssigneeId(ASSIGNEE_ID);
+        when(currentUserProvider.currentUserRole()).thenReturn(UserRole.ADMIN);
+        when(projectRepository.findById(PROJECT_ID)).thenReturn(Optional.of(project()));
+        when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));
+        when(workflowStateRepository.findByProjectIdAndId(PROJECT_ID, REVIEW_STATE_ID))
+                .thenReturn(Optional.of(review()));
+
+        TaskResponse response = taskService.updateTask(PROJECT_ID, TASK_ID,
+                new TaskRequest("Renamed", null, Priority.HIGH, TaskType.TASK, null, ASSIGNEE_ID, null));
+
+        assertThat(response.assigneeId()).isEqualTo(ASSIGNEE_ID);
+        assertThat(task.getAssigneeId()).isEqualTo(ASSIGNEE_ID);
+        // The unchanged (removed) assignee is not validated and not re-added as a member.
+        verify(userRepository, never()).findById(any());
+        verify(projectMemberRepository, never()).save(any());
+    }
+
+    @Test
     void regularMemberCannotAssignAnOutsiderWhenUpdatingTheirOwnTicket() {
         Task task = task(TASK_ID, 1, REVIEW_STATE_ID, 2, CREATED_AT);
         when(taskRepository.findByProjectIdAndId(PROJECT_ID, TASK_ID)).thenReturn(Optional.of(task));

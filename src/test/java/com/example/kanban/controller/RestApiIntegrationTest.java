@@ -808,13 +808,14 @@ class RestApiIntegrationTest {
                 .andExpect(jsonPath("$.assigneeId").value(SECOND_MANAGER_ID.toString()))
                 .andExpect(jsonPath("$.testerId").value(outsiderId.toString()));
 
+        // H1: re-assigning a removed outsider on a ticket edit must NOT resurrect their membership.
         mockMvc.perform(get("/api/v1/projects/{projectId}/members", projectId).with(owner()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(2)))
-                .andExpect(jsonPath("$[?(@.userId == '" + outsiderId + "')]", hasSize(1)));
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[?(@.userId == '" + SECOND_MANAGER_ID + "')]", hasSize(1)));
         mockMvc.perform(get("/api/v1/projects/{projectId}/board", projectId)
                         .with(account(outsiderId, "outsider", "outsider@example.test", UserRole.USER)))
-                .andExpect(status().isOk());
+                .andExpect(status().isNotFound());
     }
 
     @Test
