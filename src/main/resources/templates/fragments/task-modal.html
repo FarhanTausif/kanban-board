@@ -173,6 +173,12 @@
                                 <option value="">Unassigned</option>
                                 <option th:each="user : ${assignableUsers}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
+                                <!-- Keep the current assignee selectable even when removed/disabled
+                                     or outside the project, so editing the ticket does not silently
+                                     clear the reference (H2). Resolved via userNames (full directory). -->
+                                <option th:if="${editTaskForm.assigneeId() != null}"
+                                        th:value="${editTaskForm.assigneeId()}"
+                                        th:text="${userNames.get(editTaskForm.assigneeId())}">Unassigned</option>
                             </select>
                             <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}"
                                  th:errors="*{assigneeId}">Choose an existing user.</div>
@@ -184,6 +190,12 @@
                                 <option value="">Unassigned</option>
                                 <option th:each="user : ${assignableUsers}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
+                                <!-- Keep the current tester selectable even when removed/disabled
+                                     or outside the project, so editing the ticket does not silently
+                                     clear the reference (H2). Resolved via userNames (full directory). -->
+                                <option th:if="${editTaskForm.testerId() != null}"
+                                        th:value="${editTaskForm.testerId()}"
+                                        th:text="${userNames.get(editTaskForm.testerId())}">Unassigned</option>
                             </select>
                             <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}"
                                  th:errors="*{testerId}">Choose an existing user.</div>

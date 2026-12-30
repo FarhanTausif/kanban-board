@@ -5,7 +5,9 @@
 <article th:fragment="card(task, userNames, taskIndex, taskCount, taskModifiable)"
          class="kb-card kb-task-card board-card"
          th:with="assigneeName=${task.assigneeId() != null and userNames.containsKey(task.assigneeId())
-                 ? userNames.get(task.assigneeId()) : null}"
+                 ? userNames.get(task.assigneeId()) : null},
+                 testerName=${task.testerId() != null and userNames.containsKey(task.testerId())
+                 ? userNames.get(task.testerId()) : null}"
          th:attr="data-task-id=${task.id()},
                   data-task-state-id=${task.stateId()},
                   data-task-ticket-key=${task.ticketKey()},
@@ -49,7 +51,9 @@
                              data-task-type=${task.type()},
                              data-task-story-points=${task.storyPoints()},
                              data-task-assignee-id=${task.assigneeId()},
-                             data-task-tester-id=${task.testerId()}">Edit</button>
+                             data-task-assignee-name=${assigneeName},
+                             data-task-tester-id=${task.testerId()},
+                             data-task-tester-name=${testerName}">Edit</button>
             <form method="post" th:action="@{/projects/{p}/tasks/{t}/delete(p=${task.projectId()}, t=${task.id()})}"
                   th:with="confirmMessage=|Delete task '${task.title()}'?|"
                   th:attr="data-confirm=${confirmMessage}">
