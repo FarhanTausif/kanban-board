@@ -809,6 +809,20 @@ class BoardPageControllerTest {
     }
 
     @Test
+    void removingYourselfAsManagerRedirectsToProjectsListInsteadOfBoard() throws Exception {
+        // L4: a non-owner project manager removes their own membership and loses project access,
+        // so the controller falls back to /projects instead of the now-inaccessible board.
+        org.mockito.Mockito.doThrow(new ProjectNotFoundException(PROJECT_ID))
+                .when(projectMemberService).canManageMembers(PROJECT_ID);
+
+        mockMvc.perform(post("/projects/{projectId}/members/{userId}/delete", PROJECT_ID, CURRENT_USER_ID))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrl("/projects"));
+
+        verify(projectMemberService).removeMember(PROJECT_ID, CURRENT_USER_ID);
+    }
+
+    @Test
     void forbiddenMemberActionRendersForbiddenPage() throws Exception {
         org.mockito.Mockito.doThrow(new ForbiddenOperationException(
                         "Only the project owner, administrators, and project managers can manage members."))

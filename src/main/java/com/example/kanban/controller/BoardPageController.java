@@ -14,6 +14,7 @@ import com.example.kanban.dto.TaskForm;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.UserSummaryResponse;
 import com.example.kanban.exception.InvalidRequestException;
+import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.TaskType;
 import com.example.kanban.service.ProjectMemberService;
@@ -167,6 +168,13 @@ public class BoardPageController {
     @PostMapping("/projects/{projectId}/members/{userId}/delete")
     public String removeMember(@PathVariable UUID projectId, @PathVariable UUID userId) {
         projectMemberService.removeMember(projectId, userId);
+        // L4: if the caller removed their own membership (a non-owner project manager), they no longer
+        // have project access and the board would 404. Fall back to the projects list instead.
+        try {
+            projectMemberService.canManageMembers(projectId);
+        } catch (ProjectNotFoundException exception) {
+            return "redirect:/projects";
+        }
         return redirectToBoard(projectId);
     }
 
