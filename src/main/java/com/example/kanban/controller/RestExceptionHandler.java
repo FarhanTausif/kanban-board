@@ -1,6 +1,8 @@
 package com.example.kanban.controller;
 
+import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.InvalidRequestException;
+import com.example.kanban.exception.ProjectMemberNotFoundException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.TaskNotFoundException;
@@ -43,9 +45,14 @@ public class RestExceptionHandler {
     private static final String ERROR_TYPE_BASE = "https://kanban.example/errors/";
 
     @ExceptionHandler({ProjectNotFoundException.class, TaskNotFoundException.class,
-            WorkflowStateNotFoundException.class})
+            WorkflowStateNotFoundException.class, ProjectMemberNotFoundException.class})
     public ProblemDetail handleNotFound(RuntimeException exception, HttpServletRequest request) {
         return problem(HttpStatus.NOT_FOUND, "not-found", exception.getMessage(), request);
+    }
+
+    @ExceptionHandler(ForbiddenOperationException.class)
+    public ProblemDetail handleForbidden(ForbiddenOperationException exception, HttpServletRequest request) {
+        return problem(HttpStatus.FORBIDDEN, "forbidden", exception.getMessage(), request);
     }
 
     @ExceptionHandler({ProjectPrefixAlreadyUsedException.class, WorkflowStateInUseException.class})

@@ -15,8 +15,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Project access is always owner-scoped for reads and writes so another user's project is indistinguishable
- * from a missing one (ADR-0026). Prefix uniqueness remains global across all projects.
+ * Project access is scoped to the owner, explicit project members, and administrators. Prefix uniqueness
+ * remains global across all projects (ADR-0026, ADR-0027).
  */
 public interface ProjectRepository extends JpaRepository<Project, UUID> {
 
@@ -27,9 +27,47 @@ public interface ProjectRepository extends JpaRepository<Project, UUID> {
            """)
     List<Project> findOrderedByOwner(@Param("ownerId") UUID ownerId);
 
+    @Query("""
+           SELECT p FROM Project p
+           WHERE p.ownerId = :userId
+              OR EXISTS (SELECT m.id FROM ProjectMember m
+                         WHERE m.projectId = p.id AND m.userId = :userId)
+           ORDER BY LOWER(p.name), p.name
+           """)
+    List<Project> findAccessibleOrderedByUser(@Param("userId") UUID userId);
+
+    @Query("SELECT p FROM Project p ORDER BY LOWER(p.name), p.name")
+    List<Project> findAllOrderedByName();
+
     Optional<Project> findByOwnerIdAndId(UUID ownerId, UUID id);
 
+    boolean existsByOwnerIdAndId(UUID ownerId, UUID id);
+
+    @Query("""
+           SELECT p FROM Project p
+           WHERE p.id = :projectId
+             AND (p.ownerId = :userId
+                  OR EXISTS (SELECT m.id FROM ProjectMember m
+                             WHERE m.projectId = p.id AND m.userId = :userId))
+           """)
+    Optional<Project> findAccessibleByUser(@Param("projectId") UUID projectId, @Param("userId") UUID userId);
+
     boolean existsByProjectPrefix(String projectPrefix);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Project p WHERE p.id = :projectId")
+    Optional<Project> findByIdForUpdate(@Param("projectId") UUID projectId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+           SELECT p FROM Project p
+           WHERE p.id = :projectId
+             AND (p.ownerId = :userId
+                  OR EXISTS (SELECT m.id FROM ProjectMember m
+                             WHERE m.projectId = p.id AND m.userId = :userId))
+           """)
+    Optional<Project> findAccessibleByUserForUpdate(@Param("projectId") UUID projectId,
+                                                    @Param("userId") UUID userId);
 
     /**
      * Locks the owner's project row so ticket allocation and per-column position changes are serialized per

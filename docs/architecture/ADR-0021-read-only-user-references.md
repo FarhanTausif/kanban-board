@@ -1,6 +1,6 @@
 # ADR-0021: Read-only user references for assignee, reporter, and tester
 
-- **Status:** accepted
+- **Status:** accepted (amended by [ADR-0024](ADR-0024-spring-security-authentication.md) for accounts and [ADR-0027](ADR-0027-role-based-access-control.md) for RBAC)
 - **Date:** 2026-12-15
 - **Deciders:** project author
 
@@ -25,7 +25,8 @@ there is no authenticated principal to authorize those writes.
 We will treat the three ticket roles as task relationships to a read-only `User`, not as user classifications:
 
 - `model.User` maps the existing `users` table with its columns unchanged: `id`, `username`, `password_hash`,
-  `role`, `enabled`, `created_at`, `updated_at`. `UserRole` stays `USER`/`ADMIN`; it is an account role.
+  `role`, `enabled`, `created_at`, `updated_at`. `UserRole` is an account role (originally `USER`/`ADMIN`, extended
+  to `USER`/`PROJECT_MANAGER`/`ADMIN` by ADR-0027).
 - `UserRepository` and `UserService` expose read-only operations: `findById`, `findAllOrderedByUsername`, and
   `existsById`. There is no create, update, delete, or password operation in this project phase.
 - `Task` stores `assigneeId`, `reporterId`, and `testerId` as `UUID` columns that reference `users(id)` with

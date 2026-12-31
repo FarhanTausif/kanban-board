@@ -1,6 +1,6 @@
 # ADR-0024: Spring Security authentication, sessions, BCrypt, and account management
 
-- **Status:** accepted
+- **Status:** accepted (amended by [ADR-0027](ADR-0027-role-based-access-control.md) for the `PROJECT_MANAGER` role and global `ADMIN` project access)
 - **Date:** 2026-12-18
 - **Deciders:** project author
 - **Supersedes:** [ADR-0016](ADR-0016-single-local-user.md)
@@ -56,7 +56,8 @@ custom form login, BCrypt hashing, cookie-based CSRF for the API, and self-servi
   again in `AccountService`. Admins can list accounts and post status (`/admin/users/{id}/status`) or role
   (`/admin/users/{id}/role`) changes. Guardrails: an admin cannot disable or change their own role/status,
   the last active `ADMIN` cannot be disabled or demoted, accounts are never hard-deleted, and admins cannot
-  set another user's password. Disabling, role changes, and password changes call `SessionRevocation` to
+  set another user's password. ADR-0027 extends the role choices to `USER`/`PROJECT_MANAGER`/`ADMIN`;
+  the last-active-admin guardrail still counts only `ADMIN` accounts. Disabling, role changes, and password changes call `SessionRevocation` to
   expire all registered sessions (`SessionRegistry`) for that account.
 - **Account management is page-only in `v1`.** No REST endpoints create, list, enable, disable, change role,
   or change passwords; `GET /api/v1/users` remains the read-only `{id, username}` directory for ticket
@@ -86,6 +87,8 @@ custom form login, BCrypt hashing, cookie-based CSRF for the API, and self-servi
   `KANBAN_ADMIN_*` variables; the test profile disables it and tests seed accounts through `AccountFixture`.
 - **Owner isolation.** [ADR-0026](ADR-0026-strict-owner-isolation.md) enforces owner-scoped project and task
   access and cross-owner 404 behavior; `ADMIN` manages accounts only and does not bypass board isolation.
+  [ADR-0027](ADR-0027-role-based-access-control.md) subsequently broadens project access to owner, explicit
+  `project_members`, and global `ADMIN`, and adds `PROJECT_MANAGER`; inaccessible resources still return 404.
 
 ## Alternatives considered
 

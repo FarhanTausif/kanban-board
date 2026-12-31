@@ -1,9 +1,16 @@
 # ADR-0026: Strict owner isolation for projects, boards, and tasks
 
-- **Status:** accepted
+- **Status:** accepted; amended by [ADR-0027](ADR-0027-role-based-access-control.md)
 - **Date:** 2026-12-18
 - **Deciders:** project author
 - **Supersedes:** ownership deferral in [ADR-0015](ADR-0015-project-ownership.md)
+
+> **Amendment (ADR-0027, 2026-12-23):** The strict owner-only isolation described below was replaced by
+> role-based access with explicit project membership. A project is now accessible to its owner, its explicit
+> `project_members`, and global `ADMIN` accounts; `PROJECT_MANAGER` accounts manage accessible projects;
+> `USER` accounts may modify only tickets they reported. Inaccessible resources still behave as missing (404),
+> accessible-but-forbidden actions return 403, and ticket/state lookups remain project-scoped. This ADR remains
+> as the record of issue #6 isolation semantics.
 
 ## Context
 

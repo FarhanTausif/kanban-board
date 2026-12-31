@@ -5,9 +5,9 @@ import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.WorkflowStateResponse;
-import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.model.Project;
+import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.WorkflowStateRepository;
@@ -33,21 +33,26 @@ public class ProjectService {
     private final ProjectRepository projectRepository;
     private final TaskRepository taskRepository;
     private final WorkflowStateRepository workflowStateRepository;
+    private final ProjectMemberRepository projectMemberRepository;
     private final WorkflowStateReconciler workflowStateReconciler;
-    private final CurrentUserProvider currentUserProvider;
+    private final ProjectAccessPolicy accessPolicy;
 
     public ProjectService(ProjectRepository projectRepository, TaskRepository taskRepository,
                           WorkflowStateRepository workflowStateRepository,
+                          ProjectMemberRepository projectMemberRepository,
                           CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
         this.workflowStateRepository = workflowStateRepository;
+        this.projectMemberRepository = projectMemberRepository;
         this.workflowStateReconciler = new WorkflowStateReconciler(workflowStateRepository, taskRepository);
-        this.currentUserProvider = currentUserProvider;
+        this.accessPolicy = new ProjectAccessPolicy(projectRepository, projectMemberRepository,
+                currentUserProvider);
     }
 
     @Transactional
     public CreatedResponse createProject(ProjectRequest request) {
+        accessPolicy.requireCanCreateProject();
         String projectPrefix = TextValidation.requireProjectPrefix(request.projectPrefix());
         String name = TextValidation.requireMaxLength(request.name(), "name", Project.MAX_NAME_LENGTH);
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
@@ -57,7 +62,7 @@ public class ProjectService {
             throw new ProjectPrefixAlreadyUsedException(projectPrefix);
         }
         Project project = new Project(
-                currentUserProvider.currentUserId(),
+                accessPolicy.currentUserId(),
                 projectPrefix,
                 name,
                 description);
@@ -76,13 +81,14 @@ public class ProjectService {
 
     @Transactional(readOnly = true)
     public ProjectResponse getProject(UUID projectId) {
-        Project project = findProject(projectId);
+        Project project = accessPolicy.requireAccessibleProject(projectId);
         return toResponse(project, workflowStateReconciler.listResponses(projectId));
     }
 
     @Transactional
     public ProjectResponse updateProject(UUID projectId, ProjectRequest request) {
-        Project project = findProject(projectId);
+        Project project = accessPolicy.requireAccessibleProject(projectId);
+        accessPolicy.requireCanManageProject();
         String name = TextValidation.requireMaxLength(request.name(), "name", Project.MAX_NAME_LENGTH);
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
                 Project.MAX_DESCRIPTION_LENGTH);
@@ -101,19 +107,27 @@ public class ProjectService {
 
     @Transactional
     public void deleteProject(UUID projectId) {
-        Project project = findProject(projectId);
+        Project project = accessPolicy.requireAccessibleProject(projectId);
+        accessPolicy.requireCanManageProject();
         taskRepository.deleteByProjectId(projectId);
         workflowStateRepository.deleteByProjectId(projectId);
+        projectMemberRepository.deleteByProjectId(projectId);
         projectRepository.delete(project);
     }
 
     @Transactional(readOnly = true)
     public List<ProjectSummaryResponse> listProjects() {
-        UUID ownerId = currentUserProvider.currentUserId();
-        Map<UUID, Long> taskCounts = taskRepository.countByProjectForOwner(ownerId).stream()
+        List<Project> projects = accessPolicy.isAdmin()
+                ? projectRepository.findAllOrderedByName()
+                : projectRepository.findAccessibleOrderedByUser(accessPolicy.currentUserId());
+        if (projects.isEmpty()) {
+            return List.of();
+        }
+        List<UUID> projectIds = projects.stream().map(Project::getId).toList();
+        Map<UUID, Long> taskCounts = taskRepository.countByProjectIds(projectIds).stream()
                 .collect(Collectors.toMap(TaskRepository.ProjectTaskCount::getProjectId,
                         TaskRepository.ProjectTaskCount::getTotal));
-        return projectRepository.findOrderedByOwner(ownerId).stream()
+        return projects.stream()
                 .map(project -> new ProjectSummaryResponse(
                         project.getId(),
                         project.getProjectPrefix(),
@@ -144,11 +158,6 @@ public class ProjectService {
             cause = next;
         }
         return false;
-    }
-
-    private Project findProject(UUID projectId) {
-        return projectRepository.findByOwnerIdAndId(currentUserProvider.currentUserId(), projectId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
     }
 
     private ProjectResponse toResponse(Project project, List<WorkflowStateResponse> workflowStates) {

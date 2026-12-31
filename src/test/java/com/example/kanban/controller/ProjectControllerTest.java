@@ -1,17 +1,22 @@
 package com.example.kanban.controller;
 
 import com.example.kanban.dto.CreatedResponse;
+import com.example.kanban.dto.AddProjectMemberRequest;
+import com.example.kanban.dto.ProjectMemberResponse;
 import com.example.kanban.dto.ProjectRequest;
 import com.example.kanban.dto.ProjectResponse;
 import com.example.kanban.dto.ProjectSummaryResponse;
 import com.example.kanban.dto.WorkflowStateRequest;
 import com.example.kanban.dto.WorkflowStateResponse;
+import com.example.kanban.exception.ForbiddenOperationException;
 import com.example.kanban.exception.InvalidRequestException;
+import com.example.kanban.exception.ProjectMemberNotFoundException;
 import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.ProjectPrefixAlreadyUsedException;
 import com.example.kanban.exception.WorkflowStateInUseException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.service.AccountService;
+import com.example.kanban.service.ProjectMemberService;
 import com.example.kanban.service.ProjectService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -61,6 +66,9 @@ class ProjectControllerTest {
 
     @MockitoBean
     private AccountService accountService;
+
+    @MockitoBean
+    private ProjectMemberService projectMemberService;
 
     @Test
     void listProjectsReturnsJsonSummaries() throws Exception {
@@ -480,6 +488,108 @@ class ProjectControllerTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
 
         verifyNoInteractions(projectService);
+    }
+
+    @Test
+    void listMembersReturnsMembers() throws Exception {
+        UUID memberId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        UUID userId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        when(projectMemberService.listMembers(PROJECT_ID)).thenReturn(List.of(
+                new ProjectMemberResponse(memberId, PROJECT_ID, userId, "bob", UPDATED_AT)));
+
+        mockMvc.perform(get("/api/v1/projects/{projectId}/members", PROJECT_ID))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(memberId.toString()))
+                .andExpect(jsonPath("$[0].projectId").value(PROJECT_ID.toString()))
+                .andExpect(jsonPath("$[0].userId").value(userId.toString()))
+                .andExpect(jsonPath("$[0].username").value("bob"));
+    }
+
+    @Test
+    void addMemberReturnsCreatedIdAndLocation() throws Exception {
+        UUID memberId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        UUID userId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        when(projectMemberService.addMember(eq(PROJECT_ID), eq(new AddProjectMemberRequest(userId))))
+                .thenReturn(new ProjectMemberResponse(memberId, PROJECT_ID, userId, "bob", UPDATED_AT));
+
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"userId\": \"" + userId + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location",
+                        "http://localhost/api/v1/projects/" + PROJECT_ID + "/members/" + userId))
+                .andExpect(jsonPath("$.id").value(memberId.toString()));
+    }
+
+    @Test
+    void addMemberRejectsMissingUserId() throws Exception {
+        mockMvc.perform(post("/api/v1/projects/{projectId}/members", PROJECT_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/validation"))
+                .andExpect(jsonPath("$.errors", hasSize(1)))
+                .andExpect(jsonPath("$.errors[0].field").value("userId"));
+
+        verifyNoInteractions(projectMemberService);
+    }
+
+    @Test
+    void removeMemberReturnsNoContent() throws Exception {
+        UUID userId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/members/{userId}", PROJECT_ID, userId))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(projectMemberService).removeMember(PROJECT_ID, userId);
+    }
+
+    @Test
+    void forbiddenMemberActionReturnsForbiddenProblem() throws Exception {
+        UUID userId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        org.mockito.Mockito.doThrow(new ForbiddenOperationException(
+                        "Only the project owner, administrators, and project managers can manage members."))
+                .when(projectMemberService).removeMember(PROJECT_ID, userId);
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/members/{userId}", PROJECT_ID, userId))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/forbidden"))
+                .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    void missingMemberReturnsNotFoundProblem() throws Exception {
+        UUID userId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+        org.mockito.Mockito.doThrow(new ProjectMemberNotFoundException(PROJECT_ID, userId))
+                .when(projectMemberService).removeMember(PROJECT_ID, userId);
+
+        mockMvc.perform(delete("/api/v1/projects/{projectId}/members/{userId}", PROJECT_ID, userId))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/not-found"))
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void regularUserCannotCreateProjectAndGetsForbiddenProblem() throws Exception {
+        when(projectService.createProject(any(ProjectRequest.class)))
+                .thenThrow(new ForbiddenOperationException(
+                        "Only administrators and project managers can create projects."));
+
+        mockMvc.perform(post("/api/v1/projects")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Demo", "projectPrefix": "KAN"}
+                                """))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.type").value("https://kanban.example/errors/forbidden"))
+                .andExpect(jsonPath("$.status").value(403));
     }
 
     private static ProjectResponse projectResponse(String name, String description) {

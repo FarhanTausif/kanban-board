@@ -11,14 +11,19 @@
             <h1 class="kb-page-title">Projects</h1>
             <p class="kb-page-subtitle mb-0">Every project has its own board.</p>
         </div>
-        <button type="button" class="kb-btn kb-btn-primary" data-bs-toggle="modal"
+        <button th:if="${currentUser != null and (currentUser.role().name() == 'ADMIN' or currentUser.role().name() == 'PROJECT_MANAGER')}"
+                type="button" class="kb-btn kb-btn-primary" data-bs-toggle="modal"
                 data-bs-target="#project-create-modal">New project</button>
     </div>
 
     <div class="kb-empty-state text-center" th:if="${#lists.isEmpty(projects)}">
         <p class="kb-empty-title mb-2">No projects yet.</p>
-        <p class="kb-empty-text mb-3">Create a project to get its board.</p>
-        <button type="button" class="kb-btn kb-btn-primary" data-bs-toggle="modal"
+        <p class="kb-empty-text mb-3"
+           th:text="${currentUser != null and (currentUser.role().name() == 'ADMIN' or currentUser.role().name() == 'PROJECT_MANAGER')
+                   ? 'Create a project to get its board.' : 'You have not been added to any projects yet.'}">
+            Create a project to get its board.</p>
+        <button th:if="${currentUser != null and (currentUser.role().name() == 'ADMIN' or currentUser.role().name() == 'PROJECT_MANAGER')}"
+                type="button" class="kb-btn kb-btn-primary" data-bs-toggle="modal"
                 data-bs-target="#project-create-modal">Create your first project</button>
     </div>
 
@@ -29,9 +34,11 @@
     </div>
 </main>
 
-<th:block th:replace="~{fragments/workflow-state-builder :: shared}"></th:block>
-<th:block th:replace="~{fragments/project-modal :: create}"></th:block>
-<th:block th:replace="~{fragments/project-modal :: edit}"></th:block>
+<th:block th:if="${currentUser != null and (currentUser.role().name() == 'ADMIN' or currentUser.role().name() == 'PROJECT_MANAGER')}">
+    <th:block th:replace="~{fragments/workflow-state-builder :: shared}"></th:block>
+    <th:block th:replace="~{fragments/project-modal :: create}"></th:block>
+    <th:block th:replace="~{fragments/project-modal :: edit}"></th:block>
+</th:block>
 <th:block th:replace="~{fragments/header :: scripts}"></th:block>
 
 </body>

@@ -69,7 +69,7 @@
                             <select class="kb-select" id="task-create-assignee" th:field="*{assigneeId}"
                                     th:classappend="${#fields.hasErrors('assigneeId')} ? 'is-invalid'">
                                 <option value="">Unassigned</option>
-                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                <option th:each="user : ${assignableUsers}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
                             </select>
                             <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}"
@@ -80,13 +80,16 @@
                             <select class="kb-select" id="task-create-tester" th:field="*{testerId}"
                                     th:classappend="${#fields.hasErrors('testerId')} ? 'is-invalid'">
                                 <option value="">Unassigned</option>
-                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                <option th:each="user : ${assignableUsers}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
                             </select>
                             <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}"
                                  th:errors="*{testerId}">Choose an existing user.</div>
                         </div>
                     </div>
+                    <p class="kb-form-hint mt-2 mb-0" th:if="${canAssignOutsideProjectMembers}">
+                        Assignees or testers from outside this project are added as project members.
+                    </p>
                 </div>
                 <div class="modal-footer kb-modal-footer">
                     <button type="button" class="kb-btn kb-btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -168,8 +171,14 @@
                             <select class="kb-select" id="task-edit-assignee" th:field="*{assigneeId}"
                                     th:classappend="${#fields.hasErrors('assigneeId')} ? 'is-invalid'">
                                 <option value="">Unassigned</option>
-                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                <option th:each="user : ${assignableUsers}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
+                                <!-- Keep the current assignee selectable even when removed/disabled
+                                     or outside the project, so editing the ticket does not silently
+                                     clear the reference (H2). Resolved via userNames (full directory). -->
+                                <option th:if="${editTaskForm.assigneeId() != null}"
+                                        th:value="${editTaskForm.assigneeId()}"
+                                        th:text="${userNames.get(editTaskForm.assigneeId())}">Unassigned</option>
                             </select>
                             <div class="invalid-feedback" th:if="${#fields.hasErrors('assigneeId')}"
                                  th:errors="*{assigneeId}">Choose an existing user.</div>
@@ -179,13 +188,22 @@
                             <select class="kb-select" id="task-edit-tester" th:field="*{testerId}"
                                     th:classappend="${#fields.hasErrors('testerId')} ? 'is-invalid'">
                                 <option value="">Unassigned</option>
-                                <option th:each="user : ${users}" th:value="${user.id()}"
+                                <option th:each="user : ${assignableUsers}" th:value="${user.id()}"
                                         th:text="${user.username()}">local-user</option>
+                                <!-- Keep the current tester selectable even when removed/disabled
+                                     or outside the project, so editing the ticket does not silently
+                                     clear the reference (H2). Resolved via userNames (full directory). -->
+                                <option th:if="${editTaskForm.testerId() != null}"
+                                        th:value="${editTaskForm.testerId()}"
+                                        th:text="${userNames.get(editTaskForm.testerId())}">Unassigned</option>
                             </select>
                             <div class="invalid-feedback" th:if="${#fields.hasErrors('testerId')}"
                                  th:errors="*{testerId}">Choose an existing user.</div>
                         </div>
                     </div>
+                    <p class="kb-form-hint mt-2 mb-0" th:if="${canAssignOutsideProjectMembers}">
+                        Assignees or testers from outside this project are added as project members.
+                    </p>
                 </div>
                 <div class="modal-footer kb-modal-footer">
                     <button type="button" class="kb-btn kb-btn-secondary" data-bs-dismiss="modal">Cancel</button>

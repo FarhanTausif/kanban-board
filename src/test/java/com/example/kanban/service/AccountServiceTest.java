@@ -369,6 +369,8 @@ class AccountServiceTest {
 
         assertThatThrownBy(() -> accountService.changeRole(TARGET_ID, UserRole.USER))
                 .isInstanceOf(ForbiddenOperationException.class).hasMessageContaining("last active");
+        assertThatThrownBy(() -> accountService.changeRole(TARGET_ID, UserRole.PROJECT_MANAGER))
+                .isInstanceOf(ForbiddenOperationException.class).hasMessageContaining("last active");
         verify(userRepository, never()).save(any());
         verifyNoInteractions(sessionRevocation);
     }
@@ -416,6 +418,21 @@ class AccountServiceTest {
 
         assertThat(target.getRole()).isEqualTo(UserRole.ADMIN);
         assertThat(response.role()).isEqualTo(UserRole.ADMIN);
+        verify(userRepository).save(target);
+        verify(sessionRevocation).revokeAll(TARGET_ID);
+    }
+
+    @Test
+    void changeRoleCanAssignTheProjectManagerRole() {
+        User admin = user(ACTOR_ID, "root", "root@example.test", PASSWORD, UserRole.ADMIN, true);
+        User target = user(TARGET_ID, "alice", "alice@example.test", PASSWORD, UserRole.USER, true);
+        when(userRepository.findById(ACTOR_ID)).thenReturn(Optional.of(admin));
+        when(userRepository.findById(TARGET_ID)).thenReturn(Optional.of(target));
+
+        AccountResponse response = accountService.changeRole(TARGET_ID, UserRole.PROJECT_MANAGER);
+
+        assertThat(target.getRole()).isEqualTo(UserRole.PROJECT_MANAGER);
+        assertThat(response.role()).isEqualTo(UserRole.PROJECT_MANAGER);
         verify(userRepository).save(target);
         verify(sessionRevocation).revokeAll(TARGET_ID);
     }

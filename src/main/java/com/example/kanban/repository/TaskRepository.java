@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,6 +49,14 @@ public interface TaskRepository extends JpaRepository<Task, UUID> {
            GROUP BY t.projectId
            """)
     List<ProjectTaskCount> countByProjectForOwner(@Param("ownerId") UUID ownerId);
+
+    @Query("""
+           SELECT t.projectId AS projectId, COUNT(t) AS total
+           FROM Task t
+           WHERE t.projectId IN :projectIds
+           GROUP BY t.projectId
+           """)
+    List<ProjectTaskCount> countByProjectIds(@Param("projectIds") Collection<UUID> projectIds);
 
     @Modifying
     @Transactional

@@ -114,9 +114,22 @@ class UserRepositoryTest {
     }
 
     @Test
-    void reportsExistingRoles() {
+    void reportsExistingRolesIncludingProjectManagers() {
+        AccountFixture.insert(jdbcTemplate, UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"),
+                "pm", "pm@example.test", "PROJECT_MANAGER", true);
+
         assertThat(userRepository.existsByRole(UserRole.ADMIN)).isTrue();
         assertThat(userRepository.existsByRole(UserRole.USER)).isTrue();
+        assertThat(userRepository.existsByRole(UserRole.PROJECT_MANAGER)).isTrue();
+        assertThat(userRepository.findById(UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd"))
+                .orElseThrow().getRole()).isEqualTo(UserRole.PROJECT_MANAGER);
+    }
+
+    @Test
+    void rejectsRolesOutsideTheV9CheckConstraint() {
+        assertThatThrownBy(() -> AccountFixture.insert(jdbcTemplate, UUID.randomUUID(), "invalid-role",
+                "invalid-role@example.test", "OWNER", true))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

@@ -2,7 +2,8 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 <body>
 
-<article th:fragment="card(project)" class="kb-card kb-project-card h-100">
+<article th:fragment="card(project)" class="kb-card kb-project-card h-100"
+         th:with="canManageProjects=${currentUser != null and (currentUser.role().name() == 'ADMIN' or currentUser.role().name() == 'PROJECT_MANAGER')}">
     <div class="kb-card-body d-flex flex-column">
         <h2 class="kb-card-title kb-project-title d-flex align-items-center gap-2">
             <span class="kb-badge kb-badge-prefix" th:text="${project.projectPrefix()}">KAN</span>
@@ -20,9 +21,9 @@
         </p>
         <div class="kb-card-actions mt-auto">
             <a class="kb-btn kb-btn-sm kb-btn-primary" th:href="@{/projects/{id}/board(id=${project.id()})}">Open board</a>
-            <a class="kb-btn kb-btn-sm kb-btn-secondary"
+            <a th:if="${canManageProjects}" class="kb-btn kb-btn-sm kb-btn-secondary"
                th:href="@{/projects(edit=${project.id()})}">Edit</a>
-            <form method="post" th:action="@{/projects/{id}/delete(id=${project.id()})}"
+            <form th:if="${canManageProjects}" method="post" th:action="@{/projects/{id}/delete(id=${project.id()})}"
                   th:with="confirmMessage=|Delete project '${project.name()}' and its ${project.taskCount()} task(s)?|"
                   th:attr="data-confirm=${confirmMessage}">
                 <button type="submit" class="kb-btn kb-btn-sm kb-btn-danger">Delete</button>

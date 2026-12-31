@@ -8,14 +8,16 @@ import com.example.kanban.dto.ReorderTaskRequest;
 import com.example.kanban.dto.TaskRequest;
 import com.example.kanban.dto.TaskResponse;
 import com.example.kanban.exception.InvalidRequestException;
-import com.example.kanban.exception.ProjectNotFoundException;
 import com.example.kanban.exception.TaskNotFoundException;
 import com.example.kanban.exception.WorkflowStateNotFoundException;
 import com.example.kanban.model.Priority;
 import com.example.kanban.model.Project;
+import com.example.kanban.model.ProjectMember;
 import com.example.kanban.model.Task;
 import com.example.kanban.model.TaskType;
+import com.example.kanban.model.User;
 import com.example.kanban.model.WorkflowState;
+import com.example.kanban.repository.ProjectMemberRepository;
 import com.example.kanban.repository.ProjectRepository;
 import com.example.kanban.repository.TaskRepository;
 import com.example.kanban.repository.UserRepository;
@@ -25,8 +27,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -36,16 +40,20 @@ public class TaskService {
     private final TaskRepository taskRepository;
     private final WorkflowStateRepository workflowStateRepository;
     private final UserRepository userRepository;
-    private final CurrentUserProvider currentUserProvider;
+    private final ProjectMemberRepository projectMemberRepository;
+    private final ProjectAccessPolicy accessPolicy;
 
     public TaskService(ProjectRepository projectRepository, TaskRepository taskRepository,
                        WorkflowStateRepository workflowStateRepository, UserRepository userRepository,
+                       ProjectMemberRepository projectMemberRepository,
                        CurrentUserProvider currentUserProvider) {
         this.projectRepository = projectRepository;
         this.taskRepository = taskRepository;
         this.workflowStateRepository = workflowStateRepository;
         this.userRepository = userRepository;
-        this.currentUserProvider = currentUserProvider;
+        this.projectMemberRepository = projectMemberRepository;
+        this.accessPolicy = new ProjectAccessPolicy(projectRepository, projectMemberRepository,
+                currentUserProvider);
     }
 
     /**
@@ -56,7 +64,7 @@ public class TaskService {
      */
     @Transactional
     public CreatedResponse createTask(UUID projectId, TaskRequest request) {
-        UUID currentUserId = currentUserProvider.currentUserId();
+        UUID currentUserId = accessPolicy.currentUserId();
         Project project = findProjectForUpdate(projectId);
         WorkflowState initialState = workflowStateRepository.findByProjectIdOrderByPositionAsc(projectId)
                 .stream()
@@ -66,8 +74,7 @@ public class TaskService {
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
                 Task.MAX_DESCRIPTION_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
-        requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
-        requireExistingUser(request.testerId(), "testerId", "Tester");
+        reconcileAssignment(project, request.assigneeId(), request.testerId());
         Priority priority = request.priority() == null ? Priority.MEDIUM : request.priority();
         TaskType type = request.type() == null ? TaskType.TASK : request.type();
         int position = taskRepository.nextPosition(projectId, initialState.getId());
@@ -108,14 +115,23 @@ public class TaskService {
 
     @Transactional
     public TaskResponse updateTask(UUID projectId, UUID taskId, TaskRequest request) {
-        Project project = findProject(projectId);
+        // Lock the accessible project row so assignment auto-membership inserts serialize per project:
+        // concurrent updates adding the same outsider cannot both pass the check (M1).
+        Project project = findProjectForUpdate(projectId);
         Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
         String title = TextValidation.requireMaxLength(request.title(), "title", Task.MAX_TITLE_LENGTH);
         String description = TextValidation.requireOptionalMaxLength(request.description(), "description",
                 Task.MAX_DESCRIPTION_LENGTH);
         Integer storyPoints = validateStoryPoints(request.storyPoints());
-        requireExistingUser(request.assigneeId(), "assigneeId", "Assignee");
-        requireExistingUser(request.testerId(), "testerId", "Tester");
+        // Only validate and (for managers/admins) auto-add membership for targets that actually changed.
+        // An unchanged assignee or tester - including one that was removed or disabled - must not be
+        // re-added as a member, nor block the edit (H1/H2).
+        UUID newAssignee = Objects.equals(request.assigneeId(), task.getAssigneeId())
+                ? null : request.assigneeId();
+        UUID newTester = Objects.equals(request.testerId(), task.getTesterId())
+                ? null : request.testerId();
+        reconcileAssignment(project, newAssignee, newTester);
         task.setTitle(title);
         task.setDescription(description);
         if (request.priority() != null) {
@@ -135,7 +151,9 @@ public class TaskService {
     @Transactional
     public void deleteTask(UUID projectId, UUID taskId) {
         findProject(projectId);
-        taskRepository.delete(findTask(projectId, taskId));
+        Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
+        taskRepository.delete(task);
     }
 
     /**
@@ -146,6 +164,7 @@ public class TaskService {
     public TaskResponse moveTask(UUID projectId, UUID taskId, MoveTaskRequest request) {
         Project project = findProjectForUpdate(projectId);
         Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
         UUID targetStateId = request.stateId();
         if (task.getStateId().equals(targetStateId)) {
             return toResponse(task, project, findState(projectId, task.getStateId()).getName());
@@ -172,6 +191,7 @@ public class TaskService {
     public TaskResponse reorderTask(UUID projectId, UUID taskId, ReorderTaskRequest request) {
         Project project = findProjectForUpdate(projectId);
         Task task = findTask(projectId, taskId);
+        accessPolicy.requireCanModifyTicket(task);
         WorkflowState state = findState(projectId, task.getStateId());
         List<Task> column = new ArrayList<>(
                 taskRepository.findAllForProjectState(projectId, task.getStateId()));
@@ -245,18 +265,16 @@ public class TaskService {
     }
 
     private Project findProject(UUID projectId) {
-        return projectRepository.findByOwnerIdAndId(currentUserProvider.currentUserId(), projectId)
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        return accessPolicy.requireAccessibleProject(projectId);
     }
 
     /**
-     * Locks the project row so position allocation and reindexing are serialized per project: concurrent
-     * creates, moves, and within-column reorders cannot read the same next position or overwrite each other
-     * from stale column snapshots.
+     * Locks the accessible project row so position allocation and reindexing are serialized per project:
+     * concurrent creates, moves, and within-column reorders cannot read the same next position or overwrite
+     * each other from stale column snapshots.
      */
     private Project findProjectForUpdate(UUID projectId) {
-        return projectRepository.findByIdAndOwnerIdForUpdate(projectId, currentUserProvider.currentUserId())
-                .orElseThrow(() -> new ProjectNotFoundException(projectId));
+        return accessPolicy.lockAccessibleProject(projectId);
     }
 
     private WorkflowState findState(UUID projectId, UUID stateId) {
@@ -288,9 +306,41 @@ public class TaskService {
         return storyPoints;
     }
 
-    private void requireExistingUser(UUID userId, String field, String label) {
-        if (userId != null && !userRepository.existsById(userId)) {
-            throw new InvalidRequestException(field, label + " " + userId + " was not found");
+    /**
+     * Validates assignment targets and, for administrators/project managers, grants explicit membership to
+     * non-member accounts in one pass. Assignment by a regular member is limited to accounts that already have
+     * project access; unassignment never removes membership.
+     */
+    private void reconcileAssignment(Project project, UUID assigneeId, UUID testerId) {
+        Map<UUID, String> targetFields = new LinkedHashMap<>();
+        if (assigneeId != null) {
+            targetFields.putIfAbsent(assigneeId, "assigneeId");
+        }
+        if (testerId != null) {
+            targetFields.putIfAbsent(testerId, "testerId");
+        }
+        Map<UUID, User> outsideMembers = new LinkedHashMap<>();
+        for (Map.Entry<UUID, String> target : targetFields.entrySet()) {
+            UUID userId = target.getKey();
+            String field = target.getValue();
+            String label = "assigneeId".equals(field) ? "Assignee" : "Tester";
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new InvalidRequestException(field,
+                            label + " " + userId + " was not found"));
+            if (!user.isEnabled()) {
+                throw new InvalidRequestException(field, label + " " + user.getUsername() + " is disabled");
+            }
+            if (accessPolicy.hasProjectAccess(project, user)) {
+                continue;
+            }
+            if (!accessPolicy.canAssignOutsideProjectMembers()) {
+                throw new InvalidRequestException(field,
+                        label + " must already be a member of this project");
+            }
+            outsideMembers.put(userId, user);
+        }
+        for (User user : outsideMembers.values()) {
+            projectMemberRepository.save(new ProjectMember(project.getId(), user.getId()));
         }
     }
 

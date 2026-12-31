@@ -94,7 +94,7 @@ report "controller imports repository directly" \
     "$CONTROLLER"
 
 report "controller imports JPA entities/persistence" \
-    "^[[:space:]]*import[[:space:]]+(jakarta\\.persistence|${BASE_PKG}\\.model\\.(Project|Task|User)\\b)" \
+    "^[[:space:]]*import[[:space:]]+(jakarta\\.persistence|${BASE_PKG}\\.model\\.(Project|Task|User|ProjectMember)\\b)" \
     "$CONTROLLER"
 
 report "controller imports Spring Data" \

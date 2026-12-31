@@ -12,6 +12,28 @@
         }
     }
 
+    // Ensure the current assignee/tester is an option even when removed, disabled,
+    // or outside the project, so the value round-trips on save and is not silently
+    // cleared (H2).
+    function ensureOption(modal, selector, value, text) {
+        if (!value) {
+            return;
+        }
+        const select = modal.querySelector(selector);
+        if (!select) {
+            return;
+        }
+        const already = Array.from(select.options).some(function (option) {
+            return option.value === value;
+        });
+        if (!already) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = text || value;
+            select.appendChild(option);
+        }
+    }
+
     // Cards carry the values for the shared task edit modal, so one modal serves every card.
     document.addEventListener('show.bs.modal', function (event) {
         const button = event.relatedTarget;
@@ -30,7 +52,11 @@
             setValue(modal, '#task-edit-priority', button.dataset.taskPriority);
             setValue(modal, '#task-edit-type', button.dataset.taskType);
             setValue(modal, '#task-edit-story-points', button.dataset.taskStoryPoints);
+            ensureOption(modal, '#task-edit-assignee', button.dataset.taskAssigneeId,
+                         button.dataset.taskAssigneeName);
             setValue(modal, '#task-edit-assignee', button.dataset.taskAssigneeId);
+            ensureOption(modal, '#task-edit-tester', button.dataset.taskTesterId,
+                         button.dataset.taskTesterName);
             setValue(modal, '#task-edit-tester', button.dataset.taskTesterId);
         }
     });
@@ -281,7 +307,8 @@
             return;
         }
         const card = event.target.closest('[data-task-id]');
-        if (!card) {
+        if (!card || card.dataset.modifiable !== 'true' || card.getAttribute('draggable') === 'false') {
+            event.preventDefault();
             return;
         }
         if (event.target.closest('button, a, input, select, textarea, label, form')) {
